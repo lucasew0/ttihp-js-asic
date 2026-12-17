@@ -1,17 +1,17 @@
-# SPI protocol checker
+# Pair 3 protocol checkers
 
-This directory contains the standalone SPI checker and its reference model, generated traces, mutation helpers, tests, and optional RTL trace harness.
+This directory contains the standalone SPI and I2C wire-level checkers, their reference models, generated traces, tests, and supporting simulation harnesses.
 
-The supplied code implements SPI only; it does not contain UART or I2C checkers. The RTL harness requires Icarus Verilog and an external `SPI_Master.v` source file.
+The checker implementations decode transactions and report protocol-rule violations. A scoreboard is still needed to compare decoded values against an expected transaction. The supplied package here contains SPI and I2C; it does not include a UART checker.
 
-Run the Python test suite from this directory with:
+Run the Python tests from this directory with:
 
 ```powershell
-python -m pytest tests/test_spi_checker.py -q
+python -m pytest tests/test_spi_checker.py tests/test_i2c_checker.py -q
 ```
 
-The optional RTL harness can be run from this directory with:
+The SPI RTL harness needs Icarus Verilog and an external `SPI_Master.v` source file. The I2C CHRONOS ACK/NACK example is a Python simulation and can be run with:
 
 ```powershell
-python rtl_check/run_check.py --rtl path/to/SPI_Master.v
+python rtl_check/run_chronos_ack_nack_check.py
 ```

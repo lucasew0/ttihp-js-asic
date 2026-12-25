@@ -79,6 +79,7 @@ class Host:
 
     async def setup_engine(self, e, prog, div, shift=0, code=0, lanecfg=0, lanein0=0, lanein1=0,
                            sscfg=0, frac=0):
+        assert not sscfg & R.SS_DPLL_HALF or div <= R.MAX_DIV_HALF, "divider too large for half mode"
         await self.load_bits(e, prog)
         await self.write(R.eng(e, R.E_START), [prog.start, (prog.wrap_target << 8) | prog.wrap,
                                                div, frac, shift, code, lanecfg, lanein0, lanein1, sscfg])

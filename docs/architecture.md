@@ -125,7 +125,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 - Half mode (SSCFG bit 3): the edge loads half a tick, for programs with one tick per sample.
   They then sample halfway between edges. An edge on the clock of a tick counts as late: that
   tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
-  a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz).
+  a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
+  be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
 
 ## 5. Mid-plane
 

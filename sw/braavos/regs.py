@@ -14,6 +14,7 @@ E_YCNT, E_LANES = 24, 25
 # E_SSCFG: side-set lane + these
 SS_DIFF = 4             # OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level
 SS_DPLL_HALF = 8        # an edge restarts the tick with half a tick: one tick per sample, taken between edges
+MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks must fit in 16 bits
 
 # Global CSRs
 G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82

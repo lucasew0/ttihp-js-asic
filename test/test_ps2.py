@@ -1,0 +1,425 @@
+# SPDX-License-Identifier: Apache-2.0
+"""PS/2 on BRAAVOS: listen to keyboard and host, act as the keyboard, act as the host.
+
+uio[0] is CLK and uio[1] is DATA, both open-drain with pull-ups. The other side is a model on
+top of protocols/ps2.py."""
+
+import cocotb
+from cocotb.triggers import ClockCycles
+
+from braavos_host import reset, R
+from braavos.bitasm import assemble
+from braavos.byteasm import assemble as basm
+from protocols import ps2
+from wire import OpenDrain, Recorder, now, until
+
+CLK, DATA = 0, 1
+ENGINE = 0
+PERIOD = 62_000                       # the models' clock period, near the fast end to keep runs short
+
+# Eleven bits at the falling edges, whichever side sends. Edges with DATA high before a start bit
+# are the host stopping the clock.
+LISTEN = """
+.wrap_target
+start:  wait fall l0
+        jmp pin l1 start
+        in l1
+        ld x 9
+bit:    wait fall l0
+        in l1
+        jmp x-- bit
+.wrap
+"""
+
+# Ticks of 8 us: CLK is low for four and high for four, 64 us in all.
+DEVICE_BITS = """
+idle:   jmp !pin l0 idle            ; the host stops the clock
+        jmp !pin l1 recv            ; clock free, data low: the host wants to send
+        jmp !txavail idle
+        pull
+        ld x 10
+sbit:   jmp !pin l0 abort
+        out l1 tsr
+        set l0=0 [3]
+        set l0=1
+        jmp x-- sbit
+        push                        ; sent: an empty word
+        jmp idle
+abort:  set l1=1
+        irq
+        push
+        jmp idle
+recv:   ld x 9
+rbit:   set l0=0 [3]
+        set l0=1 [1]
+        in l1
+        jmp x-- rbit
+        set l1=0                    ; acknowledge
+        set l0=0 [3]
+        set l0=1
+        set l1=1
+        push
+        jmp idle
+"""
+DEVICE_DIV = 480
+
+# Ticks of 5 us. The device makes the clock, so the edges are waited for.
+HOST_BITS = """
+idle:   jmp txavail tx
+        jmp pin l0 idle
+        ld x 10
+rbit:   in l1
+        wait high l0
+        jmp !x-- done
+        wait low l0
+        jmp rbit
+tx:     set l0=0 [7]                ; stop the clock for 125 us
+        nop [7]
+        nop [7]
+        pull
+        set l1=0 [1]                ; start bit
+        set l0=1 [1]
+        ld x 9
+tbit:   wait low l0
+        out l1 tsr
+        wait high l0
+        jmp x-- tbit
+        wait low l0
+        in l1                       ; 0: acknowledged
+        wait high l0
+done:   push
+        jmp idle
+"""
+HOST_DIV = 300
+
+
+async def setup(dut, program, div, tx_bits=11, rx_bits=16, autopush=False):
+    h = await reset(dut)
+    pins = OpenDrain(dut)
+    await h.setup_engine(ENGINE, assemble(program), div=div,
+                         shift=R.shift_cfg(tx_bits=tx_bits, rx_bits=rx_bits, autopull=False, autopush=autopush),
+                         lanecfg=R.lane_cfg({0: {"od"}, 1: {"od"}}), lanein0=R.lane_in(R.uio(CLK), R.uio(DATA)))
+    if program is not LISTEN:
+        for pin in (CLK, DATA):
+            await h.write(R.glob(R.G_PINSEL) + R.uio(pin), R.pinsel(ENGINE, pin))
+    rec = Recorder(dut.uio_in, lambda v: ((v >> CLK) & 1, (v >> DATA) & 1))
+    return h, pins, rec
+
+
+class Device:
+    """Model of a keyboard's side of the wires."""
+
+    def __init__(self, pins, name="device", period=PERIOD):
+        self.pins, self.name, self.quarter = pins, name, period / 4
+
+    def _set(self, pin, level):
+        self.pins.drive(self.name, pin, level)
+
+    async def _wait(self, quarters):
+        await until(now() + quarters * self.quarter)
+
+    async def send(self, byte):
+        for b in ps2.frame(byte):
+            self._set(DATA, b)
+            await self._wait(1)
+            self._set(CLK, 0)
+            await self._wait(2)
+            self._set(CLK, 1)
+            await self._wait(1)
+        self._set(DATA, 1)
+        await self._wait(4)
+
+    async def receive(self, timeout_ns=2_000_000):
+        """Clock in one frame when the host asks for it; returns (byte, errors)."""
+        t = now()
+        while not (self.pins.read(CLK) and not self.pins.read(DATA)):
+            await self._wait(0.25)
+            assert now() - t < timeout_ns, "the host does not send"
+        await self._wait(2)
+        got = [0]
+        for _ in range(10):
+            self._set(CLK, 0)
+            await self._wait(2)
+            self._set(CLK, 1)
+            await self._wait(1)
+            got.append(self.pins.read(DATA))
+            await self._wait(1)
+        self._set(DATA, 0)
+        await self._wait(1)
+        self._set(CLK, 0)
+        await self._wait(2)
+        self._set(CLK, 1)
+        await self._wait(0.2)
+        self._set(DATA, 1)
+        await self._wait(2)
+        byte, no_stop, errors = ps2.unpack(got)
+        return byte, errors + (["no stop bit"] if no_stop else [])
+
+
+class HostModel:
+    """Model of a computer's side of the wires."""
+
+    def __init__(self, pins, rec):
+        self.pins, self.rec = pins, rec
+
+    async def _clk(self, level):
+        t = now()
+        while self.pins.read(CLK) != level:
+            await until(now() + 1000)
+            assert now() - t < 15e6, "no clock from the device"
+
+    async def send(self, byte, bad_parity=False):
+        """Returns True if the device acknowledged."""
+        bits = ps2.frame(byte)[1:]
+        bits[8] ^= bad_parity
+        self.pins.drive("host", CLK, 0)
+        await until(now() + ps2.INHIBIT_NS)
+        self.pins.drive("host", DATA, 0)
+        await until(now() + 5000)
+        self.pins.drive("host", CLK, 1)
+        await until(now() + 2000)
+        for b in bits:
+            await self._clk(0)
+            await until(now() + 3000)
+            self.pins.drive("host", DATA, b)
+            await self._clk(1)
+        await self._clk(0)
+        ack = self.pins.read(DATA) == 0
+        await self._clk(1)
+        return ack
+
+    async def frames(self, since, n, timeout_ns=3_000_000):
+        """The next n complete frames on the wires after `since`."""
+        t = now()
+        while True:
+            wave = [(since, (1, 1))] + [e for e in self.rec.wave if e[0] > since]
+            got = ps2.decode(wave)
+            done = [r for r in got if r.byte is not None]
+            if len(done) >= n:
+                await until(now() + 60_000)                   # the last clock's high half
+                return done
+            assert now() - t < timeout_ns, f"only {got}"
+            await until(now() + 50_000)
+
+
+# ---------------------------------------------------------------------------------------------
+
+@cocotb.test()
+async def test_ps2_listen(dut):
+    """The chip reads both directions and can tell them apart by the last bit."""
+    h, pins, rec = await setup(dut, LISTEN, div=1, rx_bits=11, autopush=True)
+    await h.write(R.glob(R.G_CTRL), 1 << ENGINE)
+    device, host = Device(pins), HostModel(pins, rec)
+    await device.send(0x1C)
+    listening = cocotb.start_soon(device.receive())
+    assert await host.send(0xED)
+    assert await listening == (0xED, [])
+    await device.send(0xFA)
+    words = [await h.read(R.eng(ENGINE, R.E_RXFIFO)) for _ in range(3)]
+    got = [ps2.unpack([(w >> i) & 1 for i in range(11)]) for w in words]
+    assert got == [(0x1C, False, []), (0xED, True, []), (0xFA, False, [])]
+    assert all(r.errors == [] for r in ps2.decode(rec.wave)), "the models break their own timing rules"
+
+
+# ---------------------------------------------------------------------------------------------
+# Act as a keyboard
+# ---------------------------------------------------------------------------------------------
+
+KEYBOARD = """
+FLAGS = 0x0E
+TX    = 0x0C
+RX    = 0x0D
+MBOX  = 0xB0
+MSTAT = 0xB1
+; r4 = last byte sent, r5 = set while a two-byte command waits for its second byte
+        ldi  r5, 0
+        ldi  r1, 0xAA               ; self test passed
+        call send
+main:   waitev 0x21                 ; a command from the computer, or a key from our own host port
+        in   r1, MSTAT
+        andi r1, 0x40
+        beq  cmd
+        in   r1, MBOX
+        call send
+        b    main
+cmd:    in   r1, RX                 ; bits 0-7 data, 8 parity, 9 stop
+work:   mov  r3, r1
+        shri r3, 8
+        andi r1, 0xFF
+        jal  r6, parity
+        ldi  r6, 2
+        or   r2, r6
+        sub  r3, r2                 ; stop bit 1 and the right parity?
+        bne  again
+        cmpi r1, 0xFE
+        beq  resend
+        cmpi r5, 0
+        bne  second
+        cmpi r1, 0xEE
+        beq  answer                 ; echo
+        cmpi r1, 0xF2
+        beq  ident
+        cmpi r1, 0xFF
+        beq  restart
+        cmpi r1, 0xED               ; lamps, code set and repeat rate take a second byte
+        beq  first
+        cmpi r1, 0xF0
+        beq  first
+        cmpi r1, 0xF3
+        beq  first
+        b    ok
+first:  mov  r5, r1
+        b    ok
+second: out  r1, MBOX               ; tell our host port what the computer set
+        ldi  r5, 0
+ok:     ldi  r1, 0xFA
+answer: call send
+        b    main
+again:  ldi  r1, 0xFE               ; damaged: ask for it again
+        b    answer
+resend: mov  r1, r4
+        b    answer
+ident:  ldi  r1, 0xFA
+        call send
+        ldi  r1, 0xAB
+        call send
+        ldi  r1, 0x83
+        b    answer
+restart: ldi r1, 0xFA
+        call send
+        ldi  r1, 0xAA
+        b    answer
+
+; send r1; again if the computer stopped the clock in the middle
+send:   mov  r4, r1
+        jal  r6, parity
+        shli r2, 9
+        shli r1, 1
+        or   r1, r2
+        li   r2, 0x0400             ; stop bit
+        or   r1, r2
+        mov  r3, r1
+s1:     ldi  r2, 8
+        out  r2, FLAGS
+        out  r3, TX
+        waitev 0x01
+        in   r1, RX
+        cmpi r1, 0
+        bne  s2                     ; not an empty word: a command came first
+        in   r2, FLAGS
+        andi r2, 8
+        bne  s1
+        ret
+s2:     waitev 0x01                 ; our byte is still queued and goes out now: let it, then do the command
+        in   r2, RX
+        b    work
+
+; odd parity of the byte r1 in r2
+parity: mov  r2, r1
+        shri r2, 4
+        xor  r2, r1
+        st   r2, [r0+TEMP]
+        shri r2, 2
+        st   r3, [r0+SAVE]
+        ld   r3, [r0+TEMP]
+        xor  r2, r3
+        mov  r3, r2
+        shri r3, 1
+        xor  r2, r3
+        ldi  r3, 1
+        xor  r2, r3
+        andi r2, 1
+        ld   r3, [r0+SAVE]
+        jr   r6
+"""
+
+
+def keyboard_image():
+    base = 4                                                  # words 1 and 2 are scratch
+    code, _ = basm(KEYBOARD, origin=base, consts=dict(TEMP=1, SAVE=2))
+    return [0x8000 | (base - 1), 0, 0, 0] + code
+
+
+async def start_keyboard(dut):
+    h, pins, rec = await setup(dut, DEVICE_BITS, DEVICE_DIV)
+    host = HostModel(pins, rec)
+    await h.write(R.SRAM_BASE, keyboard_image())
+    t = now()
+    await h.write(R.glob(R.G_CTRL), 0x100 | (1 << ENGINE))
+    (r,) = await host.frames(t, 1)
+    assert (r.byte, r.errors) == (0xAA, []), r                # power-on self test
+    return h, pins, host
+
+
+async def command(host, byte, answers, **kw):
+    assert await host.send(byte, **kw), f"{byte:#x} not acknowledged"
+    got = await host.frames(now() + 20_000, len(answers))
+    assert [(r.byte, r.from_host, r.errors) for r in got] == [(a, False, []) for a in answers], got
+
+
+@cocotb.test()
+async def test_ps2_keyboard(dut):
+    """The chip plays a keyboard: self test, identify, lamps, a damaged command, resend."""
+    h, pins, host = await start_keyboard(dut)
+    await command(host, 0xF2, [0xFA, 0xAB, 0x83])
+    await command(host, 0xED, [0xFA])
+    await command(host, 0x02, [0xFA])
+    assert await h.read(R.glob(R.MBOX)) == 0x02                # our side learns: Num Lock on
+    await command(host, 0xF4, [0xFE], bad_parity=True)
+    await command(host, 0xEE, [0xEE])
+    await command(host, 0xFE, [0xEE])
+
+
+@cocotb.test()
+async def test_ps2_keyboard_keys(dut):
+    """Keys typed through the host port, one of them cut off by the computer and sent again."""
+    h, pins, host = await start_keyboard(dut)
+    t = now()
+    for code in (0x1C, 0xF0, 0x1C):                            # A pressed, A released
+        await h.write(R.glob(R.MBOX), code)
+    assert [r.byte for r in await host.frames(t, 3)] == [0x1C, 0xF0, 0x1C]
+    await until(now() + 100_000)
+    await h.write(R.glob(R.MBOX), 0x32)
+    await until(now() + 300_000)
+    pins.drive("host", CLK, 0)                                 # in the middle of the frame
+    await until(now() + 120_000)
+    pins.drive("host", CLK, 1)
+    (r,) = await host.frames(now(), 1)
+    assert (r.byte, r.errors) == (0x32, [])
+    await h.write(R.glob(R.MBOX), 0x21)                        # key and command at the same moment
+    t = now()
+    assert await host.send(0xEE)
+    got = [r.byte for r in await host.frames(t, 3) if not r.from_host]
+    assert sorted(got) == [0x21, 0xEE], [hex(b) for b in got]
+
+
+# ---------------------------------------------------------------------------------------------
+# Act as the host
+# ---------------------------------------------------------------------------------------------
+
+@cocotb.test()
+async def test_ps2_host(dut):
+    """The chip plays the computer: takes scan codes, sends a command, sees whether it was acknowledged."""
+    h, pins, rec = await setup(dut, HOST_BITS, HOST_DIV, tx_bits=10)
+    await h.write(R.glob(R.G_CTRL), 1 << ENGINE)
+    device = Device(pins)
+
+    async def received():
+        w = await h.read(R.eng(ENGINE, R.E_RXFIFO))
+        return ps2.unpack([(w >> i) & 1 for i in range(11)])
+
+    for code in (0x1C, 0xE0):
+        await device.send(code)
+        assert await received() == (code, False, [])
+    for cmd in (0xED, 0x01):
+        t = now()
+        await h.write(R.eng(ENGINE, R.E_TXFIFO), cmd | (ps2.parity(cmd) << 8) | 0x200)
+        assert await device.receive() == (cmd, [])
+        await ClockCycles(dut.clk, 700)
+        assert await h.read(R.eng(ENGINE, R.E_STATUS)) & 0x20, "no result"
+        assert await h.read(R.eng(ENGINE, R.E_RXFIFO)) == 0, "the acknowledge was missed"
+        stop = [e[0] for e in rec.wave if e[0] > t and e[1][0] == 0][0]
+        request = [e[0] for e in rec.wave if e[0] > stop and e[1][0] == 1][0]
+        assert request - stop >= ps2.INHIBIT_NS
+        await device.send(0xFA)
+        assert await received() == (0xFA, False, [])

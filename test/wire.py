@@ -72,3 +72,21 @@ class Net:
         """The recording from t_ns on, starting with the level at that time."""
         before = [v for t, v in self.wave if t <= t_ns]
         return [(t_ns, before[-1])] + [(t, v) for t, v in self.wave if t > t_ns]
+
+
+class OpenDrain:
+    """Outside pull-downs on the bidirectional pins, one bit per pin, shared by several drivers."""
+
+    def __init__(self, dut):
+        self.dut, self.low = dut, {}
+
+    def drive(self, name, pin, level):
+        """level 0 pulls the pin low, 1 (or None) lets it go."""
+        self.low[name, pin] = level == 0
+        mask = 0
+        for (_, p), low in self.low.items():
+            mask |= low << p
+        self.dut.uio_ext_low.value = mask
+
+    def read(self, pin):
+        return (int(self.dut.uio_in.value) >> pin) & 1

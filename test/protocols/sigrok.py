@@ -4,6 +4,7 @@ sigrok is a logic analyser suite whose USB and CAN decoders were written by othe
 real captures. `apt install sigrok-cli` provides it; `available()` is False without it."""
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -49,3 +50,23 @@ def usb_packets(wave):
 def can_fields(wave, bitrate):
     """All of sigrok's CAN annotations for the capture."""
     return _run(wave, ["can"], f"can:can_rx=can:nominal_bitrate={bitrate}:sample_point=75", "can", 1, 50e6)
+
+
+def jtag_scans(wave):
+    """sigrok's IR and DR scans from a (tck, tms, tdi, tdo) waveform: [(kind, "TDI" or "TDO", value, width)]."""
+    lines = _run(wave, ["tck", "tms", "tdi", "tdo"], "jtag:tck=tck:tms=tms:tdi=tdi:tdo=tdo",
+                 "jtag=bitstring-tdi:bitstring-tdo", (0, 1, 1, 1), 20e6)
+    found = [re.match(r"(IR|DR) (TDI|TDO): [01]* \(0x([0-9a-f]+)\), (\d+) bits", s) for s in lines]
+    return [(m[1], m[2], int(m[3], 16), int(m[4])) for m in found if m]
+
+
+def swd_items(wave):
+    """sigrok's SWD annotations for a (swclk, swdio) waveform."""
+    return _run(wave, ["swclk", "swdio"], "swd:swclk=swclk:swdio=swdio", "swd", (0, 1), 20e6)
+
+
+def ps2_items(wave):
+    """sigrok's PS/2 fields for one frame from a device. It reports a frame at the clock after its last."""
+    t = wave[-1][0] + 40000
+    return _run(wave + [(t, (0, 1)), (t + 40000, (1, 1))], ["clk", "data"], "ps2:clk=clk:data=data",
+                "ps2=fields", (1, 1), 1e6)

@@ -9,7 +9,7 @@ import zlib
 
 import pytest
 
-from protocols import can, eth10, sigrok, usb_ls
+from protocols import can, eth10, jtag, ps2, sigrok, swd, usb_ls
 from protocols.line import crc_bits, msb_first
 
 needs_sigrok = pytest.mark.skipif(not sigrok.available(), reason="sigrok-cli is not installed")
@@ -147,3 +147,99 @@ def test_eth_model_rejects_damage():
     f = bytearray(eth_corpus()[1])
     f[20] ^= 4
     assert "bad FCS" in eth10.decode(eth10.waveform(bytes(f)))[0].errors
+
+
+# ---------------------------------------------------------------------------------------------
+# PS/2, JTAG, SWD
+# ---------------------------------------------------------------------------------------------
+
+def test_ps2_round_trip():
+    assert ps2.frame(0x1C) == [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1]          # the A key: three 1s, parity 0
+    for b in range(256):
+        (r,) = ps2.decode(ps2.waveform(b, start_ns=1000))
+        assert (r.byte, r.from_host, r.errors) == (b, False, [])
+    assert ps2.unpack([0] + [1] * 8 + [0, 1])[2] == ["parity error"]
+    assert ps2.decode(ps2.waveform(0x5A, period_ns=50_000))[0].errors, "accepted a 20 kHz clock"
+
+
+@needs_sigrok
+def test_ps2_against_sigrok():
+    for b in (0x00, 0x1C, 0xAA, 0xF0, 0xFF):
+        text = " ".join(sigrok.ps2_items(ps2.waveform(b)))
+        assert f"Data: {b:02x}" in text and "Parity OK" in text, text
+
+
+def jtag_session():
+    """Reset, read the ID, write and read back the user register with a pause, bypass."""
+    s = jtag.reset() + jtag.scan("DR", jtag.bits(0, 32)) + jtag.scan("IR", jtag.bits(0xA, 4))
+    s += jtag.scan("DR", jtag.bits(0xBEEF, 16)) + jtag.scan("DR", jtag.bits(0x1234, 16), pause_after=5)
+    return s + jtag.scan("IR", jtag.bits(0xF, 4)) + jtag.scan("DR", jtag.bits(0b1011001, 7))
+
+
+JTAG_ID = 0x4BA00477                                                     # Arm's JTAG debug port
+
+
+def run_tap(steps):
+    tap = jtag.Tap(JTAG_ID, user=0x5AA5)
+    return [(tms, tdi, tap.step(tms, tdi)) for tms, tdi in steps]
+
+
+def test_jtag_session():
+    assert len(jtag.NEXT) == 16
+    for s in jtag.STATES:                                                # five 1s reset from anywhere
+        for _ in range(5):
+            s = jtag.NEXT[s][1]
+        assert s == "RESET"
+    got = [(s.kind, jtag.value(s.tdo)) for s in jtag.decode(run_tap(jtag_session()))]
+    assert got == [("DR", JTAG_ID), ("IR", 1), ("DR", 0x5AA5), ("DR", 0xBEEF), ("IR", 1), ("DR", 0b0110010)]
+
+
+@needs_sigrok
+def test_jtag_against_sigrok():
+    steps = run_tap(jtag.reset() + jtag.scan("DR", jtag.bits(0, 32)) + jtag.scan("IR", jtag.bits(0xA, 4))
+                    + jtag.scan("DR", jtag.bits(0xBEEF, 16)) + jtag.reset())
+    want = []
+    for s in jtag.decode(steps):
+        want += [(s.kind, "TDI", jtag.value(s.tdi), len(s.tdi)), (s.kind, "TDO", jtag.value(s.tdo), len(s.tdo))]
+    assert len(want) == 6 and sigrok.jtag_scans(jtag.waveform(steps, 1000)) == want
+
+
+def swd_session():
+    return swd.connect() + swd.read(0, swd.DP_DPIDR) + swd.write(0, swd.DP_CTRL, 0x50000000) + \
+        swd.read(0, swd.DP_CTRL) + swd.write(0, swd.DP_SELECT, 0xF0) + swd.read(1, 0xC) + swd.read(0, swd.DP_RDBUFF)
+
+
+def test_swd_requests():
+    """Request bytes as every debug probe's source lists them."""
+    assert [swd.request(0, 1, 0x0), swd.request(0, 1, 0x4), swd.request(0, 1, 0xC)] == [0xA5, 0x8D, 0xBD]
+    assert [swd.request(0, 0, 0x0), swd.request(0, 0, 0x4), swd.request(0, 0, 0x8)] == [0x81, 0xA9, 0xB1]
+
+
+def test_swd_session():
+    got = swd.decode(swd.run(swd.Target(), swd_session()))
+    assert got[:2] == ["RESET", "RESET"]
+    assert all(t.ack == swd.OK and not t.errors for t in got[2:])
+    assert [t.data for t in got[2:]] == [0x2BA01477, 0x50000000, 0xF0000000, 0xF0, 0, 0x24770011]
+    target = swd.Target()
+    target.wait_next = 1
+    waited = swd.connect() + swd.bits(0xA5, 8) + [None] * 5 + [0, 0] + swd.read(0, 0)
+    got = swd.decode(swd.run(target, waited))
+    assert [t.ack for t in got[2:]] == [swd.WAIT, swd.OK]
+    silent = swd.decode(swd.run(swd.Target(), swd.read(0, 0)))           # no line reset first
+    assert silent[0].ack == 7
+
+
+@needs_sigrok
+def test_swd_against_sigrok():
+    session = swd_session()
+    line = swd.run(swd.Target(), session)
+    # sigrok takes the turnaround after a read for a possible start bit. Nobody drives the line there,
+    # so its level means nothing: show sigrok a 0.
+    for i in range(1, len(line)):
+        if session[i] is not None and session[i - 1] is None and session[i] == 0:
+            line[i - 1] = 0
+    text = " | ".join(sigrok.swd_items(swd.waveform(line, 1000)))
+    for item in ("LINERESET", "JTAG->SWD", "IDCODE", "0x2ba01477", "W CTRL/STAT", "0x50000000", "R CTRL/STAT",
+                 "0xf0000000", "W SELECT", "0x000000f0", "R APc", "RDBUFF", "0x24770011"):
+        assert item in text, (item, text)
+    assert text.count("OK") == 6

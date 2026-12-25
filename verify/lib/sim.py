@@ -56,7 +56,7 @@ def build(files, top, defines=()):
             f.write(open(HARNESS).read().replace("HEADER", f'"V{top}.h"').replace("MODEL", f"V{top}").replace(
                 "PORTS\n", code.replace("MODEL", f"V{top}")))
         r = subprocess.run(["verilator", "--cc", "--build", "-j", "4", "-O3", "--x-assign", "unique",
-                            "--x-initial", "unique", "-Wno-fatal", "--no-timing", "-Wno-lint", "-Wno-TIMESCALEMOD", "-CFLAGS", "-O1 -fPIC", "-Mdir", "o",
+                            "--x-initial", "unique", "-Wno-fatal", "--no-timing", "-Wno-lint", "-Wno-TIMESCALEMOD", "-CFLAGS", os.environ.get("VERIFY_OPT", "-O1") + " -fPIC", "-Mdir", "o",
                             "--top-module", top, *["-I" + d for d in sorted({os.path.dirname(f) for f in files})], *["-D" + x for x in defines], *files], cwd=t, capture_output=True, text=True)
         if r.returncode:
             shutil.rmtree(t)

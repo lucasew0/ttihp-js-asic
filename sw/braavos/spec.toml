@@ -1,0 +1,384 @@
+# The registers and instructions of BRAAVOS in one place, for programs to read.
+#
+# docs/registers.md and sw/c/braavos_regs.h are generated from this file (python -m braavos.spec), the
+# disassembler reads it directly, and verify/spec checks the assemblers, regs.py and the Verilog against it.
+#
+# Field: [name, highest bit, lowest bit, access, meaning]
+#   rw  reads back as written       ro  read only            wo  acts on a write, reads as something else
+#   rc  read only for the host or a program, but the engine changes it
+#   w1c write 1 to clear            fifo  a write pushes, a read pops
+
+chip = { name = "BRAAVOS", id = 0xC401, clock_hz = 60_000_000 }
+
+[memory]
+sram = { base = 0x0000, words = 512, doc = "byte-engine code and data" }
+store = { base = 0x4000, words = 32, count = 4, doc = "bit-program store of each engine; reads work only while the engine is halted" }
+csr = { base = 0x8000, words = 256, doc = "registers; ports 0x00-0xFF of the byte-engine" }
+
+# ---- one block per bit-engine, at engine * 0x20 -----------------------------------------------------
+
+[blocks.engine]
+base = 0x00
+count = 4
+stride = 0x20
+doc = "Bit-engine"
+
+[[blocks.engine.regs]]
+name = "CTRL"
+at = 0x00
+reset = 0
+fields = [["RUN", 0, 0, "rc", "write 1 starts a halted engine, 0 stops it"], ["RESTART", 1, 1, "wo", "start from START even while running"]]
+
+[[blocks.engine.regs]]
+name = "START"
+at = 0x01
+reset = 0
+fields = [["PC", 5, 0, "rw", "first instruction"]]
+
+[[blocks.engine.regs]]
+name = "WRAP"
+at = 0x02
+reset = 0x003F
+fields = [["LAST", 5, 0, "rw", "after this instruction the program goes on at TARGET"], ["TARGET", 13, 8, "rw", ""]]
+
+[[blocks.engine.regs]]
+name = "DIV_INT"
+at = 0x03
+reset = 1
+fields = [["CLOCKS", 15, 0, "rw", "clocks per tick"]]
+
+[[blocks.engine.regs]]
+name = "DIV_FRAC"
+at = 0x04
+reset = 0
+fields = [["FRACTION", 7, 0, "rw", "1/256 clocks per tick on top"]]
+
+[[blocks.engine.regs]]
+name = "SHIFT"
+at = 0x05
+reset = 0
+fields = [["TX_BITS", 3, 0, "rw", "bits per word from the TX FIFO, 0 for 16"], ["RX_BITS", 7, 4, "rw", "bits per word to the RX FIFO, 0 for 16"],
+  ["TX_LSB", 8, 8, "rw", "send the least significant bit first"], ["RX_LSB", 9, 9, "rw", "receive the least significant bit first"],
+  ["AUTOPULL", 10, 10, "rw", "OUT fetches the next word itself"], ["AUTOPUSH", 11, 11, "rw", "IN hands over a full word itself"]]
+
+[[blocks.engine.regs]]
+name = "CODE"
+at = 0x06
+reset = 0
+fields = [["TX", 1, 0, "rw", "0 raw, 1 NRZI, 2 Manchester"], ["RX", 3, 2, "rw", "0 raw, 1 NRZI, 2 Manchester"],
+  ["STUFF_N", 6, 4, "rw", "stuff after this many equal bits, minus 1"], ["ONES_ONLY", 7, 7, "rw", "count only ones (USB), else either level (CAN)"],
+  ["TX_STUFF", 8, 8, "rw", "insert stuffed bits; the MODE instruction changes it too"], ["RX_DESTUFF", 9, 9, "rw", "remove stuffed bits; the MODE instruction changes it too"],
+  ["THOMAS", 10, 10, "rw", "Manchester polarity: 0 is IEEE 802.3, 1 is G. E. Thomas"], ["DPLL", 11, 11, "rw", "edges on DPLL_LANE restart the tick"],
+  ["DPLL_LANE", 13, 12, "rw", ""], ["STUFF_PAD", 15, 14, "rw", "ticks that a stuffed bit lasts longer than its OUT or IN (not in a477263)"]]
+
+[[blocks.engine.regs]]
+name = "LANECFG"
+at = 0x07
+reset = 0
+fields = [["LANE0", 3, 0, "rw", "bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable"], ["LANE1", 7, 4, "rw", "same"],
+  ["LANE2", 11, 8, "rw", "same"], ["LANE3", 15, 12, "rw", "same"]]
+
+[[blocks.engine.regs]]
+name = "LANEIN0"
+at = 0x08
+reset = 0
+fields = [["LANE0", 4, 0, "rw", "input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4]"], ["LANE1", 12, 8, "rw", "same for lane 1"]]
+
+[[blocks.engine.regs]]
+name = "LANEIN1"
+at = 0x09
+reset = 0
+fields = [["LANE2", 4, 0, "rw", "same for lane 2"], ["LANE3", 12, 8, "rw", "same for lane 3"]]
+
+[[blocks.engine.regs]]
+name = "SSCFG"
+at = 0x0A
+reset = 0
+fields = [["LANE", 1, 0, "rw", "lane that side-set drives"], ["DIFF", 2, 2, "rw", "OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level"],
+  ["DPLL_HALF", 3, 3, "rw", "an edge restarts the tick with half a tick (not in a477263)"]]
+
+[[blocks.engine.regs]]
+name = "STATUS"
+at = 0x0B
+fields = [["REFLEX", 0, 0, "ro", "a reflex slot has matched"], ["COLLISION", 1, 1, "ro", "a released or high lane read 0"], ["ERROR", 2, 2, "ro", "stuffing or Manchester error, or a full RX FIFO"],
+  ["IRQ", 3, 3, "ro", "the program ran IRQ"], ["RUN", 4, 4, "ro", ""], ["RX_READY", 5, 5, "ro", "a received word is waiting"], ["TX_FULL", 6, 6, "ro", ""],
+  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"]]
+
+[[blocks.engine.regs]]
+name = "TXFIFO"
+at = 0x0C
+fields = [["DATA", 15, 0, "fifo", "write a word to send; reads give the number of words waiting"]]
+
+[[blocks.engine.regs]]
+name = "RXFIFO"
+at = 0x0D
+fields = [["DATA", 15, 0, "fifo", "read a received word"]]
+
+[[blocks.engine.regs]]
+name = "FLAGS"
+at = 0x0E
+reset = 0
+fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""],
+  ["RING", 8, 8, "wo", "ring the doorbell"], ["UNRING", 9, 9, "wo", "take the ring back; reads give the doorbell"]]
+
+[[blocks.engine.regs]]
+name = "PC"
+at = 0x0F
+fields = [["PC", 5, 0, "ro", "current instruction; a write to bits 3:0 sets the four lane levels instead"], ["X", 15, 8, "ro", "counter X"]]
+
+[[blocks.engine.regs]]
+name = "REFLEX_MATCH"
+at = 0x10
+count = 4
+stride = 2
+reset = 0
+fields = [["MATCH", 7, 0, "rw", ""], ["MASK", 15, 8, "rw", "bits that count"]]
+
+[[blocks.engine.regs]]
+name = "REFLEX_CTL"
+at = 0x11
+count = 4
+stride = 2
+reset = 0
+fields = [["COUNT", 4, 0, "rw", "received bits at which to compare"], ["VALUE", 5, 5, "rw", "level that OUT reflex drives on a match"],
+  ["IRQ", 6, 6, "rw", "a match also raises the IRQ flag"], ["ENABLE", 7, 7, "rw", ""]]
+
+[[blocks.engine.regs]]
+name = "Y"
+at = 0x18
+reset = 0
+fields = [["RX_COUNT", 4, 0, "ro", "bits received since the last push or clear"], ["Y", 15, 8, "ro", "counter Y"]]
+
+[[blocks.engine.regs]]
+name = "LANES"
+at = 0x19
+reset = 0x000F
+fields = [["LEVEL", 3, 0, "ro", "levels that the program has set"]]
+
+# ---- the rest of the chip ---------------------------------------------------------------------------
+
+[blocks.global]
+base = 0x80
+count = 1
+stride = 0
+doc = "Whole chip"
+
+[[blocks.global.regs]]
+name = "GCTRL"
+at = 0x00
+reset = 0
+fields = [["ENGINES", 3, 0, "rc", "write 1 to start these engines on the same clock; reads show which run"], ["STOP", 7, 4, "wo", "stop these engines"],
+  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"]]
+
+[[blocks.global.regs]]
+name = "ID"
+at = 0x01
+reset = 0xC401
+fields = [["ID", 15, 0, "ro", ""]]
+
+[[blocks.global.regs]]
+name = "PINSEL"
+at = 0x02
+count = 14
+stride = 1
+reset = 0
+fields = [["LANE", 1, 0, "rw", "lane that drives this pin (0-7 uio, 8-13 uo[0-5])"], ["ENGINE", 3, 2, "rw", ""], ["ENABLE", 4, 4, "rw", ""]]
+
+[[blocks.global.regs]]
+name = "MAILBOX"
+at = 0x30
+fields = [["DATA", 15, 0, "fifo", "host and byte-engine each push to the other and pop what the other pushed"]]
+
+[[blocks.global.regs]]
+name = "MAILBOX_STATUS"
+at = 0x31
+reset = 0
+fields = [["TO_BYTE_LEVEL", 2, 0, "ro", ""], ["TO_HOST_LEVEL", 5, 3, "ro", ""], ["TO_BYTE_WAITING", 6, 6, "ro", ""], ["TO_HOST_WAITING", 7, 7, "ro", ""]]
+
+[[blocks.global.regs]]
+name = "HOST_IRQ"
+at = 0x32
+reset = 0
+fields = [["LEVEL", 0, 0, "rw", "level of uo[6]"]]
+
+[[blocks.global.regs]]
+name = "BYTE_STATUS"
+at = 0x33
+reset = 0
+fields = [["PC", 8, 0, "ro", ""], ["RUN", 9, 9, "ro", ""]]
+
+[[blocks.global.regs]]
+name = "TIMER"
+at = 0x38
+fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
+
+[blocks.crc]
+base = 0x90
+count = 2
+stride = 0x10
+doc = "CRC unit"
+
+[[blocks.crc.regs]]
+name = "CFG"
+at = 0x00
+reset = 0
+fields = [["WIDTH", 4, 0, "rw", "width minus 1"], ["REFLECT", 5, 5, "rw", ""], ["TAP", 6, 6, "rw", "follow an engine's data bits"], ["ENGINE", 8, 7, "rw", ""],
+  ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
+
+[[blocks.crc.regs]]
+name = "POLY"
+at = 0x01
+count = 2
+stride = 1
+reset = 0
+fields = [["BITS", 15, 0, "rw", "low half, high half"]]
+
+[[blocks.crc.regs]]
+name = "INIT"
+at = 0x03
+count = 2
+stride = 1
+reset = 0
+fields = [["BITS", 15, 0, "rw", "low half, high half; loaded by CRCINIT"]]
+
+[[blocks.crc.regs]]
+name = "VALUE"
+at = 0x05
+count = 2
+stride = 1
+reset = 0
+fields = [["BITS", 15, 0, "rw", "low half, high half"]]
+
+[[blocks.crc.regs]]
+name = "FEED"
+at = 0x07
+fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock"]]
+
+# ---- instructions -----------------------------------------------------------------------------------
+#
+# bits: one character per bit from 15 down. 0 and 1 are fixed, a letter is an operand, x is ignored.
+# text: the assembler's form, with [optional] and either|or parts. Letters in braces are the operands above.
+# Immediates of addi, ld and st are signed; branches count from the next instruction.
+
+[bit_engine]
+side = ["", "side 0", "side 1", "side ~"]
+cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell"]
+delay = "ticks on top of the first"
+
+[[bit_engine.ops]]
+name = "jmp"
+bits = "000nccccllaaaaaa"
+text = "jmp [!]{c} [l{l}] {a}"
+doc = "branch; x-- and y-- are true when the counter is not 0, and count down afterwards"
+
+[[bit_engine.ops]]
+name = "wait"
+bits = "001ssdddprll000q"
+text = "wait high|low|rise|fall l{l} [resync]"
+doc = "until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock"
+
+[[bit_engine.ops]]
+name = "wait"
+bits = "001ssdddpxxxeeee"
+text = "wait [!]txavail|doorbell|reflex"
+doc = "until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4)"
+
+[[bit_engine.ops]]
+name = "out"
+bits = "010ssdddlleecxxx"
+text = "out l{l} tsr|0|1|reflex [crc]"
+doc = "drive one bit; tsr goes through the coder"
+
+[[bit_engine.ops]]
+name = "in"
+bits = "011ssdddllecxxxx"
+text = "in l{l} [dec] [crc]"
+doc = "sample one bit"
+
+[[bit_engine.ops]]
+name = "set"
+bits = "100ssdddmmmmvvvv"
+text = "set l0={v} l1={v} ..."
+doc = "set several lanes at once"
+
+[[bit_engine.ops]]
+name = "ld"
+bits = "101reexxiiiiiiii"
+text = "ld x|y {i}|rx|rxcnt"
+doc = "load a counter with a number, the last 8 received bits or the count of received bits"
+
+[[bit_engine.ops]]
+name = "ctl"
+bits = "110ssdddeeeeaaaa"
+text = "pull|push|irq|clr|crcinit|mode|halt|nop {a}"
+doc = "pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff"
+
+[byte_engine]
+alu = ["add", "sub", "and", "or", "xor", "shl", "shr", "mov"]
+branch = ["b", "beq", "bne", "bcs", "bcc", "bmi", "bpl"]
+events = ["RX data of engine 0", "RX data of engine 1", "RX data of engine 2", "RX data of engine 3", "space in any TX FIFO", "mailbox", "IRQ of any engine", "timer"]
+
+[[byte_engine.ops]]
+name = "alu"
+bits = "0000dddsssxxxfff"
+text = "{f} r{d}, r{s}"
+[[byte_engine.ops]]
+name = "addi"
+bits = "0001dddsssiiiiii"
+text = "addi r{d}, r{s}, {i}"
+[[byte_engine.ops]]
+name = "ldi"
+bits = "0010dddxiiiiiiii"
+text = "ldi r{d}, {i}"
+[[byte_engine.ops]]
+name = "lui"
+bits = "0011dddxiiiiiiii"
+text = "lui r{d}, {i}"
+[[byte_engine.ops]]
+name = "ld"
+bits = "0100dddsssiiiiii"
+text = "ld r{d}, [r{s}+{i}]"
+[[byte_engine.ops]]
+name = "st"
+bits = "0101dddsssiiiiii"
+text = "st r{d}, [r{s}+{i}]"
+[[byte_engine.ops]]
+name = "in"
+bits = "0110dddxiiiiiiii"
+text = "in r{d}, {i}"
+[[byte_engine.ops]]
+name = "out"
+bits = "0111dddxiiiiiiii"
+text = "out r{d}, {i}"
+[[byte_engine.ops]]
+name = "branch"
+bits = "1000ccccoooooooo"
+text = "{c} {o}"
+[[byte_engine.ops]]
+name = "jal"
+bits = "1001dddaaaaaaaaa"
+text = "jal r{d}, {a}"
+[[byte_engine.ops]]
+name = "jr"
+bits = "1010xxxsssxxxxxx"
+text = "jr r{s}"
+[[byte_engine.ops]]
+name = "waitev"
+bits = "1011xxxxiiiiiiii"
+text = "waitev {i}"
+[[byte_engine.ops]]
+name = "cmpi"
+bits = "1100dddxiiiiiiii"
+text = "cmpi r{d}, {i}"
+[[byte_engine.ops]]
+name = "andi"
+bits = "1101dddxiiiiiiii"
+text = "andi r{d}, {i}"
+[[byte_engine.ops]]
+name = "shift"
+bits = "1110dddxxxxriiii"
+text = "shli|shri r{d}, {i}"
+[[byte_engine.ops]]
+name = "halt"
+bits = "1111xxxxxxxxxxxh"
+text = "nop|halt"

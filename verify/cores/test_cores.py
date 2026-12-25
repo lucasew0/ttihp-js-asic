@@ -40,8 +40,10 @@ def bench(top, cores, defines=(), **inputs):
     with open(tmp, "w") as f:
         f.write(head + "\nmodule " + mine.split("endmodule")[0] + "endmodule\n")
     os.replace(tmp, path)
-    with open(os.path.join(d, "timescale.v"), "w") as f:         # included by the OpenCores JTAG TAP
-        f.write("`timescale 1ns/1ps\n")
+    if not os.path.exists(os.path.join(d, "timescale.v")):       # included by the OpenCores JTAG TAP
+        with open(tmp, "w") as f:
+            f.write("`timescale 1ns/1ps\n")
+        os.replace(tmp, os.path.join(d, "timescale.v"))
     return Board(CHIP + [path] + [os.path.join(IP, c) for c in cores], top, defines, **inputs)
 
 

@@ -1,0 +1,158 @@
+<!-- Generated from sw/braavos/spec.toml by python -m braavos.spec. Change that file, not this one. -->
+# Registers and instructions
+
+| Host address | Words | Contents |
+|---|---|---|
+| 0x0000 | 512 | byte-engine code and data |
+| 0x4000 | 32 x 4 | bit-program store of each engine; reads work only while the engine is halted |
+| 0x8000 | 256 | registers; ports 0x00-0xFF of the byte-engine |
+
+Access: rw reads back as written; ro is read only; wo only acts on a write; rc is changed by the chip too; w1c is cleared by writing 1; fifo pushes on a write and pops on a read.
+
+## Bit-engine: 0x8000 + 0x20 each, 4 of them
+
+| Offset | Register | Reset | Bits | Field | Access | Meaning |
+|---|---|---|---|---|---|---|
+| 0x00 | CTRL | 0x0 | 0 | RUN | rc | write 1 starts a halted engine, 0 stops it |
+|  |  |  | 1 | RESTART | wo | start from START even while running |
+| 0x01 | START | 0x0 | 5:0 | PC | rw | first instruction |
+| 0x02 | WRAP | 0x3f | 5:0 | LAST | rw | after this instruction the program goes on at TARGET |
+|  |  |  | 13:8 | TARGET | rw |  |
+| 0x03 | DIV_INT | 0x1 | 15:0 | CLOCKS | rw | clocks per tick |
+| 0x04 | DIV_FRAC | 0x0 | 7:0 | FRACTION | rw | 1/256 clocks per tick on top |
+| 0x05 | SHIFT | 0x0 | 3:0 | TX_BITS | rw | bits per word from the TX FIFO, 0 for 16 |
+|  |  |  | 7:4 | RX_BITS | rw | bits per word to the RX FIFO, 0 for 16 |
+|  |  |  | 8 | TX_LSB | rw | send the least significant bit first |
+|  |  |  | 9 | RX_LSB | rw | receive the least significant bit first |
+|  |  |  | 10 | AUTOPULL | rw | OUT fetches the next word itself |
+|  |  |  | 11 | AUTOPUSH | rw | IN hands over a full word itself |
+| 0x06 | CODE | 0x0 | 1:0 | TX | rw | 0 raw, 1 NRZI, 2 Manchester |
+|  |  |  | 3:2 | RX | rw | 0 raw, 1 NRZI, 2 Manchester |
+|  |  |  | 6:4 | STUFF_N | rw | stuff after this many equal bits, minus 1 |
+|  |  |  | 7 | ONES_ONLY | rw | count only ones (USB), else either level (CAN) |
+|  |  |  | 8 | TX_STUFF | rw | insert stuffed bits; the MODE instruction changes it too |
+|  |  |  | 9 | RX_DESTUFF | rw | remove stuffed bits; the MODE instruction changes it too |
+|  |  |  | 10 | THOMAS | rw | Manchester polarity: 0 is IEEE 802.3, 1 is G. E. Thomas |
+|  |  |  | 11 | DPLL | rw | edges on DPLL_LANE restart the tick |
+|  |  |  | 13:12 | DPLL_LANE | rw |  |
+|  |  |  | 15:14 | STUFF_PAD | rw | ticks that a stuffed bit lasts longer than its OUT or IN (not in a477263) |
+| 0x07 | LANECFG | 0x0 | 3:0 | LANE0 | rw | bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable |
+|  |  |  | 7:4 | LANE1 | rw | same |
+|  |  |  | 11:8 | LANE2 | rw | same |
+|  |  |  | 15:12 | LANE3 | rw | same |
+| 0x08 | LANEIN0 | 0x0 | 4:0 | LANE0 | rw | input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4] |
+|  |  |  | 12:8 | LANE1 | rw | same for lane 1 |
+| 0x09 | LANEIN1 | 0x0 | 4:0 | LANE2 | rw | same for lane 2 |
+|  |  |  | 12:8 | LANE3 | rw | same for lane 3 |
+| 0x0a | SSCFG | 0x0 | 1:0 | LANE | rw | lane that side-set drives |
+|  |  |  | 2 | DIFF | rw | OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level |
+|  |  |  | 3 | DPLL_HALF | rw | an edge restarts the tick with half a tick (not in a477263) |
+| 0x0b | STATUS |  | 0 | REFLEX | ro | a reflex slot has matched |
+|  |  |  | 1 | COLLISION | ro | a released or high lane read 0 |
+|  |  |  | 2 | ERROR | ro | stuffing or Manchester error, or a full RX FIFO |
+|  |  |  | 3 | IRQ | ro | the program ran IRQ |
+|  |  |  | 4 | RUN | ro |  |
+|  |  |  | 5 | RX_READY | ro | a received word is waiting |
+|  |  |  | 6 | TX_FULL | ro |  |
+|  |  |  | 7 | DOORBELL | ro |  |
+|  |  |  | 10:8 | TX_LEVEL | ro | words in the TX FIFO |
+|  |  |  | 13:11 | RX_LEVEL | ro | words in the RX FIFO |
+| 0x0c | TXFIFO |  | 15:0 | DATA | fifo | write a word to send; reads give the number of words waiting |
+| 0x0d | RXFIFO |  | 15:0 | DATA | fifo | read a received word |
+| 0x0e | FLAGS | 0x0 | 0 | REFLEX | w1c |  |
+|  |  |  | 1 | COLLISION | w1c |  |
+|  |  |  | 2 | ERROR | w1c |  |
+|  |  |  | 3 | IRQ | w1c |  |
+|  |  |  | 8 | RING | wo | ring the doorbell |
+|  |  |  | 9 | UNRING | wo | take the ring back; reads give the doorbell |
+| 0x0f | PC |  | 5:0 | PC | ro | current instruction; a write to bits 3:0 sets the four lane levels instead |
+|  |  |  | 15:8 | X | ro | counter X |
+| 0x10 (+2 each, 4) | REFLEX_MATCH | 0x0 | 7:0 | MATCH | rw |  |
+|  |  |  | 15:8 | MASK | rw | bits that count |
+| 0x11 (+2 each, 4) | REFLEX_CTL | 0x0 | 4:0 | COUNT | rw | received bits at which to compare |
+|  |  |  | 5 | VALUE | rw | level that OUT reflex drives on a match |
+|  |  |  | 6 | IRQ | rw | a match also raises the IRQ flag |
+|  |  |  | 7 | ENABLE | rw |  |
+| 0x18 | Y | 0x0 | 4:0 | RX_COUNT | ro | bits received since the last push or clear |
+|  |  |  | 15:8 | Y | ro | counter Y |
+| 0x19 | LANES | 0xf | 3:0 | LEVEL | ro | levels that the program has set |
+
+## Whole chip: 0x8080
+
+| Offset | Register | Reset | Bits | Field | Access | Meaning |
+|---|---|---|---|---|---|---|
+| 0x00 | GCTRL | 0x0 | 3:0 | ENGINES | rc | write 1 to start these engines on the same clock; reads show which run |
+|  |  |  | 7:4 | STOP | wo | stop these engines |
+|  |  |  | 8 | BYTE_RUN | rc | write 1 to run the byte-engine; reads show whether it runs |
+|  |  |  | 9 | BYTE_STOP | wo |  |
+|  |  |  | 10 | BYTE_RESET | wo | back to address 0 |
+| 0x01 | ID | 0xc401 | 15:0 | ID | ro |  |
+| 0x02 (+1 each, 14) | PINSEL | 0x0 | 1:0 | LANE | rw | lane that drives this pin (0-7 uio, 8-13 uo[0-5]) |
+|  |  |  | 3:2 | ENGINE | rw |  |
+|  |  |  | 4 | ENABLE | rw |  |
+| 0x30 | MAILBOX |  | 15:0 | DATA | fifo | host and byte-engine each push to the other and pop what the other pushed |
+| 0x31 | MAILBOX_STATUS | 0x0 | 2:0 | TO_BYTE_LEVEL | ro |  |
+|  |  |  | 5:3 | TO_HOST_LEVEL | ro |  |
+|  |  |  | 6 | TO_BYTE_WAITING | ro |  |
+|  |  |  | 7 | TO_HOST_WAITING | ro |  |
+| 0x32 | HOST_IRQ | 0x0 | 0 | LEVEL | rw | level of uo[6] |
+| 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
+|  |  |  | 9 | RUN | ro |  |
+| 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+
+## CRC unit: 0x8090 + 0x10 each, 2 of them
+
+| Offset | Register | Reset | Bits | Field | Access | Meaning |
+|---|---|---|---|---|---|---|
+| 0x00 | CFG | 0x0 | 4:0 | WIDTH | rw | width minus 1 |
+|  |  |  | 5 | REFLECT | rw |  |
+|  |  |  | 6 | TAP | rw | follow an engine's data bits |
+|  |  |  | 8:7 | ENGINE | rw |  |
+|  |  |  | 9 | TAP_RX | rw | received bits, else sent bits |
+|  |  |  | 10 | FEED_LSB | rw | FEED starts with the least significant bit |
+|  |  |  | 15 | BUSY | ro | a fed byte is still going in |
+| 0x01 (+1 each, 2) | POLY | 0x0 | 15:0 | BITS | rw | low half, high half |
+| 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT |
+| 0x05 (+1 each, 2) | VALUE | 0x0 | 15:0 | BITS | rw | low half, high half |
+| 0x07 | FEED |  | 7:0 | BYTE | wo | take in one byte, a bit per clock |
+
+## Bit-engine instructions
+
+| 15 to 0 | Assembler | Meaning |
+|---|---|---|
+| `000nccccllaaaaaa` | `jmp [!]{c} [l{l}] {a}` | branch; x-- and y-- are true when the counter is not 0, and count down afterwards |
+| `001ssdddprll000q` | `wait high\|low\|rise\|fall l{l} [resync]` | until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock |
+| `001ssdddpxxxeeee` | `wait [!]txavail\|doorbell\|reflex` | until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4) |
+| `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
+| `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
+| `100ssdddmmmmvvvv` | `set l0={v} l1={v} ...` | set several lanes at once |
+| `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
+| `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
+
+Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell.  
+Side-set s, from 0: none, side 0, side 1, side ~.  
+
+## Byte-engine instructions
+
+| 15 to 0 | Assembler |
+|---|---|
+| `0000dddsssxxxfff` | `{f} r{d}, r{s}` |
+| `0001dddsssiiiiii` | `addi r{d}, r{s}, {i}` |
+| `0010dddxiiiiiiii` | `ldi r{d}, {i}` |
+| `0011dddxiiiiiiii` | `lui r{d}, {i}` |
+| `0100dddsssiiiiii` | `ld r{d}, [r{s}+{i}]` |
+| `0101dddsssiiiiii` | `st r{d}, [r{s}+{i}]` |
+| `0110dddxiiiiiiii` | `in r{d}, {i}` |
+| `0111dddxiiiiiiii` | `out r{d}, {i}` |
+| `1000ccccoooooooo` | `{c} {o}` |
+| `1001dddaaaaaaaaa` | `jal r{d}, {a}` |
+| `1010xxxsssxxxxxx` | `jr r{s}` |
+| `1011xxxxiiiiiiii` | `waitev {i}` |
+| `1100dddxiiiiiiii` | `cmpi r{d}, {i}` |
+| `1101dddxiiiiiiii` | `andi r{d}, {i}` |
+| `1110dddxxxxriiii` | `shli\|shri r{d}, {i}` |
+| `1111xxxxxxxxxxxh` | `nop\|halt` |
+
+Functions f, from 0: add, sub, and, or, xor, shl, shr, mov.  
+Conditions c, from 0: b, beq, bne, bcs, bcc, bmi, bpl.  
+Event bits, from 0: RX data of engine 0, RX data of engine 1, RX data of engine 2, RX data of engine 3, space in any TX FIFO, mailbox, IRQ of any engine, timer.

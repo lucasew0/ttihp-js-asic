@@ -216,9 +216,23 @@ def make_lut4(fn) -> int:
             lut |= (1 << idx)
     return lut
 
-def pack_wheel(slots) -> tuple:
-    """Pack 1..8 slot tids (int 0..3 or None for idle) into (tdm_cfg, wheel0, wheel1)."""
-    assert 1 <= len(slots) <= WHEEL_MAX
+def pack_wheel(slots, *, exact_issue_periods=None) -> tuple:
+    """Pack the cyclic wheel and optionally check exact issue spacing in clocks."""
+    if not 1 <= len(slots) <= WHEEL_MAX:
+        raise ValueError('A wheel needs 1..8 slots')
+    for tid in slots:
+        if tid is not None and (type(tid) is not int or not 0 <= tid < 4):
+            raise ValueError(f'Invalid thread ID {tid!r}')
+    for tid, period in (exact_issue_periods or {}).items():
+        if type(tid) is not int or not 0 <= tid < 4 or type(period) is not int or period < 1:
+            raise ValueError(f'Invalid issue period {period!r} for thread {tid!r}')
+        positions = [i for i, owner in enumerate(slots) if owner == tid]
+        if not positions:
+            raise ValueError(f'Thread {tid} has no assigned slot')
+        following = positions[1:] + [positions[0] + len(slots)]
+        gaps = [end - start for start, end in zip(positions, following)]
+        if any(gap != period for gap in gaps):
+            raise ValueError(f'Thread {tid} needs {period} clocks between slots, got {gaps}')
     w0 = 0
     w1 = 0
     for i, s in enumerate(slots):

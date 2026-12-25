@@ -90,8 +90,8 @@ class V02Host:
         words_u16 = asm.to_u16_words()
         await self.write(D.code_addr_lo(tid, origin), words_u16)
 
-    async def set_wheel(self, slots):
-        tdm_cfg, w0, w1 = D.pack_wheel(slots)
+    async def set_wheel(self, slots, **constraints):
+        tdm_cfg, w0, w1 = D.pack_wheel(slots, **constraints)
         await self.write(D.csr_addr(D.TDM_WHEEL0), [w0, w1])
         await self.write(D.csr_addr(D.TDM_CFG), tdm_cfg)
 
@@ -180,7 +180,7 @@ async def test_02_10baset_full_duplex_3slot(dut):
     host = await reset_dut(dut)
 
     # Configure 3-slot TDM wheel [0, 1, 2] -> exact 3.00 clocks/slot = 50 ns half-bit!
-    await host.set_wheel([0, 1, 2])
+    await host.set_wheel([0, 1, 2], exact_issue_periods={0: 3, 1: 3})
 
     # Crossbar: Thread 0 lane0 -> uio[0] (TD+), lane1 -> uio[1] (TD-)
     await host.write(D.csr_addr(D.PINSEL_BASE + 0), D.pinsel_val(1, 0, 0))

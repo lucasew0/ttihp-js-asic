@@ -1,0 +1,98 @@
+"""Golden models of the mid-plane: FIFO and CRC unit, one call per clock."""
+
+from dataclasses import dataclass
+
+from lib.sym import pick
+from model.engine import bit, field_
+
+DEPTH = 4
+MASK32 = 0xFFFFFFFF
+
+
+class Fifo:
+    def __init__(self, words=()):
+        self.words = list(words)
+
+    @property
+    def level(self):
+        return len(self.words)
+
+    @property
+    def head(self):
+        return self.words[0] if self.words else None      # None: whatever is left over
+
+    def step(self, push, data, pop):
+        """A push into a full FIFO and a pop from an empty one do nothing."""
+        push = push and self.level < DEPTH
+        if pop and self.words:
+            self.words.pop(0)
+        if push:
+            self.words.append(data)
+
+
+def crc_bit(crc, b, width, poly, reflected):
+    """One bit into a CRC register of `width` bits, as in every CRC tutorial."""
+    mask = ((1 << width) - 1) & MASK32
+    feedback = pick(reflected, crc & 1, (crc >> ((width - 1) & 31)) & 1) ^ b
+    shifted = pick(reflected, crc >> 1, (crc << 1) & MASK32)
+    return (shifted ^ pick(feedback, poly, 0)) & mask
+
+
+@dataclass
+class Crc:
+    cfg: int = 0
+    poly: int = 0
+    init: int = 0
+    crc: int = 0
+    tap_v: int = 0
+    tap_bit: int = 0
+    tap_init: int = 0
+    feed: int = 0           # byte being fed, and bits left
+    feed_left: int = 0
+
+    def step(self, tx, rx, init_tx, init_rx, we=0, addr=0, data=0):
+        """tx, rx: (valid, bit) of each engine as 4-bit masks; init_*: 4-bit masks."""
+        c = self.cfg
+        width, reflected = field_(c, 0, 5) + 1, bit(c, 5)
+        tap = pick(self.tap_v, 1, 0)
+        feeding = pick(self.feed_left != 0, 1, 0) & (tap ^ 1)
+        lsb_first = bit(c, 10)
+        b = pick(tap, self.tap_bit, pick(lsb_first, self.feed & 1, field_(self.feed, 7, 1)))
+        after = crc_bit(self.crc, b, width, self.poly, reflected)
+        self.crc = pick(self.tap_init, self.init & (((1 << width) - 1) & MASK32), pick(tap | feeding, after, self.crc))
+        self.feed = pick(feeding, pick(lsb_first, self.feed >> 1, (self.feed << 1) & 255), self.feed)
+        self.feed_left = pick(feeding, (self.feed_left - 1) & 15, self.feed_left)
+        # the tap reaches the register one clock later
+        eng, on, from_rx = field_(c, 7, 2), bit(c, 6), bit(c, 9)
+        self.tap_v = on & bit(pick(from_rx, rx[0], tx[0]), eng)
+        self.tap_bit = bit(pick(from_rx, rx[1], tx[1]), eng)
+        self.tap_init = on & bit(pick(from_rx, init_rx, init_tx), eng)
+        if we:
+            low = lambda v: (v & 0xFFFF0000) | data
+            high = lambda v: (v & 0xFFFF) | (data << 16)
+            if addr == 0:
+                self.cfg = data & 0x7FF
+            elif addr == 1:
+                self.poly = low(self.poly)
+            elif addr == 2:
+                self.poly = high(self.poly)
+            elif addr == 3:
+                self.init = low(self.init)
+            elif addr == 4:
+                self.init = high(self.init)
+            elif addr == 5:
+                self.crc = low(self.crc)
+            elif addr == 6:
+                self.crc = high(self.crc)
+            else:
+                self.feed, self.feed_left = data & 255, 8
+
+    def read(self, addr):
+        if addr == 0:
+            return self.cfg | (pick(self.feed_left != 0, 1, 0) << 15)
+        for i, v in ((1, self.poly), (3, self.init), (5, self.crc)):
+            if addr == i:
+                return v & 0xFFFF
+            if addr == i + 1:
+                return v >> 16
+        return 0

@@ -1,0 +1,562 @@
+"""Golden model of one bit-engine, one call of `step` per clock.
+
+Plain Python, written from docs/architecture.md sections 4 and 5, structured by instruction and not
+like the Verilog. It is used three ways: Hypothesis fuzzes the chip against it, prove/engine.py runs
+the same code on symbolic values to prove that the Verilog agrees for every state and input, and
+the mutation run counts what each of those catches.
+
+`fixes=False` is the chip at v0.1-baseline (a477263); True adds stuff_pad, half-mode clock recovery
+and the differential Manchester fix."""
+
+from dataclasses import dataclass, field
+
+from lib.sym import pick
+
+JMP, WAIT, OUT, IN, SET, LD, CTL, NOP = range(8)
+NRZI, MANCHESTER = 1, 2
+FIFO_DEPTH = 4
+
+
+@dataclass
+class Config:
+    start: int = 0
+    wrap_top: int = 63
+    wrap_bot: int = 0
+    div_int: int = 1
+    div_frac: int = 0
+    shift: int = 0
+    code: int = 0
+    lane: int = 0
+    in0: int = 0
+    in1: int = 0
+    in2: int = 0
+    in3: int = 0
+    ss: int = 0
+    rf_mask: list = field(default_factory=lambda: [0] * 4)
+    rf_match: list = field(default_factory=lambda: [0] * 4)
+    rf_ctl: list = field(default_factory=lambda: [0] * 4)
+
+
+@dataclass
+class State:
+    run: int = 0
+    pc: int = 0
+    delay: int = 0          # ticks left of the current instruction
+    half: int = 0           # 1: in the second half of a Manchester bit
+    held_bit: int = 0       # Manchester TX: line bit and whether it is a stuffed one
+    held_stuff: int = 0
+    first_half: int = 0     # Manchester RX: level seen in the first half
+    x: int = 0
+    y: int = 0
+    tsr: int = 0
+    rsr: int = 0
+    tx_cnt: int = 0
+    rx_cnt: int = 0
+    lanes: int = 15
+    tx_run: int = 0         # equal bits in a row, for stuffing
+    rx_run: int = 0
+    tx_last: int = 0
+    rx_last: int = 0
+    rx_level: int = 1       # NRZI RX: level of the previous bit
+    hit: int = 0
+    hit_value: int = 1
+    collision: int = 0
+    error: int = 0
+    irq: int = 0
+    doorbell: int = 0
+    div: int = 1            # clocks to the next tick
+    frac: int = 0
+    lin_d: int = 0          # lanes one clock ago
+
+
+@dataclass
+class Fifos:
+    """What the engine sees of its FIFOs."""
+    tx_head: int = 0
+    tx_empty: int = 1
+    rx_full: int = 0
+
+
+@dataclass
+class Actions:
+    tx_pop: int = 0
+    rx_push: int = 0
+    rx_data: int = 0
+    tx_crc: tuple = (0, 0)        # (valid, bit)
+    rx_crc: tuple = (0, 0)
+    crc_init_tx: int = 0
+    crc_init_rx: int = 0
+    resync: int = 0
+
+
+def field_(v, lo, width):
+    return (v >> lo) & ((1 << width) - 1)
+
+
+def bit(v, i):
+    return (v >> i) & 1
+
+
+def put(v, i, b, width=4):
+    """v with bit i set to b"""
+    one = (1 << i) & ((1 << width) - 1)
+    return pick(b, v | one, v & (one ^ ((1 << width) - 1)))
+
+
+def threshold(n):
+    return pick(n == 0, 16, n)
+
+
+def tx_word(cfg, word):
+    """A FIFO word as it goes into the shift register: the first bit out is at the end that shifts."""
+    lsb = bit(cfg.shift, 8)
+    n = threshold(field_(cfg.shift, 0, 4))
+    return pick(lsb, word, (word << ((16 - n) & 15)) & 0xFFFF)
+
+
+def rx_word(cfg, rsr, count):
+    """The `count` newest bits of the shift register, right-aligned."""
+    n = pick(count > 16, 16, count)
+    lsb = bit(cfg.shift, 9)
+    return pick(lsb, rsr >> ((16 - n) & 31), rsr & (((1 << n) - 1) & 0xFFFF))
+
+
+class Engine:
+    def __init__(self, fixes=False, cfg=None, state=None):
+        self.fixes = fixes
+        self.cfg = cfg or Config()
+        self.s = state or State()
+
+    # -- pins ----------------------------------------------------------------------------------
+    def lane_in(self, wires):
+        """Lane levels after the per-lane input inversion."""
+        inv = sum(bit(self.cfg.lane, 4 * i + 2) << i for i in range(4))
+        return wires ^ inv
+
+    def lane_out(self):
+        """(out, oe). Open drain: a 0 pulls low, a 1 lets go; the pin is never driven high."""
+        out = oe = 0
+        for i in range(4):
+            level = bit(self.s.lanes, i)
+            od = bit(self.cfg.lane, 4 * i)
+            invert = bit(self.cfg.lane, 4 * i + 1)
+            out = out | (pick(od, 0, level ^ invert) << i)
+            oe = oe | (pick(od, level ^ 1, bit(self.cfg.lane, 4 * i + 3)) << i)
+        return out, oe
+
+    # -- time ----------------------------------------------------------------------------------
+    def ticking(self):
+        return self.s.div <= 1
+
+    def advance_divider(self, lin, resync, running):
+        s, cfg = self.s, self.cfg
+        if not running:
+            s.div, s.frac = 1, 0
+            return
+        whole = pick(cfg.div_int == 0, 1, cfg.div_int)
+        lane = field_(cfg.code, 12, 2)
+        edge = bit(cfg.code, 11) & (bit(lin, lane) ^ bit(s.lin_d, lane))
+        tick = self.ticking()
+        half_mode = self.fixes and bit(cfg.ss, 3)
+        restart = pick(half_mode, whole >> 1, whole)
+        if resync:
+            s.div, s.frac = restart, 0
+        elif edge:
+            # In half mode an edge on a tick is late: one and a half ticks to the next
+            late = pick(half_mode, (whole + restart) & 0xFFFF, whole)
+            s.div, s.frac = pick(tick, late, restart), 0
+        elif tick:
+            f = s.frac + cfg.div_frac
+            s.div, s.frac = (whole + (f >> 8)) & 0xFFFF, f & 0xFF
+        else:
+            s.div = (s.div - 1) & 0xFFFF
+
+    # -- instructions --------------------------------------------------------------------------
+    def next_pc(self):
+        s, cfg = self.s, self.cfg
+        return pick(s.pc == cfg.wrap_top, cfg.wrap_bot, (s.pc + 1) & 63)
+
+    def execute(self, instr, lin, fifo):
+        """One clock of the instruction. Changes the state and returns what leaves the engine."""
+        s, act = self.s, Actions()
+        if not s.run:
+            return act
+        op = field_(instr, 13, 3)
+        if s.delay != 0:
+            if self.ticking():
+                s.delay = (s.delay - 1) & 7
+            return act
+        if op == WAIT:                      # polls every clock, ticks do not matter
+            self.op_wait(instr, lin, fifo, act)
+            return act
+        if not self.ticking():
+            return act
+        if op == JMP:
+            self.op_jmp(instr, lin, fifo)
+        elif op == LD:
+            self.op_ld(instr)
+        else:
+            wire = s.lanes          # NRZI and the collision check use the level before any side-set
+            if s.half == 0:
+                self.side_set(instr)
+            s.delay = field_(instr, 8, 3)
+            if op == OUT:
+                self.op_out(instr, fifo, act, wire)
+            elif op == IN:
+                self.op_in(instr, lin, fifo, act, wire)
+            elif op == SET:
+                mask, values = field_(instr, 4, 4), instr & 15
+                s.lanes = (s.lanes & (mask ^ 15)) | (values & mask)
+                s.pc = self.next_pc()
+            elif op == CTL:
+                self.op_ctl(instr, fifo, act)
+            else:
+                s.pc = self.next_pc()
+        return act
+
+    def side_set(self, instr):
+        s, how, lane = self.s, field_(instr, 11, 2), field_(self.cfg.ss, 0, 2)
+        if how != 0:
+            level = pick(how == 3, bit(s.lanes, lane) ^ 1, how >> 1)
+            s.lanes = put(s.lanes, lane, level)
+
+    def op_jmp(self, instr, lin, fifo):
+        s, cond = self.s, field_(instr, 8, 4)
+        if cond == 0:
+            true = 1
+        elif cond == 1:
+            true = pick(s.x != 0, 1, 0)
+            s.x = pick(s.x != 0, (s.x - 1) & 255, 0)
+        elif cond == 2:
+            true = pick(s.y != 0, 1, 0)
+            s.y = pick(s.y != 0, (s.y - 1) & 255, 0)
+        elif cond == 3:
+            true = bit(lin, field_(instr, 6, 2))
+        elif cond == 4:
+            true = s.hit
+        elif cond == 5:
+            true = s.collision
+        elif cond == 6:
+            true = self.tx_available(fifo)
+        elif cond == 7:
+            true = fifo.rx_full ^ 1
+        elif cond == 8:
+            true = s.error
+        elif cond == 9:
+            true = pick(s.tx_cnt == 0, 1, 0)
+        elif cond == 10:
+            true = s.doorbell
+        else:
+            true = 0
+        s.pc = pick(true ^ bit(instr, 12), instr & 63, self.next_pc())
+
+    def tx_available(self, fifo):
+        return (fifo.tx_empty ^ 1) | pick(self.s.tx_cnt != 0, 1, 0)
+
+    def op_wait(self, instr, lin, fifo, act):
+        s, source = self.s, instr & 15
+        lane, pol = field_(instr, 4, 2), bit(instr, 7)
+        now, before = bit(lin, lane), bit(s.lin_d, lane)
+        if source == 0:
+            done = now ^ pol ^ 1
+        elif source == 1:
+            done = (now ^ before) & (now ^ pol ^ 1)
+        elif source == 2:
+            done = self.tx_available(fifo) ^ pol ^ 1
+        elif source == 3:
+            done = s.doorbell ^ pol ^ 1
+        elif source == 4:
+            done = s.hit ^ pol ^ 1
+        else:
+            done = 0
+        if done:
+            if s.half == 0:
+                self.side_set(instr)
+            if source <= 1:
+                s.rx_level = now
+            act.resync = bit(instr, 6)
+            s.delay = field_(instr, 8, 3)
+            s.pc = self.next_pc()
+
+    def op_out(self, instr, fifo, act, wire):
+        s, cfg = self.s, self.cfg
+        lane, source = field_(instr, 6, 2), field_(instr, 4, 2)
+        if source != 0:
+            level = pick(source == 3, pick(s.hit, s.hit_value, 1), source >> 1)
+            s.lanes = put(s.lanes, lane, level)
+            s.pc = self.next_pc()
+            return
+        # the next data bit, through the coder
+        if s.half == 0:
+            if bit(cfg.shift, 10) and s.tx_cnt == 0:
+                if fifo.tx_empty:
+                    s.delay = 0             # starved: the same instruction again at the next tick
+                    return
+                act.tx_pop = 1
+                s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
+            data = pick(bit(cfg.shift, 8), s.tsr & 1, s.tsr >> 15)
+            ones_only = bit(cfg.code, 7)
+            limit = field_(cfg.code, 4, 3) + 1
+            stuffed = bit(cfg.code, 8) & pick(s.tx_run == limit, 1, 0)
+            b = pick(stuffed, pick(ones_only, 0, s.tx_last ^ 1), data)
+            s.tx_run = count_run(ones_only, s.tx_run, s.tx_last, b)
+            s.tx_last = b
+        else:
+            b, stuffed = s.held_bit, s.held_stuff
+        code = field_(cfg.code, 0, 2)
+        other = lane ^ 1
+        if code == MANCHESTER:
+            # 802.3: a 1 is low then high. Thomas (polarity 1): the opposite
+            level = b ^ s.half ^ bit(cfg.code, 10) ^ 1
+            if s.half == 0:
+                s.held_bit, s.held_stuff, s.half = b, stuffed, 1
+                s.lanes = put(s.lanes, lane, level)
+                if self.fixes:
+                    s.lanes = pick(bit(cfg.ss, 2), put(s.lanes, other, level ^ 1), s.lanes)
+                return
+            s.half = 0
+        elif code == NRZI:
+            level = bit(wire, lane) ^ b ^ 1
+            s.half = 0
+        else:
+            level = b
+            s.half = 0
+        s.lanes = put(s.lanes, lane, level)
+        s.lanes = pick(bit(cfg.ss, 2), put(s.lanes, other, level ^ 1), s.lanes)
+        if stuffed:
+            if self.fixes:
+                s.delay = (s.delay + field_(cfg.code, 14, 2)) & 7
+            return
+        act.tx_crc = (bit(instr, 3), b)
+        s.tsr = pick(bit(cfg.shift, 8), s.tsr >> 1, (s.tsr << 1) & 0xFFFF)
+        s.tx_cnt = pick(s.tx_cnt == 0, 0, (s.tx_cnt - 1) & 31)
+        s.pc = self.next_pc()
+
+    def op_in(self, instr, lin, fifo, act, wire):
+        s, cfg = self.s, self.cfg
+        lane = field_(instr, 6, 2)
+        level = bit(lin, lane)
+        mine = bit(cfg.lane, lane << 2) | bit(cfg.lane, (lane << 2) | 3)
+        s.collision = s.collision | (mine & bit(wire, lane) & (level ^ 1))
+        b = level
+        if bit(instr, 5):
+            code = field_(cfg.code, 2, 2)
+            if code == MANCHESTER:
+                if s.half == 0:
+                    s.first_half, s.half = level, 1
+                    return
+                s.half = 0
+                s.error = s.error | (s.first_half ^ level ^ 1)      # no edge in the middle
+                b = level ^ bit(cfg.code, 10)
+            else:
+                if code == NRZI:
+                    b = level ^ s.rx_level ^ 1
+                    s.rx_level = level
+            ones_only = bit(cfg.code, 7)
+            limit = field_(cfg.code, 4, 3) + 1
+            stuffed = bit(cfg.code, 9) & pick(s.rx_run == limit, 1, 0)
+            s.error = s.error | (stuffed & pick(ones_only, b, b ^ s.rx_last ^ 1))
+            s.rx_run = count_run(ones_only, s.rx_run, s.rx_last, b)
+            s.rx_last = b
+            if stuffed:
+                if self.fixes:
+                    s.delay = (s.delay + field_(cfg.code, 14, 2)) & 7
+                return
+        # a data bit
+        s.rsr = pick(bit(cfg.shift, 9), (s.rsr >> 1) | (b << 15), ((s.rsr << 1) | b) & 0xFFFF)
+        s.rx_cnt = pick(s.rx_cnt == 31, 31, s.rx_cnt + 1)
+        act.rx_crc = (bit(instr, 4), b)
+        word = rx_word(cfg, s.rsr, s.rx_cnt)
+        self.reflex(word & 255)
+        if bit(cfg.shift, 11) and s.rx_cnt == threshold(field_(cfg.shift, 4, 4)):
+            s.rx_cnt = 0
+            self.push(word, fifo, act, 1)
+        s.pc = self.next_pc()
+
+    def reflex(self, byte):
+        """The first enabled slot whose bit count and masked data match wins."""
+        s, cfg = self.s, self.cfg
+        hit, value, irq = 0, s.hit_value, 0
+        for i in (3, 2, 1, 0):
+            ctl = cfg.rf_ctl[i]
+            fires = (bit(ctl, 7) & pick(field_(ctl, 0, 5) == s.rx_cnt, 1, 0)
+                     & pick((byte & cfg.rf_mask[i]) == cfg.rf_match[i], 1, 0))
+            hit, value = hit | fires, pick(fires, bit(ctl, 5), value)
+            irq = pick(fires, bit(ctl, 6), irq)
+        s.hit, s.hit_value, s.irq = s.hit | hit, value, s.irq | irq
+
+    def push(self, word, fifo, act, lossy):
+        """RX word to the FIFO; if it is full, a lossy push drops the word and flags an error."""
+        if fifo.rx_full:
+            self.s.error = self.s.error | lossy
+            return False
+        act.rx_push, act.rx_data = 1, word
+        return True
+
+    def op_ld(self, instr):
+        s, source = self.s, field_(instr, 10, 2)
+        if source == 0:
+            v = instr & 255
+        elif source == 1:
+            v = rx_word(self.cfg, s.rsr, s.rx_cnt) & 255
+        else:
+            v = s.rx_cnt
+        if bit(instr, 12):
+            s.y = v
+        else:
+            s.x = v
+        s.pc = self.next_pc()
+
+    def op_ctl(self, instr, fifo, act):
+        s, cfg = self.s, self.cfg
+        sub, a, block = field_(instr, 4, 4), instr & 15, instr & 1
+        if sub == 0:                                    # PULL
+            if not fifo.tx_empty:
+                act.tx_pop = 1
+                s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
+            elif block:
+                s.delay = 0
+                return
+        elif sub == 1:                                  # PUSH
+            if self.push(rx_word(cfg, s.rsr, s.rx_cnt), fifo, act, block ^ 1):
+                s.rx_cnt = 0
+            elif block:
+                s.delay = 0
+                return
+        elif sub == 2:                                  # IRQ
+            s.irq = 1
+        elif sub == 3:                                  # CLR
+            s.hit = s.hit & (bit(a, 0) ^ 1)
+            s.collision = s.collision & (bit(a, 1) ^ 1)
+            s.error = s.error & (bit(a, 2) ^ 1)
+            if bit(a, 3):
+                s.rx_cnt = s.rsr = s.rx_run = 0
+        elif sub == 4:                                  # CRC init
+            act.crc_init_tx, act.crc_init_rx = bit(a, 0), bit(a, 1)
+        elif sub == 5:                                  # MODE
+            cfg.code = (cfg.code & (0xFFFF ^ 0x300)) | ((a & 3) << 8)
+            s.tx_run = s.rx_run = 0
+        elif sub == 6:                                  # HALT
+            s.run = 0
+        s.pc = self.next_pc()
+
+    # -- registers -----------------------------------------------------------------------------
+    def start(self):
+        s = self.s
+        s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
+        s.div, s.frac = 1, 0
+        s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
+
+    def write(self, addr, v):
+        """A register write; it wins over what the program does to the same register in that clock."""
+        s, c = self.s, self.cfg
+        if addr == 0:                       # handled by `control`
+            pass
+        elif addr == 1:
+            c.start = v & 63
+        elif addr == 2:
+            c.wrap_top, c.wrap_bot = v & 63, field_(v, 8, 6)
+        elif addr == 3:
+            c.div_int = v
+        elif addr == 4:
+            c.div_frac = v & 255
+        elif addr == 5:
+            c.shift = v & 0xFFF
+        elif addr == 6:
+            c.code = v & (0xFFFF if self.fixes else 0x3FFF)
+        elif addr == 7:
+            c.lane = v
+        elif addr == 8:
+            c.in0, c.in1 = v & 31, field_(v, 8, 5)
+        elif addr == 9:
+            c.in2, c.in3 = v & 31, field_(v, 8, 5)
+        elif addr == 10:
+            c.ss = v & (15 if self.fixes else 7)
+        elif addr == 14:                    # FLAGS: 1 clears; bit 8 rings the doorbell, 9 silences it
+            s.hit = s.hit & (bit(v, 0) ^ 1)
+            s.collision = s.collision & (bit(v, 1) ^ 1)
+            s.error = s.error & (bit(v, 2) ^ 1)
+            s.irq = s.irq & (bit(v, 3) ^ 1)
+            s.doorbell = (s.doorbell | bit(v, 8)) & (bit(v, 9) ^ 1)
+        elif addr == 15:
+            s.lanes = v & 15
+        elif 16 <= addr and addr < 24:
+            for i in range(4):
+                if addr == 16 + 2 * i:
+                    c.rf_mask[i], c.rf_match[i] = v >> 8, v & 255
+                elif addr == 17 + 2 * i:
+                    c.rf_ctl[i] = v & 255
+
+    def control(self, was_running, we, addr, v, g_start, g_stop):
+        """Start and stop: CTRL bit 0 runs or stops, bit 1 restarts; the global strobes do the same."""
+        ctrl = we & pick(addr == 0, 1, 0)
+        if g_start | (ctrl & (bit(v, 1) | (bit(v, 0) & (was_running ^ 1)))):
+            self.start()
+        elif g_stop | (ctrl & (bit(v, 0) ^ 1)):
+            self.s.run = 0
+
+    def read(self, addr, tx_level, rx_level, rx_head):
+        s, c = self.s, self.cfg
+        flags = s.hit | (s.collision << 1) | (s.error << 2) | (s.irq << 3)
+        if addr == 0:
+            return s.run
+        if addr == 1:
+            return c.start
+        if addr == 2:
+            return c.wrap_top | (c.wrap_bot << 8)
+        if addr == 3:
+            return c.div_int
+        if addr == 4:
+            return c.div_frac
+        if addr == 5:
+            return c.shift
+        if addr == 6:
+            return c.code
+        if addr == 7:
+            return c.lane
+        if addr == 8:
+            return c.in0 | (c.in1 << 8)
+        if addr == 9:
+            return c.in2 | (c.in3 << 8)
+        if addr == 10:
+            return c.ss
+        if addr == 11:
+            return (flags | (s.run << 4) | (pick(rx_level != 0, 1, 0) << 5)
+                    | (pick(tx_level == FIFO_DEPTH, 1, 0) << 6) | (s.doorbell << 7)
+                    | (tx_level << 8) | (rx_level << 11))
+        if addr == 12:
+            return tx_level
+        if addr == 13:
+            return rx_head
+        if addr == 14:
+            return flags | (s.doorbell << 9)
+        if addr == 15:
+            return s.pc | (s.x << 8)
+        for i in range(4):
+            if addr == 16 + 2 * i:
+                return c.rf_match[i] | (c.rf_mask[i] << 8)
+            if addr == 17 + 2 * i:
+                return c.rf_ctl[i]
+        if addr == 24:
+            return s.rx_cnt | (s.y << 8)
+        if addr == 25:
+            return s.lanes
+        return 0
+
+    # -- one clock -----------------------------------------------------------------------------
+    def step(self, instr, wires, fifo, we=0, addr=0, data=0, g_start=0, g_stop=0):
+        lin = self.lane_in(wires)
+        was_running = self.s.run
+        act = self.execute(instr, lin, fifo)
+        self.advance_divider(lin, act.resync, was_running)
+        self.s.lin_d = lin
+        self.control(was_running, we, addr, data, g_start, g_stop)
+        if we:
+            self.write(addr, data)
+        return act
+
+
+def count_run(ones_only, run, last, b):
+    same = pick(b ^ last, 0, 1)
+    longer = (run + 1) & 15
+    return pick(ones_only, pick(b, longer, 0), pick(same, longer, 1))

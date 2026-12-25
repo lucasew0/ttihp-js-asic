@@ -925,3 +925,47 @@ async def test_paired_checkpoint_transport(dut):
     await ClockCycles(dut.clk, 100)
     status, count, first, second = await host.read(D.csr_addr(D.PAIR_STATUS), 4)
     assert status & 3 == 1 and count == 0 and first != second, (status, count, first, second)
+
+@cocotb.test()
+async def test_two_serial_peers(dut):
+    """Two pin-level peers return independent bytes on separate source-synchronous links."""
+    host = await reset_dut(dut)
+    await host.set_wheel([0, 1, 2, 3])
+    for tid in (0, 1):
+        await host.write(D.csr_addr(D.PINSEL_BASE + 2 + tid), D.pinsel_val(1, tid, 1))
+        await host.write(D.thr_csr(tid, D.T_LANECFG), 2 << 8)
+        await host.write(D.thr_csr(tid, D.T_LANEIN0), tid)
+        prog = V02Asm()
+        for _ in range(8):
+            prog.insn(ss="L1_0", dly=1)
+            prog.insn(ss="L1_1", rx="SAMP_L0")
+        prog.insn(ss="L1_0", rx="PUSH")
+        prog.halt()
+        await host.load_program(tid, prog)
+
+    async def peers(replies):
+        # Each peer advances on its own falling clock edge. Neither sees the wheel or PC.
+        bits = [7, 7]
+        previous = 0
+        for _ in range(2000):
+            dut.uio_ext_val.value = sum(((reply >> max(0, bit)) & 1) << tid
+                                        for tid, (reply, bit) in enumerate(zip(replies, bits)))
+            await RisingEdge(dut.clk)
+            clocks = (int(dut.uio_out.value) >> 2) & 3
+            for tid in (0, 1):
+                if (previous & ~clocks) & (1 << tid):
+                    bits[tid] -= 1
+            if max(bits) < 0:
+                return
+            previous = clocks
+        raise AssertionError(f"Missing serial clock edges, remaining bits {bits}")
+
+    dut.uio_ext_oe.value = 3
+    for replies in ((0x96, 0x96), (0x96, 0x97)):
+        await host.write(D.csr_addr(D.PAIR_CTRL), 0x0701)
+        peer_task = cocotb.start_soon(peers(replies))
+        await host.write(D.csr_addr(D.G_CTRL), 3)
+        await peer_task
+        status, count, first, second = await host.read(D.csr_addr(D.PAIR_STATUS), 4)
+        assert (first, second) == replies
+        assert (status & 3, count) == ((0, 1) if replies[0] == replies[1] else (1, 0))

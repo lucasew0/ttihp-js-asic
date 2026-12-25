@@ -36,6 +36,7 @@ jobs:
       - name: Verify hybrid architecture prototype
         working-directory: v02/test
         run: |
+          python check_pair_oracle.py
           python -m pytest test_wheel.py -q
           make
           python -m cocotb_tools.check_results results.xml

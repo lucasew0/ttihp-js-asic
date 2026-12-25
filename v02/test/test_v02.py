@@ -909,6 +909,11 @@ async def test_paired_checkpoint_transport(dut):
 
     # Change only the second peer's program. A sample of an inverted low pad
     # yields a nonzero checkpoint, and the first mismatch must survive later pushes.
+    dut.uio_ext_low.value = 1
+    good = V02Asm()
+    good.insn(rx="PUSH")
+    good.halt()
+    await host.load_program(0, good)
     bad = V02Asm()
     bad.insn(rx="SAMP_L0_INV")
     bad.insn(rx="PUSH")

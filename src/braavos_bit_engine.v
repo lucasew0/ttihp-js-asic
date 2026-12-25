@@ -16,6 +16,8 @@ module braavos_bit_engine (
     input  wire [4:0]  csr_addr,
     input  wire [15:0] csr_wdata,
     output reg  [15:0] csr_rdata,
+    input  wire [1:0]  late_addr,        // offsets 26 to 29, a clock after the request
+    output wire [15:0] late_rdata,
 
     // Global start/stop (GCTRL), one bit per engine
     input  wire        g_start,
@@ -24,7 +26,14 @@ module braavos_bit_engine (
     // Program fetch from this engine's store
     output wire [5:0]  pc_o,
     output wire        running,
+    output wire        long_prog,
     input  wire [15:0] instr,
+
+    // Shared time base (free-running) and signal flags
+    input  wire [7:0]  timer_lo,
+    input  wire [3:0]  sig,
+    output wire [3:0]  sig_set,
+    output wire [3:0]  sig_clr,
 
     // Lanes (lane_in is synchronised, before per-lane inversion)
     input  wire [3:0]  lane_in,
@@ -70,6 +79,11 @@ module braavos_bit_engine (
   reg [7:0]  rf_match[0:3];
   reg [7:0]  rf_ctl  [0:3]; // [4:0] count, [5] value, [6] irq, [7] en
 
+  reg [12:0] cfg_trap;      // [5:0] target, [7:6] lane, [8] on lane rise, [9] on timeout, [11:10] signal, [12] on signal
+  reg [15:0] cfg_tlim;      // timeout limit
+  reg [4:0]  cfg_2;         // [1:0] time unit: clock, 16, 256 clocks, tick; [2] mark on pin WAIT; [3] free flow
+                            // [4] long program: words 32 to 63 are in the neighbour's store
+
   wire [4:0] tx_thr   = (cfg_shift[3:0] == 4'd0) ? 5'd16 : {1'b0, cfg_shift[3:0]};
   wire [4:0] rx_thr   = (cfg_shift[7:4] == 4'd0) ? 5'd16 : {1'b0, cfg_shift[7:4]};
   wire       tx_lsb   = cfg_shift[8];
@@ -113,9 +127,12 @@ module braavos_bit_engine (
   reg [15:0] div_cnt;
   reg [7:0]  frac_acc;
   reg [3:0]  lane_d;
+  reg [15:0] elapsed;        // time units since the last mark, saturating
+  reg        armed, trap_q, late_q;
 
   assign pc_o = pc;
   assign running = run;
+  assign long_prog = cfg_2[4];
 
   // ------------------------------------------------------------------
   // Lanes
@@ -203,6 +220,13 @@ module braavos_bit_engine (
   wire [1:0] a_lane = arg[7:6];
   wire [5:0] next_pc_seq = (pc == cfg_wrap_top) ? cfg_wrap_bot : (pc + 6'd1);
 
+  // Interval counter
+  // One comparator: against the next TX word in `wait time`, against the timeout limit otherwise
+  wire        el_play = (op == OP_WAIT) && (w_src == 4'd5);
+  wire        el_ge   = (elapsed >= (el_play ? txf_head : cfg_tlim));
+  wire        el_due  = el_ge && !txf_empty;
+  wire        el_late = el_ge && !el_play;
+
   // WAIT fields
   wire       w_pol    = arg[7];
   wire       w_resync = arg[6];
@@ -225,6 +249,8 @@ module braavos_bit_engine (
       4'd8:    cond_raw = err;
       4'd9:    cond_raw = (tx_cnt == 5'd0);
       4'd10:   cond_raw = doorbell;
+      4'd11:   cond_raw = el_late;
+      4'd12:   cond_raw = sig[instr[7:6]];
       default: cond_raw = 1'b0;
     endcase
   end
@@ -238,6 +264,10 @@ module braavos_bit_engine (
       4'd2:    wait_true = (tx_avail == w_pol);
       4'd3:    wait_true = (doorbell == w_pol);
       4'd4:    wait_true = (rflx_hit == w_pol);
+      4'd5:    wait_true = el_due;
+      4'd6:    wait_true = sig[w_lane];
+      4'd7:    wait_true = elapsed[arg[7:4]];   // 2^n time units
+      4'd8:    wait_true = el_late;
       default: wait_true = 1'b0;
     endcase
   end
@@ -283,6 +313,8 @@ module braavos_bit_engine (
   reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n;
   reg        resync;
   reg        stuff_en_tx_n, stuff_en_rx_n;
+  reg        mark, armed_n, dpll_n;
+  reg [3:0]  oe_n, sset, sclr;
 
   // scratch
   reg        need_load, data_bit, line_bit, is_stuff, b, accept;
@@ -293,7 +325,12 @@ module braavos_bit_engine (
   integer    ri;
 
   wire flags_w = csr_we && (csr_addr == 5'd14);
-  wire issue = run && (dly_cnt == 5'd0) && (tick || (op == OP_WAIT));
+  // Instructions that do not touch the wire need no tick: WAIT always, the others in free flow.
+  // NOP, DRIVE and RELEASE keep their tick.
+  wire untimed = (op == OP_WAIT) ||
+                 (cfg_2[3] && (op == OP_JMP || op == OP_LD ||
+                               (op == OP_CTL && (arg[7:4] < 4'd7 || arg[7:4] > 4'd9))));
+  wire issue = run && (dly_cnt == 5'd0) && (tick || untimed);
 
   always @* begin
     pc_n = pc; dly_n = dly_cnt; phase_n = phase; m_bit_n = m_bit; m_stuff_n = m_stuff;
@@ -314,6 +351,7 @@ module braavos_bit_engine (
     need_load = 1'b0; data_bit = 1'b0; line_bit = 1'b0; is_stuff = 1'b0; b = 1'b0; accept = 1'b0;
     eff_tsr = tsr; eff_cnt = tx_cnt; new_rsr = rsr; new_cnt = rx_cnt; aligned = 16'd0;
     ld_val = 8'd0;
+    mark = 1'b0; dpll_n = dpll_en; armed_n = armed; oe_n = l_oe; sset = 4'd0; sclr = 4'd0;
 
     tx_gap_n = tx_gap; tx_wait_n = tx_wait; tx_seen_n = tx_seen; tx_timed_n = tx_timed;
     rx_gap_n = rx_gap; rx_wait_n = rx_wait; rx_seen_n = rx_seen; rx_timed_n = rx_timed;
@@ -345,11 +383,14 @@ module braavos_bit_engine (
         // ---------------------------------------------------------- WAIT
         OP_WAIT: begin
           if (wait_true) begin
-            resync = w_resync;
+            resync = w_resync && (w_src != 4'd7);
             if (w_src == 4'd0 || w_src == 4'd1) rx_prev_n = lin[w_lane];
             tx_seen_n = 1'b0; rx_seen_n = 1'b0;
             dly_n = {2'd0, dly};
             pc_n  = next_pc_seq;
+            if (w_src == 4'd5) txf_pop = 1'b1;
+            if (w_src == 4'd5 || (w_src <= 4'd1 && cfg_2[2])) mark = 1'b1;
+            if (w_src == 4'd6) sclr[w_lane] = 1'b1;
           end
         end
 
@@ -523,8 +564,20 @@ module braavos_bit_engine (
             4'd5: begin // MODE
               stuff_en_tx_n = arg[0]; stuff_en_rx_n = arg[1];
               tx_run_n = 4'd0; rx_run_n = 4'd0;
+              if (arg[3]) dpll_n = arg[2];    // clock recovery must be off while sending
             end
             4'd6: run_n = 1'b0; // HALT
+            4'd8: oe_n = l_oe | arg[3:0];    // DRIVE
+            4'd9: oe_n = l_oe & ~arg[3:0];   // RELEASE
+            4'd10: sset = arg[3:0];
+            4'd11: begin                    // MARK (a0), STAMP (a1)
+              mark = 1'b1;
+              if (arg[1]) begin
+                if (rxf_full) err_n = 1'b1;
+                else begin rxf_push = 1'b1; rxf_wdata = elapsed; end
+              end
+            end
+            4'd12: armed_n = arg[0];
             default: ;
           endcase
         end
@@ -532,7 +585,25 @@ module braavos_bit_engine (
         default: begin dly_n = {2'd0, dly}; pc_n = next_pc_seq; end
       endcase
     end
+
+    // Trap: the instruction in this clock still takes effect, only the program counter is redirected
+    if (run && armed && trap_q) begin
+      pc_n = cfg_trap[5:0]; dly_n = 5'd0; phase_n = 1'b0; armed_n = 1'b0;
+      tx_seen_n = 1'b0; rx_seen_n = 1'b0;
+      if (cfg_trap[12]) sclr[cfg_trap[11:10]] = 1'b1;
+    end
   end
+  assign sig_set = sset;
+  assign sig_clr = sclr;
+
+  // ------------------------------------------------------------------
+  // Time and traps
+  // ------------------------------------------------------------------
+  wire el_en = (cfg_2[1:0] == 2'd0) ? 1'b1 : (cfg_2[1:0] == 2'd1) ? (timer_lo[3:0] == 4'hF) :
+               (cfg_2[1:0] == 2'd2) ? (timer_lo == 8'hFF) : tick;
+  wire trap_ev = (cfg_trap[8]  && lin[cfg_trap[7:6]] && !lane_d[cfg_trap[7:6]]) ||
+                 (cfg_trap[9]  && el_late && !late_q) ||
+                 (cfg_trap[12] && sig[cfg_trap[11:10]]);
 
   // ------------------------------------------------------------------
   // Registers
@@ -559,8 +630,18 @@ module braavos_bit_engine (
       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
       div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
+      cfg_trap <= 13'd0; cfg_tlim <= 16'd0; cfg_2 <= 5'd0;
+      elapsed <= 16'd0; armed <= 1'b0; trap_q <= 1'b0; late_q <= 1'b0;
     end else begin
       lane_d <= lin;
+      cfg_lane[3] <= oe_n[0]; cfg_lane[7] <= oe_n[1]; cfg_lane[11] <= oe_n[2]; cfg_lane[15] <= oe_n[3];
+
+      // ---------------- interval counter and trap
+      if (mark || !run)              elapsed <= {15'd0, cfg_2[1:0] == 2'd0};   // reads n after n clocks
+      else if (el_en && !(&elapsed)) elapsed <= elapsed + 16'd1;
+      late_q <= el_late;
+      armed  <= armed_n;
+      trap_q <= run && armed && trap_ev;
 
       // ---------------- execution state
       pc <= pc_n; dly_cnt <= dly_n; phase <= phase_n; m_bit <= m_bit_n; m_stuff <= m_stuff_n;
@@ -571,7 +652,7 @@ module braavos_bit_engine (
       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
       err <= err_n; irq_f <= irq_n; run <= run_n;
-      cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
+      cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n; cfg_code[11] <= dpll_n;
 
       // ---------------- divider
       if (!run) begin
@@ -591,6 +672,8 @@ module braavos_bit_engine (
         div_cnt <= 16'd1; frac_acc <= 8'd0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
+        armed <= 1'b1; trap_q <= 1'b0;
+        elapsed <= 16'd1;
       end else if (do_stop) begin
         run <= 1'b0;
       end
@@ -609,6 +692,9 @@ module braavos_bit_engine (
           5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
           5'd10: cfg_ss <= csr_wdata[3:0];
           5'd15: lane_val <= csr_wdata[3:0];
+          5'd26: cfg_trap <= csr_wdata[12:0];
+          5'd27: cfg_tlim <= csr_wdata;
+          5'd28: cfg_2 <= csr_wdata[4:0];
           default: begin
             if (csr_addr[4] && !csr_addr[3]) begin
               if (!csr_addr[0]) begin
@@ -659,5 +745,10 @@ module braavos_bit_engine (
       end
     endcase
   end
+
+  // The newer registers are read a clock later, which keeps the read path of the others short
+  assign late_rdata = (late_addr == 2'd2) ? {3'd0, cfg_trap} :
+                      (late_addr == 2'd3) ? cfg_tlim :
+                      (late_addr == 2'd0) ? {10'd0, armed, cfg_2} : elapsed;
 
 endmodule

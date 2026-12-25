@@ -1,4 +1,4 @@
-# BRAAVOS: dual-plane protocol emulator (architecture spec, v0.1)
+# BRAAVOS: dual-plane protocol emulator (architecture spec, v0.2)
 
 Status: draft for review. Target: Tiny Tapeout ttihp27a, IHP SG13CMOS5L, 8x4 tiles, 60 MHz.
 
@@ -76,13 +76,13 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
 
 | op | name | arg | meaning |
 |---|---|---|---|
-| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
-| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 interval has reached the limit, 12 signal flag [lane field] | branch |
+| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit, 5 interval = next TX word, 6 signal flag [lane field], 7 interval >= 2^arg[7:4], 8 interval at its limit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
 | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
 | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
 | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
-| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP |
+| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff; with a3, a2 = clock recovery), 6 HALT, 7 NOP, 8 DRIVE and 9 RELEASE (a: lanes), 10 SIGNAL (a: flags), 11 MARK (a0) or STAMP (a1), 12 TRAP (a0 arm) |
 | 7 | (reserved, NOP) | | |
 
 ### 4.2 Line coding (zero-cycle stream modifiers)
@@ -134,6 +134,44 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
 
+### 4.6 Additions of v0.2
+
+All are off after reset, and programs for v0.1 run unchanged. Offsets are engine registers.
+
+**Free flow** (CFG2 bit 3, offset 28). JMP, LD and CTL (except NOP, DRIVE and RELEASE) take one clock
+and no tick, as WAIT always did. A bit loop costs only its OUT and IN: one tick per UART bit, two per
+SPI bit. Between two ticks there must be a clock for each such instruction, so the divider is at least
+one more than the longest run of them.
+
+**Direction.** DRIVE and RELEASE switch push-pull lanes between output and input at a tick. MODE also
+switches clock recovery, which must be off while the engine sends on the lane it recovers from.
+
+**Trap** (TRAP, offset 26). When its event comes, the engine goes to the handler address, whatever it was
+doing. Events: a rise of one lane, the interval reaching TLIM, a signal flag. The instruction in that
+clock still takes effect; delays and half-done Manchester bits are dropped. Taking the trap disarms
+it until `trap on`; starting an engine arms it. Together with a logic cell this catches an I2C START or STOP
+or a USB end of packet in the middle of a byte.
+
+**Interval counter.** 16 bits, in clocks, 16 or 256 clocks, or ticks (CFG2 bits 1:0). MARK restarts it;
+CFG2 bit 2 makes every completed pin WAIT restart it. STAMP restarts it and pushes the interval to the
+RX FIFO. `wait time` waits until the interval equals the next TX word and restarts it, so intervals
+do not drift and the one-instruction loop `wait time side ~` plays any pulse train. TLIM (offset 27) is the
+limit for `late` and for the trap. Offset 29 reads the counter.
+
+**Signal flags.** Four, shared by all engines. SIGNAL sets, a completed `wait sig` or trap clears; CSR 0xB9
+sets with bits 3:0, clears with bits 7:4. Two clocks from one engine's instruction to another's pin.
+
+**Logic cells.** Four, CSR 0xE0 to 0xE7. Each has a 16-entry table over: source A, source B, A or B a clock
+ago, and its own output. The output is registered, is input source 21 + n for lanes and cells (flags are
+25 + n), and can drive a pin (pin select 0x30 + n) with no engine running.
+
+**Long programs** (CFG2 bit 4). Words 32 to 63 of the program are the store of the neighbour engine (0 and
+1, 2 and 3), which must stay halted. The host can write that store but not read it back while the bit is set.
+
+Measured and left out: 32-bit instructions with a second JMP/SET/IN slot (+24 % cell area, mostly
+stores), a hardware loop counter (+3 %), 64 private words per engine (+22 %), and pulse-width bits as an
+IN source (sampling at a fixed time after the edge does the same).
+
 ## 5. Mid-plane
 
 - Per engine: TX FIFO and RX FIFO, 4 x 16 b each.
@@ -181,9 +219,10 @@ Host accesses win arbitration; the byte-engine waits a cycle.
 | 0x8000-0x80FF | CSRs (the byte-engine sees the same 256 registers as ports 0x00-0xFF) |
 
 CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
-LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
+LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10, TRAP, TLIM, CFG2 and the interval at +0x1A to +0x1D.
 Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
+select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8,
+signal flags at 0xB9, logic cells at 0xE0.
 Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
 
 ## 8. Area estimate

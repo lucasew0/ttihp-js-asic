@@ -131,24 +131,30 @@ module tt_um_lucasew0_braavos (
   // Bit-program stores: 32 x 16 per engine. The host reads a store back through the engine's
   // fetch port, so only while that engine is halted. The read address is registered, which keeps
   // the shared bus off the fetch and execute path; the data joins the read pipeline in its second stage.
+  // Words 32 to 63 of a long program are in the neighbour engine's store, which must be halted. The
+  // long-program bit alone lends the store, a static signal, because this path is a slow one.
   // ------------------------------------------------------------------
   wire [3:0]  e_running;
   wire [5:0]  e_pc    [0:3];
   wire [15:0] e_instr [0:3];
+  wire [3:0]  e_long;
   reg  [6:0]  bank_raddr;
   reg         rd_bank1;
   always @(posedge clk) begin
     bank_raddr <= b_addr[6:0];
     rd_bank1   <= sel_bank;
   end
+  wire [15:0] s_rdata [0:3];
   genvar gs;
   generate
     for (gs = 0; gs < 4; gs = gs + 1) begin : g_store
+      localparam NB = gs ^ 1;    // neighbour: engines 0 and 1, 2 and 3
       braavos_store u_store (
           .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
           .waddr(b_addr[4:0]), .wdata(b_wdata),
-          .raddr(e_running[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
+          .raddr(e_long[NB] ? e_pc[NB][4:0] : e_running[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(s_rdata[gs])
       );
+      assign e_instr[gs] = (e_long[gs] & e_pc[gs][5]) ? s_rdata[NB] : s_rdata[gs];
     end
   endgenerate
 
@@ -163,9 +169,16 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
   reg  [3:0]  g_start, g_stop;
 
+  reg [15:0] timer;
+
   // Input sources for the lane crossbar
   wire [5:0]  uo_proto;
-  wire [31:0] src_vec = {11'd0, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
+  // 0-7 uio, 8-13 uo loopback, 16-20 ui, 21-24 logic cells, 25-28 signal flags, 31 always 0
+  reg  [3:0]  cell_q;
+  reg  [3:0]  sig;
+  wire [3:0]  sig_set [0:3];
+  wire [3:0]  sig_clr [0:3];
+  wire [31:0] src_vec = {3'd0, sig, cell_q, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
 
   genvar ge;
   generate
@@ -177,8 +190,11 @@ module tt_um_lucasew0_braavos (
           .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
           .csr_re(csr_re & ~ca[7] & (ca[6:5] == ge)),
           .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata(e_rdata[ge]),
+          .late_addr(bank_raddr[1:0]), .late_rdata(late_rdata[ge]),
           .g_start(g_start[ge]), .g_stop(g_stop[ge]),
-          .pc_o(e_pc[ge]), .running(e_running[ge]), .instr(e_instr[ge]),
+          .pc_o(e_pc[ge]), .running(e_running[ge]), .long_prog(e_long[ge]), .instr(e_instr[ge]),
+          .timer_lo(timer[7:0]),
+          .sig(sig), .sig_set(sig_set[ge]), .sig_clr(sig_clr[ge]),
           .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
@@ -190,7 +206,7 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
-  reg  [4:0]  pinsel [0:13];
+  reg  [5:0]  pinsel [0:13];     // [5] logic cell [1:0] instead of a lane
   wire [13:0] p_out, p_oe;
   genvar gp;
   generate
@@ -198,8 +214,46 @@ module tt_um_lucasew0_braavos (
       wire [1:0] pe = pinsel[gp][3:2];
       wire [1:0] pl = pinsel[gp][1:0];
       wire       en = pinsel[gp][4];
-      assign p_out[gp] = en & e_out[pe][pl];
-      assign p_oe[gp]  = en & e_oe[pe][pl];
+      wire       ce = pinsel[gp][5];
+      assign p_out[gp] = ce ? cell_q[pl] : en & e_out[pe][pl];
+      assign p_oe[gp]  = ce ? en : en & e_oe[pe][pl];
+    end
+  endgenerate
+
+  // ------------------------------------------------------------------
+  // Signal flags: set and cleared by the engines or the CSR bus; setting wins
+  // ------------------------------------------------------------------
+  wire sig_csr = csr_we && (ca == 8'hB9);
+  always @(posedge clk) begin
+    if (rst) sig <= 4'd0;
+    else sig <= (sig & ~(sig_clr[0] | sig_clr[1] | sig_clr[2] | sig_clr[3] | (sig_csr ? b_wdata[7:4] : 4'd0)))
+                | sig_set[0] | sig_set[1] | sig_set[2] | sig_set[3] | (sig_csr ? b_wdata[3:0] : 4'd0);
+  end
+
+  // ------------------------------------------------------------------
+  // Logic cells: a 4-input table over two selected sources, one of them a clock ago, and the
+  // cell's own output, so a cell can be a gate, an edge detector or a one-bit state machine.
+  //   0xE0+2n table   0xE1+2n [4:0] source A, [9:5] source B, [10] input 2 is A (0) or B (1) a clock ago
+  // Table index: {own output, delayed input, B, A}
+  // ------------------------------------------------------------------
+  reg  [15:0] cell_lut [0:3];
+  reg  [10:0] cell_cfg [0:3];
+  genvar gc;
+  generate
+    for (gc = 0; gc < 4; gc = gc + 1) begin : g_cell
+      wire a = src_vec[cell_cfg[gc][4:0]];
+      wire b = src_vec[cell_cfg[gc][9:5]];
+      reg  d;
+      always @(posedge clk) begin
+        d <= cell_cfg[gc][10] ? b : a;
+        if (rst) begin
+          cell_q[gc] <= 1'b0; cell_lut[gc] <= 16'd0; cell_cfg[gc] <= 11'd0;
+        end else begin
+          cell_q[gc] <= cell_lut[gc][{cell_q[gc], d, b, a}];
+          if (csr_we && ca == 8'hE0 + 2*gc) cell_lut[gc] <= b_wdata;
+          if (csr_we && ca == 8'hE1 + 2*gc) cell_cfg[gc] <= b_wdata[10:0];
+        end
+      end
     end
   endgenerate
 
@@ -242,14 +296,13 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // Global CSRs
   // ------------------------------------------------------------------
-  reg [15:0] timer;
   integer    pi;
   always @(posedge clk) begin
     g_start <= 4'd0;
     g_stop  <= 4'd0;
     be_rst_req <= 1'b0;
     if (rst) begin
-      for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
+      for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 6'd0;
       be_run   <= 1'b0;
       host_irq <= 1'b0;
       timer    <= 16'd0;
@@ -264,7 +317,7 @@ module tt_um_lucasew0_braavos (
           if (b_wdata[9])  be_run <= 1'b0;
           be_rst_req <= b_wdata[10];
         end
-        if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
+        if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[5:0];
         if (ca == 8'hB2) host_irq <= b_wdata[0];
         if (ca == 8'hB8) timer <= b_wdata;
       end
@@ -276,10 +329,9 @@ module tt_um_lucasew0_braavos (
   reg [15:0] csr_rd;
   always @* begin
     csr_rd = 16'd0;
-    if (!ca[7]) csr_rd = e_rdata[ca[6:5]];
-    else if (ca == 8'h80) csr_rd = {7'd0, be_run, 4'd0, eng_run};
+    if (ca == 8'h80) csr_rd = {7'd0, be_run, 4'd0, eng_run};
     else if (ca == 8'h81) csr_rd = CHIP_ID;
-    else if (ca >= 8'h82 && ca <= 8'h8F) csr_rd = {11'd0, pinsel[pidx]};
+    else if (ca >= 8'h82 && ca <= 8'h8F) csr_rd = {10'd0, pinsel[pidx]};
     else if (ca[7:3] == 5'b10010) csr_rd = crc0_rdata;
     else if (ca[7:3] == 5'b10100) csr_rd = crc1_rdata;
     else if (ca == 8'hB0) csr_rd = b_by_be ? h2b_head : b2h_head;
@@ -287,9 +339,22 @@ module tt_um_lucasew0_braavos (
     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
     else if (ca == 8'hB8) csr_rd = timer;
+    else if (ca == 8'hB9) csr_rd = {8'd0, cell_q, sig};
   end
 
-  // Read pipeline: data returns two cycles after the request
+  // Read pipeline: data returns two cycles after the request. Each engine has its own first stage, so
+  // that the address does not have to reach every engine and the data come back in one clock.
+  wire [15:0] late_rdata [0:3];
+  wire [15:0] cell_rdata = bank_raddr[0] ? {5'd0, cell_cfg[bank_raddr[2:1]]} : cell_lut[bank_raddr[2:1]];
+  reg        rd_late1, rd_cell1, rd_glob1;
+  reg [15:0] rd_e1 [0:3];
+  integer    re;
+  always @(posedge clk) begin
+    rd_late1 <= sel_csr && !ca[7] && (ca[4:0] >= 5'd26) && (ca[4:0] <= 5'd29);
+    rd_cell1 <= sel_csr && (ca[7:3] == 5'b11100);
+    rd_glob1 <= ca[7];
+    for (re = 0; re < 4; re = re + 1) rd_e1[re] <= rst ? 16'd0 : e_rdata[re];
+  end
   reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1;
   reg [15:0] rd_q1, rd_q2;
   always @(posedge clk) begin
@@ -301,7 +366,8 @@ module tt_um_lucasew0_braavos (
       rd_sram1 <= sel_sram; rd_sram2 <= rd_sram1;
       rd_by_be1 <= b_by_be; rd_by_be2 <= rd_by_be1;
       rd_q1 <= csr_rd;
-      rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_q1;
+      rd_q2 <= rd_bank1 ? s_rdata[bank_raddr[6:5]] : rd_late1 ? late_rdata[bank_raddr[6:5]] :
+               rd_cell1 ? cell_rdata : rd_glob1 ? rd_q1 : rd_e1[bank_raddr[6:5]];
     end
   end
   assign bus_rvalid = rd2;

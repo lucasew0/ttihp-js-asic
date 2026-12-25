@@ -15,6 +15,16 @@ Syntax (one instruction per line, `;` or `#` comments):
     pull [block] | push [block] | irq | halt | nop
     clr  reflex coll err rx     crcinit tx rx     mode [txstuff] [rxdestuff]
 
+v0.2:
+    wait time                    until the interval since the last mark is the next TX FIFO word; marks
+    wait after N                 until the interval reaches 2**N time units
+    wait late | jmp [!]late T    the interval reached E_TLIM
+    wait sig N | jmp [!]sig N    signal flag N (waiting clears it); `signal N ...` sets flags
+    mark | stamp                 restart the interval; stamp also pushes it to the RX FIFO
+    mode ... dpll|nodpll         clock recovery on or off (off while sending)
+    drive lN ... | release lN .. direction of push-pull lanes
+    trap on | off                arm the trap; it starts armed and taking it disarms it
+
 Directives: `.wrap_target` and `.wrap` mark the wrap window (like PIO).
 `assemble(text, origin)` returns a Program with absolute jump targets for offset
 `origin` in an engine's own 32-word program store.
@@ -30,8 +40,10 @@ OP_JMP, OP_WAIT, OP_OUT, OP_IN, OP_SET, OP_LD, OP_CTL = range(7)
 JMP_CONDS = {
     "always": 0, "x--": 1, "y--": 2, "pin": 3, "reflex": 4, "coll": 5,
     "txavail": 6, "rxspace": 7, "err": 8, "txempty": 9, "doorbell": 10,
+    "late": 11, "sig": 12,
 }
-CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7}
+CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7,
+       "drive": 8, "release": 9, "signal": 10, "mark": 11, "stamp": 11, "trap": 12}
 
 
 class AsmError(Exception):
@@ -62,7 +74,8 @@ def _common(ss, dly):
     return (ss << 11) | (dly << 8)
 
 
-def assemble(text, origin=0):
+def assemble(text, origin=0, limit=STORE_WORDS):
+    """`limit` 64 allows a program that runs on into the neighbour engine's store."""
     lines = []
     labels = {}
     wrap_target = None
@@ -90,8 +103,8 @@ def assemble(text, origin=0):
         pc += 1
     if pc - origin == 0:
         raise AsmError("empty program")
-    if pc > STORE_WORDS:
-        raise AsmError(f"program ends at word {pc}, but a store holds {STORE_WORDS} words")
+    if pc > limit:
+        raise AsmError(f"program ends at word {pc}, but the limit is {limit} words")
     words = [_encode(p, l, labels) for p, l in lines]
     return Program(words, origin,
                    wrap_target if wrap_target is not None else origin,
@@ -126,7 +139,10 @@ def _encode(pc, line, labels):
         cond = cond.lstrip("!")
         lane = 0
         rest_args = args[1:]
-        if rest_args and re.fullmatch(r"l[0-3]", rest_args[0]):
+        if cond == "sig":
+            lane = int(rest_args[0])
+            rest_args = rest_args[1:]
+        elif rest_args and re.fullmatch(r"l[0-3]", rest_args[0]):
             lane = _lane(rest_args[0])
             rest_args = rest_args[1:]
         if cond not in JMP_CONDS:
@@ -147,7 +163,13 @@ def _encode(pc, line, labels):
             resync = int("resync" in args[2:])
         else:
             pol = 0 if what.startswith("!") else 1
-            src = {"txavail": 2, "doorbell": 3, "reflex": 4}[what.lstrip("!")]
+            if what == "sig":
+                lane = int(args[1])
+            if what == "after":
+                n = int(args[1])
+                pol, resync, lane = n >> 3, (n >> 2) & 1, n & 3
+            src = {"txavail": 2, "doorbell": 3, "reflex": 4,
+                   "time": 5, "sig": 6, "after": 7, "late": 8}[what.lstrip("!")]
         arg = (pol << 7) | (resync << 6) | (lane << 4) | src
         return (OP_WAIT << 13) | _common(ss, dly) | arg
 
@@ -196,7 +218,17 @@ def _encode(pc, line, labels):
                 a |= {"tx": 1, "rx": 2}[x]
         elif op == "mode":
             for x in args:
-                a |= {"txstuff": 1, "rxdestuff": 2}[x]
+                a |= {"txstuff": 1, "rxdestuff": 2, "dpll": 12, "nodpll": 8}[x]
+        elif op in ("drive", "release"):
+            for x in args:
+                a |= 1 << _lane(x)
+        elif op == "signal":
+            for x in args:
+                a |= 1 << int(x)
+        elif op in ("mark", "stamp"):
+            a = {"mark": 1, "stamp": 2}[op]
+        elif op == "trap":
+            a = {"on": 1, "off": 0}[args[0]]
         return (OP_CTL << 13) | _common(ss, dly) | (CTL[op] << 4) | a
 
     raise AsmError(f"line {pc}: unknown op {op!r}")

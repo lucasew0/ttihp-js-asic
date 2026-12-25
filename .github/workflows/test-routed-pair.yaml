@@ -1,0 +1,40 @@
+name: Verify existing paired VLIW netlist
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/braavos-paired-vliw]
+    paths: [.github/workflows/test-routed-pair.yaml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  gate_test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore submission from original paired layout run
+        uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          github-token: ${{ github.token }}
+          run-id: 51848165902
+          path: recovered
+      - name: Verify candidate top and record netlist digest
+        run: |
+          grep -El '^module tt_um_lucasew0_braavos_v02[ (]' recovered/tt_submission/*.v
+          sha256sum recovered/tt_submission/*.v
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tt_submission
+          path: recovered/
+      - uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+        with:
+          test-dir: v02/test
+      - name: Confirm both pin-level tests executed
+        run: |
+          python - <<'PY'
+          from xml.etree import ElementTree as ET
+          cases = ET.parse("v02/test/results.xml").findall(".//testcase")
+          passed = {case.get("name") for case in cases if not list(case)}
+          assert {"test_paired_checkpoint_transport", "test_two_serial_peers"} <= passed, passed
+          PY

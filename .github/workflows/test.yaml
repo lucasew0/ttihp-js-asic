@@ -23,6 +23,22 @@ jobs:
         shell: bash
         run: pip install -r test/requirements.txt
 
+      - name: Run SPI and I2C checker regressions
+        working-directory: test/protocol-checker
+        run: python -m pytest tests -q
+
+      - name: Verify baseline line-coding fixes
+        working-directory: experiments/pain_test
+        run: |
+          make fixes
+          python -m cocotb_tools.check_results results.xml
+
+      - name: Verify hybrid architecture prototype
+        working-directory: v02/test
+        run: |
+          make
+          python -m cocotb_tools.check_results results.xml
+
       - name: Run tests
         run: |
           cd test

@@ -2,8 +2,7 @@
 """10 Mbit/s Ethernet (10BASE-T) on BRAAVOS: listen to frames, send frames, answer ARP.
 
 The chip talks to a line driver and receiver: ui[0] is the sign of the received pair, uo[0] the
-level to send. uo[1] loops a one-clock-late copy of ui[0] back to the receiver. The other end of
-the cable is the line model in protocols/eth10.py.
+level to send. The other end of the cable is the line model in protocols/eth10.py.
 
 At 60 MHz a bit is 6 clocks and half a bit is 3, so there is little room for anything."""
 
@@ -19,21 +18,15 @@ from protocols import eth10 as eth
 from protocols.line import from_lsb_first, lsb_first
 from wire import Recorder, now, play, until
 
-RX, COPY, TX = 0, 1, 2                # engines
+RX, TX = 0, 2                         # engines
 
-# The first rise after idle is the middle of the first preamble bit. `resync` starts the 3-clock
-# ticks from the late copy (lane 1), so the samples of the line itself fall on the middle clock of
-# the three in each half bit. From there on the receiver runs free: it does not follow the sender.
+# The first rise after idle is the middle of the first preamble bit. Clock recovery in half mode puts
+# the samples on the middle clock of the three in each half bit; NOP skips that first bit's second half.
 ETH_RX = """
-        wait rise l1 resync
+        wait rise l0 resync
+        nop
 .wrap_target
         in l0 dec
-.wrap
-"""
-ETH_COPY = """
-.wrap_target
-        wait high l0 side 1
-        wait low l0 side 0
 .wrap
 """
 # Sends half bits: 2 + 1 clocks each. Software makes them, because the Manchester coder needs a
@@ -54,11 +47,8 @@ def rx_shift(bits):
 
 async def setup_rx(h, first_word=16):
     await h.setup_engine(RX, assemble(ETH_RX), div=3, shift=rx_shift(first_word),
-                         code=R.code_cfg(rx="manchester"), lanein0=R.lane_in(R.ui(0), R.LOOP_UO(1)))
-    await h.setup_engine(COPY, assemble(ETH_COPY), div=1, lanecfg=R.lane_cfg({0: {"oe"}}),
-                         lanein0=R.lane_in(R.ui(0)))
-    await h.write(R.eng(COPY, R.E_PC), 0)                  # lanes low
-    await h.write(R.glob(R.G_PINSEL) + R.uo(1), R.pinsel(COPY, 0))
+                         code=R.code_cfg(rx="manchester", dpll=True), lanein0=R.lane_in(R.ui(0)),
+                         sscfg=R.SS_DPLL_HALF)
 
 
 async def setup_tx(h):
@@ -117,7 +107,7 @@ async def sniff(dut, frame, **kw):
     words, _ = basm(SNIFFER, consts={"LOG": LOG})
     assert len(words) <= 30
     await h.write(R.SRAM_BASE, words + [0] * (31 - len(words)))
-    await h.write(R.glob(R.G_CTRL), 0x100 | (1 << RX) | (1 << COPY))
+    await h.write(R.glob(R.G_CTRL), 0x100 | (1 << RX))
     await play(eth.waveform(frame, start_ns=now() + 1000, **kw), lambda v: h.set_input(0, v))
     await ClockCycles(dut.clk, 700)
     end = await h.read(R.SRAM_BASE + 30)
@@ -151,21 +141,11 @@ async def test_eth_listen(dut, payload):
 
 
 @cocotb.test()
-@cocotb.parametrize(ppm=[100, -100])
+@cocotb.parametrize(ppm=[200, -200])
 async def test_eth_listen_off_frequency(dut, ppm):
-    """A minimum-size frame from a sender 100 ppm off (the most Ethernet allows), 3 ns of edge jitter."""
-    f = random_frame(ppm, 46)
-    assert await sniff(dut, f, ppm=ppm, jitter_ns=3) == f
-
-
-@cocotb.test(expect_fail=True)
-async def test_eth_listen_long_frame_off_frequency(dut):
-    """KNOWN CHIP LIMIT: the receiver runs free after the first edge, and it has one clock (17 ns) to spare.
-
-    That is used up after 17 ns / (difference between the two clocks): about 100 bytes at 200 ppm.
-    The chip's clock recovery cannot help, since 3 clocks per half bit leave it no margin."""
-    f = random_frame(1, 400)
-    assert await sniff(dut, f, ppm=100) == f
+    """Long frames with the two clocks 200 ppm apart (100 ppm each, the most Ethernet allows), 3 ns of jitter."""
+    f = random_frame(ppm, 850)
+    assert await sniff(dut, f, ppm=CHIP_CLOCK_PPM + ppm, jitter_ns=3) == f
 
 
 # ---------------------------------------------------------------------------------------------
@@ -227,12 +207,16 @@ async def test_eth_send(dut, payload):
 
 @cocotb.test()
 async def test_eth_hardware_manchester(dut):
-    """The Manchester coder keeps up with an 800-byte frame, one FIFO word per 16 bits."""
+    """The Manchester coder keeps up with an 800-byte frame, one FIFO word per 16 bits, and drives both
+    wires of the pair: uo[1] is always the opposite of uo[0]."""
     h = await reset(dut)
     await setup_tx(h)
     await h.setup_engine(TX, assemble("wait txavail\n.wrap_target\nout l0 tsr\n.wrap"), div=3,
                          shift=R.shift_cfg(tx_bits=16, autopush=False), code=R.code_cfg(tx="manchester"),
-                         lanecfg=R.lane_cfg({0: {"oe"}}))
+                         lanecfg=R.lane_cfg({0: {"oe"}, 1: {"oe"}}), sscfg=R.SS_DIFF)
+    await h.write(R.eng(TX, R.E_PC), 0b0010)
+    await h.write(R.glob(R.G_PINSEL) + R.uo(1), R.pinsel(TX, 1))
+    pair = Recorder(dut.uo_out, lambda v: v & 3)
     f = random_frame(8, 782)
     bits = lsb_first(eth.PREAMBLE + f)
     # The coder cannot make the idle pulse: the line stays at the last bit's second half
@@ -240,6 +224,7 @@ async def test_eth_hardware_manchester(dut):
     wave = await run_sender(dut, h, bits, eth.BIT_NS)
     (r,) = eth.decode(wave + [(wave[-1][0] + 500, 1), (wave[-1][0] + 1000, 0)])
     assert r.raw == f and r.jitter_ns < 1, r.errors
+    assert {v for _, v in pair.wave} == {0b01, 0b10}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -449,7 +434,7 @@ async def test_eth_arp_station(dut):
     await h.write(R.glob(R.CRC0), [31 | (1 << 5) | (1 << 10), 0x8320, 0xEDB8, 0, 0])
     await h.write(R.SRAM_BASE, station_image())
     rec = Recorder(dut.uo_out, lambda v: v & 1)
-    await h.write(R.glob(R.G_CTRL), 0x100 | (1 << COPY) | (1 << TX))
+    await h.write(R.glob(R.G_CTRL), 0x100 | (1 << TX))
     await ClockCycles(dut.clk, 200)
 
     async def ask(frame, wait_ns=350_000):

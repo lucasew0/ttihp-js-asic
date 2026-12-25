@@ -62,10 +62,10 @@ module braavos_bit_engine (
   reg [15:0] cfg_div_int;
   reg [7:0]  cfg_div_frac;
   reg [11:0] cfg_shift;     // [3:0] tx thr, [7:4] rx thr, [8] tx lsb, [9] rx lsb, [10] autopull, [11] autopush
-  reg [13:0] cfg_code;      // see docs
+  reg [15:0] cfg_code;      // see docs
   reg [15:0] cfg_lane;      // per lane: [0] od [1] inv_out [2] inv_in [3] oe
   reg [4:0]  cfg_in0, cfg_in1, cfg_in2, cfg_in3;
-  reg [2:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair
+  reg [3:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode
   reg [7:0]  rf_mask [0:3];
   reg [7:0]  rf_match[0:3];
   reg [7:0]  rf_ctl  [0:3]; // [4:0] count, [5] value, [6] irq, [7] en
@@ -85,6 +85,8 @@ module braavos_bit_engine (
   wire       man_pol  = cfg_code[10];
   wire       dpll_en  = cfg_code[11];
   wire [1:0] dpll_lane= cfg_code[13:12];
+  wire       dpll_half= cfg_ss[3];
+  wire [1:0] stuff_pad= cfg_code[15:14];   // ticks a stuffed bit lasts longer than its OUT or IN
 
   assign lane_in_sel = {cfg_in3, cfg_in2, cfg_in1, cfg_in0};
 
@@ -179,6 +181,12 @@ module braavos_bit_engine (
   wire [15:0] div_i = (cfg_div_int == 16'd0) ? 16'd1 : cfg_div_int;
   wire        tick  = run && (div_cnt <= 16'd1);
   wire [8:0]  frac_sum = {1'b0, frac_acc} + {1'b0, cfg_div_frac};
+  // Clock recovery restarts the tick at every edge, with a whole tick or, in half mode, with half a
+  // tick. Half mode is for programs with one tick per sample: they then sample halfway between edges.
+  // An edge on the clock of a tick is late: that tick is the sample, and the next one follows from it.
+  wire [15:0] half_i    = dpll_half ? {1'b0, div_i[15:1]} : div_i;
+  wire [15:0] late_i    = dpll_half ? div_i + half_i : div_i;
+  wire        dpll_edge = dpll_en && (lin[dpll_lane] != lane_d[dpll_lane]);
 
   // ------------------------------------------------------------------
   // Instruction decode
@@ -362,16 +370,18 @@ module braavos_bit_engine (
                   if (tx_code == CODE_MAN)       lane_n[a_lane] = man_pol ? ~line_bit : line_bit;
                   else if (tx_code == CODE_NRZI) lane_n[a_lane] = line_bit ? lane_val[a_lane] : ~lane_val[a_lane];
                   else                           lane_n[a_lane] = line_bit;
-                  if (cfg_ss[2]) lane_n[a_lane ^ 2'd1] = ~lane_n[a_lane];
                   phase_n = 1'b0;
                   dly_n   = dly;
-                  if (!is_stuff) begin
+                  if (is_stuff) begin
+                    dly_n = dly + {1'b0, stuff_pad};
+                  end else begin
                     tsr_n    = tx_lsb ? {1'b0, eff_tsr[15:1]} : {eff_tsr[14:0], 1'b0};
                     tx_cnt_n = (eff_cnt == 5'd0) ? 5'd0 : eff_cnt - 5'd1;
                     tx_crc_v = arg[3]; tx_crc_bit = line_bit;
                     pc_n     = next_pc_seq;
                   end
                 end
+                if (cfg_ss[2]) lane_n[a_lane ^ 2'd1] = ~lane_n[a_lane];
               end
             end
             2'd1: begin lane_n[a_lane] = 1'b0; dly_n = dly; pc_n = next_pc_seq; end
@@ -431,6 +441,8 @@ module braavos_bit_engine (
               rx_cnt_n = 5'd0;
             end
             pc_n = next_pc_seq;
+          end else if (is_stuff) begin
+            dly_n = dly + {1'b0, stuff_pad};
           end
           // otherwise: Manchester first half or a stuff bit; the instruction replays
         end
@@ -508,9 +520,9 @@ module braavos_bit_engine (
       run <= 1'b0;
       cfg_start <= 6'd0; cfg_wrap_top <= 6'd63; cfg_wrap_bot <= 6'd0;
       cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0;
-      cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
+      cfg_shift <= 12'd0; cfg_code <= 16'd0; cfg_lane <= 16'd0;
       cfg_in0 <= 5'd0; cfg_in1 <= 5'd0; cfg_in2 <= 5'd0; cfg_in3 <= 5'd0;
-      cfg_ss <= 3'd0;
+      cfg_ss <= 4'd0;
       for (ri = 0; ri < 4; ri = ri + 1) begin
         rf_mask[ri] <= 8'd0; rf_match[ri] <= 8'd0; rf_ctl[ri] <= 8'd0;
       end
@@ -534,8 +546,8 @@ module braavos_bit_engine (
       // ---------------- divider
       if (!run) begin
         div_cnt <= 16'd1; frac_acc <= 8'd0;
-      end else if (resync || (dpll_en && (lin[dpll_lane] != lane_d[dpll_lane]))) begin
-        div_cnt <= div_i; frac_acc <= 8'd0;
+      end else if (resync || dpll_edge) begin
+        div_cnt <= (tick && !resync) ? late_i : half_i; frac_acc <= 8'd0;
       end else if (tick) begin
         div_cnt <= div_i + {15'd0, frac_sum[8]};
         frac_acc <= frac_sum[7:0];
@@ -560,11 +572,11 @@ module braavos_bit_engine (
           5'd3:  cfg_div_int <= csr_wdata;
           5'd4:  cfg_div_frac <= csr_wdata[7:0];
           5'd5:  cfg_shift <= csr_wdata[11:0];
-          5'd6:  cfg_code <= csr_wdata[13:0];
+          5'd6:  cfg_code <= csr_wdata;
           5'd7:  cfg_lane <= csr_wdata;
           5'd8:  begin cfg_in0 <= csr_wdata[4:0]; cfg_in1 <= csr_wdata[12:8]; end
           5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
-          5'd10: cfg_ss <= csr_wdata[2:0];
+          5'd10: cfg_ss <= csr_wdata[3:0];
           5'd14: begin
             if (csr_wdata[0]) rflx_hit <= 1'b0;
             if (csr_wdata[1]) coll <= 1'b0;

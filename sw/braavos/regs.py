@@ -11,6 +11,10 @@ E_LANEIN0, E_LANEIN1, E_SSCFG, E_STATUS, E_TXFIFO, E_RXFIFO, E_FLAGS, E_PC = ran
 E_REFLEX = 16           # slot s: +2s mask/match, +2s+1 control
 E_YCNT, E_LANES = 24, 25
 
+# E_SSCFG: side-set lane + these
+SS_DIFF = 4             # OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level
+SS_DPLL_HALF = 8        # an edge restarts the tick with half a tick: one tick per sample, taken between edges
+
 # Global CSRs
 G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
 CRC0, CRC1 = 0x90, 0xA0
@@ -40,11 +44,13 @@ def shift_cfg(tx_bits=8, rx_bits=8, tx_lsb=True, rx_lsb=True, autopull=True, aut
 
 
 def code_cfg(tx="raw", rx="raw", stuff_n=5, ones_only=False, tx_stuff=False, rx_destuff=False,
-             manchester_thomas=False, dpll=False, dpll_lane=0):
+             manchester_thomas=False, dpll=False, dpll_lane=0, stuff_pad=0):
+    """stuff_pad: ticks that a stuffed bit gets on top of its OUT or IN, for loops with a jump (0 to 3)"""
     c = {"raw": 0, "nrzi": 1, "manchester": 2}
     return (c[tx] | (c[rx] << 2) | (((stuff_n - 1) & 7) << 4) | (int(ones_only) << 7)
             | (int(tx_stuff) << 8) | (int(rx_destuff) << 9) | (int(manchester_thomas) << 10)
-            | (int(dpll) << 11) | ((dpll_lane & 3) << 12))
+            | (int(dpll) << 11) | ((dpll_lane & 3) << 12)
+            | ((stuff_pad & 3) << 14))
 
 
 def lane_cfg(lanes):

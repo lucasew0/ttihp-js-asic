@@ -76,7 +76,7 @@ the listing. WAIT polls its condition every clock (not every tick), so edge late
 | op | name | arg | meaning |
 |---|---|---|---|
 | 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
-| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` re-phases the divider so the next tick lands half a period later (bit-centre sampling) |
+| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
 | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
 | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
@@ -91,7 +91,9 @@ RX path: `lane -> NRZI / Manchester decode -> destuffer -> CRC tap -> RSR`.
 Modes per engine: RAW, NRZI (transition on 0, as USB), Manchester (selectable polarity),
 bit stuffing after N = 1..8 equal bits, either "ones only" (USB) or "either polarity" (CAN).
 A stuffed bit **replays the instruction**: the stuff bit occupies the bit time and the same
-OUT/IN executes again, so loop counters count data bits, never wire bits. Stuff violations
+OUT/IN executes again, so loop counters count data bits, never wire bits. Only the OUT/IN
+repeats: in a loop with other instructions, set `stuff_pad` (0..3) to the number of ticks they
+take, and the stuffed bit lasts that much longer. `dly + stuff_pad` must be at most 7. Stuff violations
 and Manchester errors set the error flag. With `autopull`/`autopush` the TSR/RSR refill
 from and spill to the mid-plane FIFOs at a programmable threshold (1..16 bits, MSB or LSB
 first).
@@ -114,8 +116,15 @@ its own I2C address, so ACK/NACK needs no byte-engine round trip.
 ### 4.5 Clock recovery
 
 Besides WAIT resync, an engine can enable a simple DPLL: any edge on the selected lane
-re-phases the divider to mid-period. With UART, CAN or USB this tracks ppm drift and stuff
-edges across a frame.
+restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across a frame.
+
+- Whole mode (default): the edge loads a whole tick, for programs with two or more ticks per
+  bit. An edge just before a tick postpones that tick, so such programs need divider settings
+  that keep edges away from ticks.
+- Half mode (SSCFG bit 3): the edge loads half a tick, for programs with one tick per sample.
+  They then sample halfway between edges. An edge on the clock of a tick counts as late: that
+  tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
+  a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz).
 
 ## 5. Mid-plane
 

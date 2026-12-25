@@ -29,15 +29,19 @@ RX, EOP, TX = 0, 1, 2                 # engines
 USB_RX = """
         wait fall l0 resync         ; D- falls: first K of SYNC
 .wrap_target
-        in l0 dec crc [1]           ; NRZI, destuff
+        in l0 dec crc               ; NRZI, destuff
 .wrap
 """
-# Two ticks per bit: the sample 19 clocks after an edge, then 38 per bit instead of 40. Every edge
-# re-phases the divider. An edge before the bit's second tick would postpone that tick and move all
-# later samples by half a bit, so the ticks are 2 clocks per bit short on purpose. After six 1s they
-# are 14 clocks ahead, and at 19 an extra tick would slip in. More than two ticks per bit, or
-# another divider, makes one of these two margins worse.
-RX_DIV = 19
+# One tick per bit. Clock recovery in half mode puts the sample half a bit after every edge.
+BIT_CLOCKS = RX_DIV = 40
+
+# The same with a jump in the loop, four ticks per bit and no clock recovery
+USB_RX_JUMP = """
+        wait fall l0 resync
+        nop
+bit:    in l0 dec crc [2]
+        jmp bit
+"""
 
 # Reports SE0 as a word in this engine's RX FIFO.
 USB_EOP = """
@@ -119,7 +123,7 @@ async def setup_rx(h):
     await h.setup_engine(RX, assemble(USB_RX), div=RX_DIV,
                          shift=R.shift_cfg(rx_bits=8, autopush=True, autopull=False),
                          code=R.code_cfg(rx="nrzi", stuff_n=6, ones_only=True, rx_destuff=True, dpll=True),
-                         lanein0=R.lane_in(R.ui(0), R.ui(1)))
+                         lanein0=R.lane_in(R.ui(0), R.ui(1)), sscfg=R.SS_DPLL_HALF)
     await h.setup_engine(EOP, assemble(USB_EOP), div=EOP_DIV,
                          shift=R.shift_cfg(autopush=False, autopull=False),
                          lanein0=R.lane_in(R.ui(0), R.ui(1)))
@@ -130,7 +134,7 @@ async def setup_tx(h):
                          shift=R.shift_cfg(tx_bits=16, autopull=True, autopush=False),
                          code=R.code_cfg(tx="nrzi"),
                          lanecfg=R.lane_cfg({0: {"oe"}, 1: {"oe"}, 2: {"oe"}}),
-                         lanein1=R.lane_in(0, R.ui(0)), sscfg=4)          # lane 1 = not lane 0
+                         lanein1=R.lane_in(0, R.ui(0)), sscfg=R.SS_DIFF)
     await h.write(R.eng(TX, R.E_PC), 0b0001)                              # lanes: J, transmitter off
     for pin in range(3):
         await h.write(R.glob(R.G_PINSEL) + R.uo(pin), R.pinsel(TX, pin))
@@ -165,11 +169,16 @@ eop:    in   r3, EOP_FIFO
 LOG = 64
 
 
-async def sniff(dut, packets, **kw):
+async def sniff(dut, packets, jump=False, **kw):
     """Play packets on the bus and return what the sniffer wrote to its SRAM."""
     h = await reset(dut)
     bus = UsbBus(dut, h)
     await setup_rx(h)
+    if jump:
+        await h.setup_engine(RX, assemble(USB_RX_JUMP), div=BIT_CLOCKS // 4,
+                             shift=R.shift_cfg(rx_bits=8, autopush=True, autopull=False),
+                             code=R.code_cfg(rx="nrzi", stuff_n=6, ones_only=True, rx_destuff=True, stuff_pad=1),
+                             lanein0=R.lane_in(R.ui(0), R.ui(1)))
     words, _ = basm(SNIFFER, consts={"LOG": LOG})
     size = sum(len(p) + 2 for p in packets)               # SYNC, packet, mark
     await h.write(R.SRAM_BASE + LOG, [0xDEAD] * size)
@@ -218,15 +227,19 @@ async def test_usb_listen_off_frequency(dut, ppm):
     check_sniffed(await sniff(dut, sent, ppm=ppm, jitter_ns=10), sent)
 
 
-@cocotb.test(expect_fail=True)
+@cocotb.test()
 @cocotb.parametrize(ppm=[15000, -15000])
 async def test_usb_listen_at_the_limits(dut, ppm):
-    """KNOWN CHIP LIMIT: 1.5 % off frequency (allowed for low speed) with 50 ns of edge jitter.
-
-    The clock recovery only re-phases the tick. An edge that comes before the bit's second tick
-    postpones that tick instead of replacing it, and every later sample is half a bit late."""
+    """1.5 % off frequency (the most low speed allows) with 50 ns of edge jitter."""
     sent = traffic(2)
     check_sniffed(await sniff(dut, sent, ppm=ppm, jitter_ns=50), sent)
+
+
+@cocotb.test()
+async def test_usb_listen_with_a_jump(dut):
+    """Destuffing in a loop with a jump: stuff_pad gives a stuffed bit the jump's tick."""
+    sent = traffic(4)
+    check_sniffed(await sniff(dut, sent, jump=True), sent)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -280,11 +293,11 @@ bit:    out l0 tsr [2]
 """
 
 
-async def stuffed_line(dut, program, packet):
+async def stuffed_line(dut, program, packet, **code):
     """Send a packet with the hardware stuffer; returns (wanted bits, seen bits, widths error in ns)."""
     h = await reset(dut)
     await h.setup_engine(TX, assemble(program), div=TX_DIV, shift=R.shift_cfg(tx_bits=16),
-                         code=R.code_cfg(**STUFF_CODE), lanecfg=R.lane_cfg({0: {"oe"}}))
+                         code=R.code_cfg(**STUFF_CODE, **code), lanecfg=R.lane_cfg({0: {"oe"}}))
     await h.write(R.glob(R.G_PINSEL) + R.uo(0), R.pinsel(TX, 0))
     rec = Recorder(dut.uo_out, lambda v: v & 1)
     raw = b"\x80" + packet
@@ -318,14 +331,11 @@ async def test_usb_hardware_stuffing(dut):
     assert worst < 5, worst
 
 
-@cocotb.test(expect_fail=True)
+@cocotb.test()
 async def test_usb_hardware_stuffing_with_a_jump(dut):
-    """KNOWN CHIP LIMIT: with a jump in the bit loop, a stuffed bit lasts only as long as the OUT.
-
-    The replay repeats the OUT (3 ticks here) but not the JMP (1 tick), so each stuffed bit is
-    a quarter short. Remove expect_fail when the stuffer can hold a bit for its full time."""
-    want, bits, worst = await stuffed_line(dut, STUFF_LOOP, STUFF_HEAVY)
-    assert bits == want and worst < 5, f"an interval is {worst:.0f} ns off"
+    """The replay repeats the OUT but not the JMP, so stuff_pad gives a stuffed bit the JMP's tick."""
+    want, bits, worst = await stuffed_line(dut, STUFF_LOOP, STUFF_HEAVY, stuff_pad=1)
+    assert len(bits) > 80 and bits == want and worst < 5, f"an interval is {worst:.0f} ns off"
 
 
 # ---------------------------------------------------------------------------------------------

@@ -38,17 +38,6 @@ waveforms in simulation time, not on the chip's clock.
 The models are checked against sources outside this project: published packets and CRC check values,
 zlib, and the sigrok decoders. sigrok has no 10BASE-T decoder, so Ethernet has only zlib for its FCS.
 
-## Known chip limits
-
-These tests are marked `expect_fail`. They turn into failures when the chip gets better, as a
-reminder to remove the mark.
-
-| Test | Limit |
-|---|---|
-| `test_usb_hardware_stuffing_with_a_jump` | A stuffed bit repeats the OUT or IN but not the rest of the loop, so it is short in any loop with a jump. Only one-instruction loops stuff correctly. |
-| `test_usb_listen_at_the_limits` | Clock recovery slips when an edge comes before the bit's second tick. Low-speed USB allows 1.5 % clock error; with that and 50 ns of jitter, packets are misread. |
-| `test_eth_listen_long_frame_off_frequency` | The Ethernet receiver cannot follow the sender's clock. Frame length times clock difference must stay under one clock, 17 ns. |
-
 ## Speed of the slow roles
 
 As a JTAG or SWD target the chip answers from byte-engine firmware, which sets the clock it can

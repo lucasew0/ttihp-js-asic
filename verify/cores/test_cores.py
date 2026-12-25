@@ -14,7 +14,7 @@ import pytest
 cocotb.test = lambda *a, **k: (lambda f: f)
 cocotb.parametrize = lambda *a, **k: (lambda f: f)
 
-from design import CHIP  # noqa: E402
+from design import CHIP, TOP  # noqa: E402
 from lib.board import Board, R, run  # noqa: E402  (also makes test/ importable)
 
 import test as basic  # noqa: E402
@@ -45,6 +45,11 @@ def bench(top, cores, defines=(), **inputs):
             f.write("`timescale 1ns/1ps\n")
         os.replace(tmp, os.path.join(d, "timescale.v"))
     return Board(CHIP + [path] + [os.path.join(IP, c) for c in cores], top, defines, **inputs)
+
+
+def bench_chip():
+    """The chip alone; ui[4:0] are driven through `host.set_input`."""
+    return Board(CHIP, TOP, uio_in=0xFF, ena=1)
 
 
 @contextlib.contextmanager

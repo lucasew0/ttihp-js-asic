@@ -2,7 +2,7 @@
 
 import os
 
-from hypothesis import HealthCheck, settings
+from hypothesis import HealthCheck, Phase, settings
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC = os.environ.get("VERIFY_SRC", os.path.join(ROOT, "src"))
@@ -14,8 +14,10 @@ CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))
 ENGINE = CHIP[1:3]
 
 # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
+# FUZZ_FIRST=1 stops at the first failure without looking for the smallest one (for mutation testing)
+PHASES = [p for p in Phase if p not in (Phase.shrink, Phase.explain) or not os.environ.get("FUZZ_FIRST")]
 settings.register_profile("verify", deadline=None, database=None, derandomize=not os.environ.get("FUZZ_RANDOM"),
-                          suppress_health_check=list(HealthCheck), print_blob=False)
+                          suppress_health_check=list(HealthCheck), print_blob=False, phases=PHASES)
 settings.load_profile("verify")
 
 

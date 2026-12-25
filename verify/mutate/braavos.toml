@@ -1,0 +1,56 @@
+# What python -m mutate breaks and how it looks for the damage. {dir} is the broken copy, {verify} this directory.
+
+src = "../../src"
+copy = ["src", "sw", "test"]
+files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v"]
+oracle = "proofs"                # a change that this layer accepts is no change, unless another layer objects
+
+[layers.first8]
+title = "The chip's first 8 tests"
+cwd = "{dir}/test"
+commands = ["make -s SIM_BUILD=b COCOTB_RESULTS_FILE=r.xml COCOTB_TEST_MODULES=test"]
+failed = '\bFAIL\s\s|rror: '
+limit = 90
+
+[layers.protocols]
+title = "Protocol tests (USB, CAN, Ethernet, JTAG, SWD, PS/2)"
+optional = true                  # up to 6 minutes for each change
+cwd = "{dir}/test"
+prefix = "make -s COCOTB_RESULTS_FILE=p.xml"
+commands = ["SIM_BUILD=b1 COCOTB_TEST_MODULES=test_jtag,test_swd,test_ps2", "SIM_BUILD=b2 COCOTB_TEST_MODULES=test_can",
+            "SIM_BUILD=b3 COCOTB_TEST_MODULES=test_usb_ls", "SIM_BUILD=b4 COCOTB_TEST_MODULES=test_eth10"]
+failed = '\bFAIL\s\s|rror: '
+limit = 900
+
+[layers.cores]
+title = "Cores written by others"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider cores/test_cores.py"]
+failed = '^FAILED|^ERROR'
+limit = 300
+
+[layers.fuzz]
+title = "Fuzzing against the golden model"
+cwd = "{verify}"
+prefix = "{python} -m pytest -q -x -p no:cacheprovider fuzz -k"
+commands = ["test_chip", "test_memories"]
+only."braavos_bit_engine.v" = ["test_bit_engine", "test_chip", "test_memories"]
+only."braavos_fifo.v" = ["test_bit_engine", "test_chip", "test_memories"]
+only."braavos_store.v" = ["test_memories", "test_chip"]
+failed = '^FAILED|^ERROR'
+limit = 600
+
+# Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
+[layers.proofs]
+title = "Proofs"
+cwd = "{verify}"
+prefix = "{python} -m prove --src {dir}/src --jobs 1 --only"
+v01 = true
+only."project.v" = ["'top level'", "open-drain"]
+only."braavos_bit_engine.v" = ["bit-engine", "'round trip'"]
+only."braavos_fifo.v" = ["FIFO"]
+only."braavos_byte_engine.v" = ["byte-engine"]
+only."braavos_crc.v" = ["CRC"]
+only."braavos_host_spi.v" = ["'host port'"]
+failed = '^FAILED|rror'
+limit = 1500

@@ -1,0 +1,49 @@
+# Independent checks of the chip
+
+The tests in `test/` were written by the same hand as the chip. This directory looks at it from other sides.
+
+| Directory | What it does | Run (from `verify/`) | Time |
+|---|---|---|---|
+| `model/` | The whole chip as plain Python, block by block: a readable, executable specification | | |
+| `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 2 min |
+| `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 2.5 min |
+| `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
+| `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+| `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+
+Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
+For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
+`VERIFY_V01=1` for the chip as it was at a477263.
+
+## How the proofs work
+
+`lib/rtl.py` lets Yosys turn a Verilog module into two functions: (inputs, state) to outputs, and (inputs, state) to next
+state. `lib/sym.py` runs the Python model with symbols in place of numbers, once along every path, and Z3 must find no
+state and no input for which the two differ after one clock. Together with equal reset states this covers any number of
+clocks. The model is ordinary Python: the fuzzer runs the very same code with ordinary numbers.
+
+Proved so far: every bit-engine instruction, register and pin; the FIFO; the CRC unit; the host port; every byte-engine
+instruction and phase; the top-level wiring; reset; that an open-drain pin is never driven high; and that what the coder
+sends (raw, NRZI, Manchester, with and without stuffed bits) the decoder of a second engine gives back, for streams of any
+length. Not covered: the latches of the program store (fuzzed instead), and whether the model is what a protocol needs. For
+that last question `cores/` and sigrok are the witnesses, because nobody here wrote them.
+
+## What is independent and what is not
+
+The model was written with the Verilog in view, and both by the same AI, so model and chip could share a
+misunderstanding. The cores (Alex Forencich's UART and I2C, Jan Schiefer's and nandland's SPI, WangXuan95's CAN, nand2mario's
+USB host, the OpenCores JTAG TAP and PS/2 interface, Luke Wren's OpenDAP) and sigrok's decoders could not.
+
+They have faults too, which the tests go around:
+
+- nandland's SPI_Slave moves MISO at the edge on which the controller reads it, so it is not used.
+- verilog-i2c's target lets go of SCL and moves SDA on the same clock after stretching; when SDA rises it takes that for a
+  STOP and drops out.
+- The OpenCores TAP forgets its place in the ID code when a scan pauses.
+
+## Using this for another chip
+
+`lib/` knows nothing about BRAAVOS. `Rtl(files, top)` gives a module as functions, `check_paths` compares it with a Python
+model, `Sim(files, top)` runs it as a Python object (about 700,000 clocks per second). `lib/board.py` and `cores/bench.v` fit any
+chip with BRAAVOS's pins and host port. For mutation testing write a small file like `mutate/braavos.toml`, which names
+the Verilog files and the commands that check them.

@@ -1,4 +1,4 @@
-"""python -m mutate [--src DIR] [--v01] [--count N] [--seed S] [--layers a,b] [--jobs N] [--out FILE]
+"""python -m mutate [DESIGN.toml] [--src DIR] [--v01] [--count N] [--seed S] [--layers a,b] [--jobs N] [--out FILE]
 
 Break the chip in N small ways, one at a time, and see which layer of checks notices each. Results are
 added to FILE as they come, so a run can be stopped and continued. `--report` only prints the table.
@@ -12,26 +12,20 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 
 from mutate.mutants import Mutant, mutants
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERIFY = os.path.dirname(HERE)
-FILES = ("project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v",
-         "braavos_host_spi.v", "braavos_store.v")
-# Which proofs speak about which file. The program store is made of latches, which the proofs do not cover.
-PROOFS = {"project.v": ("top level", "open-drain"), "braavos_bit_engine.v": ("bit-engine", "round trip"),
-          "braavos_fifo.v": ("FIFO",), "braavos_byte_engine.v": ("byte-engine",), "braavos_crc.v": ("CRC",),
-          "braavos_host_spi.v": ("host port",), "braavos_store.v": ()}
-TITLES = {"first8": "The chip's first 8 tests", "protocols": "Protocol tests (USB, CAN, Ethernet, JTAG, SWD, PS/2)",
-          "cores": "Cores written by others", "fuzz": "Fuzzing against the golden model", "proofs": "Proofs"}
 
 
 def watch(cmd, cwd, env, failed, limit):
@@ -63,61 +57,39 @@ def watch(cmd, cwd, env, failed, limit):
     return result, " / ".join(tail)[-300:]
 
 
-class Layers:
-    def __init__(self, a):
-        self.v01, self.root = a.v01, os.path.dirname(os.path.abspath(a.src))
+class Design:
+    """A chip and its checks, from a .toml file such as braavos.toml."""
 
-    def env(self, d):
-        e = dict(os.environ, VERIFY_SRC=os.path.join(d, "src"), VERIFY_OPT="-O0", PYTHONDONTWRITEBYTECODE="1",
-                 PYTHONPATH="")
-        if self.v01:
-            e["VERIFY_V01"] = "1"
-        return e
+    def __init__(self, path, src=None, v01=False):
+        with open(path, "rb") as f:
+            c = tomllib.load(f)
+        self.src = os.path.abspath(src or os.path.join(os.path.dirname(os.path.abspath(path)), c["src"]))
+        self.root, self.files, self.layers, self.oracle = os.path.dirname(self.src), c["files"], c["layers"], c.get("oracle")
+        self.copy, self.extra = c["copy"], ["--v01"] * v01
+        self.v01 = v01
 
-    def cocotb(self, d, modules, limit):
-        return watch(["make", "-s", "SIM_BUILD=build_" + modules[:8], "COCOTB_RESULTS_FILE=" + modules[:8] + ".xml",
-                      "COCOTB_TEST_MODULES=" + modules], os.path.join(d, "test"), dict(self.env(d), PWD=os.path.join(d, "test")), r"\bFAIL\s\s|rror: ", limit)
-
-    def first8(self, d, m):
-        return self.cocotb(d, "test", 90)
-
-    def protocols(self, d, m):
-        for modules in ("test_jtag,test_swd,test_ps2", "test_can", "test_usb_ls", "test_eth10"):
-            r = self.cocotb(d, modules, 900)
-            if r[0] == "killed":
-                break
-        return r
-
-    def pytest(self, d, what, limit):
-        return watch([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *what], VERIFY, self.env(d),
-                     r"^FAILED|^ERROR", limit)
-
-    def cores(self, d, m):
-        return self.pytest(d, ["cores"], 300)
-
-    def fuzz(self, d, m):
-        order = ("test_memories", "test_chip") if m.file == "braavos_store.v" else \
-            ("test_bit_engine", "test_chip", "test_memories") if "bit_engine" in m.file or "fifo" in m.file else ("test_chip", "test_memories")
-        for t in order:
-            r = self.pytest(d, ["fuzz", "-k", t], 600)
-            if r[0] == "killed":
-                break
-        return r
-
-    def proofs(self, d, m):
-        r = ("not covered", "")
-        for only in PROOFS[m.file]:
-            r = watch([sys.executable, "-m", "prove", "--src", os.path.join(d, "src"), "--only", only, "--jobs", "1"]
-                      + ["--v01"] * self.v01, VERIFY, self.env(d), r"^FAILED|rror", 1500)
+    def run(self, name, d, file):
+        """Every command of a layer that speaks about `file`, until one of them objects."""
+        layer, r = self.layers[name], ("not covered", "")
+        words = dict(dir=d, verify=VERIFY, python=sys.executable)
+        env = dict(os.environ, VERIFY_SRC=os.path.join(d, "src"), VERIFY_OPT="-O0", FUZZ_FIRST="1", PYTHONDONTWRITEBYTECODE="1",
+                   PYTHONPATH="", **({"VERIFY_V01": "1"} if self.v01 else {}))
+        commands = layer.get("only", {}).get(file)
+        if commands is None:
+            commands = layer.get("commands", [])
+        cwd = layer["cwd"].format(**words)
+        for c in commands:
+            cmd = [x.format(**words) for x in shlex.split(layer.get("prefix", "") + " " + c)] + self.extra * layer.get("v01", False)
+            r = watch(cmd, cwd, dict(env, PWD=cwd), layer["failed"], layer["limit"])
             if r[0] == "killed":
                 break
         return r
 
 
-def pick(src, count, seed):
+def pick(design, count, seed):
     """A sample that gives each file its share of the possible changes, and at least 5 each."""
     rng = random.Random(seed)
-    every = {f: mutants(f, open(os.path.join(src, f)).read()) for f in FILES}
+    every = {f: mutants(f, open(os.path.join(design.src, f)).read()) for f in design.files}
     total = sum(map(len, every.values()))
     out = []
     for f, ms in every.items():
@@ -127,9 +99,9 @@ def pick(src, count, seed):
     return out, total
 
 
-def report(rows, total):
-    layers = [n for n in TITLES if any(n in r["layers"] for r in rows)]
-    real = [r for r in rows if r["layers"].get("proofs", [""])[0] != "passed" or
+def report(rows, total, design):
+    layers = [n for n in design.layers if any(n in r["layers"] for r in rows)]
+    real = [r for r in rows if r["layers"].get(design.oracle, [""])[0] != "passed" or
             any(v[0] == "killed" for v in r["layers"].values())]
     print(f"{len(rows)} changes tried out of {total} possible; {len(rows) - len(real)} proved to change nothing\n")
     print("| Checks | Caught | Of | Score |\n|---|---|---|---|")
@@ -137,9 +109,9 @@ def report(rows, total):
         seen = [r for r in real if r["layers"].get(n, ["not covered"])[0] != "not covered"]
         k = sum(r["layers"][n][0] == "killed" for r in seen)
         if seen:
-            print(f"| {TITLES[n]} | {k} | {len(seen)} | {100 * k / len(seen):.0f} % |")
+            print(f"| {design.layers[n]['title']} | {k} | {len(seen)} | {100 * k / len(seen):.0f} % |")
     for title, bad in (("Accepted by the proofs, refused by a test: a hole in the proofs", [
-            r for r in real if r["layers"].get("proofs", [""])[0] == "passed"]),
+            r for r in real if r["layers"].get(design.oracle, [""])[0] == "passed"]),
             ("Caught by nothing", [r for r in real if not any(v[0] == "killed" for v in r["layers"].values())]),
             ("Proved to change nothing", [r for r in rows if r not in real])):
         print(f"\n{title}: {len(bad)}")
@@ -150,22 +122,23 @@ def report(rows, total):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--src", default=os.path.join(VERIFY, "..", "src"))
+    p.add_argument("design", nargs="?", default=os.path.join(HERE, "braavos.toml"), help="which chip and which checks (.toml)")
+    p.add_argument("--src", help="another version of the same chip")
     p.add_argument("--v01", action="store_true")
     p.add_argument("--count", type=int, default=200)
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--layers", default="first8,cores,fuzz,proofs")
+    p.add_argument("--layers", help="only these, separated by commas")
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     p.add_argument("--out", default=os.path.join(HERE, "results.json"))
     p.add_argument("--report", action="store_true")
     a = p.parse_args()
-    chosen, total = pick(a.src, a.count, a.seed)
+    design = Design(a.design, a.src, a.v01)
+    chosen, total = pick(design, a.count, a.seed)
     rows = json.load(open(a.out)) if os.path.exists(a.out) else []
     if a.report:
-        return report(rows, total)
+        return report(rows, total, design)
     known = {(r["file"], r["start"], r["now"]): r for r in rows}
-    layers, run = a.layers.split(","), Layers(a)
-    root = run.root
+    layers = a.layers.split(",") if a.layers else [n for n, v in design.layers.items() if not v.get("optional")]
 
     def save():
         with open(a.out + ".new", "w") as f:
@@ -173,7 +146,7 @@ def main():
         os.replace(a.out + ".new", a.out)
 
     def one(m):
-        text = open(os.path.join(a.src, m.file)).read()
+        text = open(os.path.join(design.src, m.file)).read()
         was, now = m.show(text)
         row = known.get((m.file, m.start, now))
         if row is None:
@@ -184,8 +157,8 @@ def main():
             return
         d = tempfile.mkdtemp(prefix="mutant-")
         try:
-            for part in ("src", "sw", "test"):
-                shutil.copytree(os.path.join(root, part), os.path.join(d, part),
+            for part in design.copy:
+                shutil.copytree(os.path.join(design.root, part), os.path.join(d, part),
                                 ignore=shutil.ignore_patterns("sim_build", "__pycache__", "*.fst", "*.xml", "sb_*"))
             tb = os.path.join(d, "test", "tb.v")
             bench = re.sub(r"\$dump(file|vars)\s*\([^;]*;", "", open(tb).read())       # no waveforms: twice as fast
@@ -193,7 +166,7 @@ def main():
             open(os.path.join(d, "src", m.file), "w").write(m.apply(text))
             for n in todo:
                 t = time.time()
-                r = getattr(run, n)(d, m)
+                r = design.run(n, d, m.file)
                 row["layers"][n] = [*r, round(time.time() - t)]
                 save()
             print(f"{len([r for r in rows if all(n in r['layers'] for n in layers)])}/{len(chosen)} {m.file}:{m.line} [{m.kind}] " +
@@ -202,12 +175,12 @@ def main():
             shutil.rmtree(d, ignore_errors=True)
     with ThreadPoolExecutor(a.jobs) as pool:
         if not rows:                                            # the chip as it is must pass everything
-            list(pool.map(one, [Mutant(f, 1, 0, 0, "", "control") for f in ("project.v", "braavos_bit_engine.v")]))
+            list(pool.map(one, [Mutant(f, 1, 0, 0, "", "control") for f in design.files]))
             if bad := [n for r in rows for n, v in r["layers"].items() if v[0] == "killed"]:
                 sys.exit(f"the unchanged chip fails: {bad} {rows}")
             rows.clear()
         list(pool.map(one, chosen))
-    report(rows, total)
+    report(rows, total, design)
 
 
 if __name__ == "__main__":

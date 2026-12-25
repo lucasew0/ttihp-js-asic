@@ -44,3 +44,5 @@ The paired-layout workflow stages the candidate top and four IHP SRAM instances 
 ## Matched synthesis and test runs
 
 At revision 4a19b58, the same flattened NAND mapping produced 34,141 cells for the control and 34,720 for paired VLIW, an increase of 579 (1.70%). Both retained four SRAM macros. The four-pair comparison reduces result-transfer traffic by 83.3%, or 72.9% including the arm write. Neither figure measures energy. [Matched synthesis](https://github.com/lucasew0/ttihp-js-asic/actions/runs/51848296518) · [RTL and oracle](https://github.com/lucasew0/ttihp-js-asic/actions/runs/51848296445) · [Experimental layout](https://github.com/lucasew0/ttihp-js-asic/actions/runs/51848165902)
+
+The pin-level paired test clocks two separate serial peers and samples eight bits from each through the normal pin fabric. Matching 0x96 replies pass. A 0x97 reply on the second peer latches both operands. The independent oracle catches three compiled behavioral mutants targeting equality, ownership and the timeout boundary. [Two-peer RTL, mutation and baseline regressions](https://github.com/lucasew0/ttihp-js-asic/actions/runs/51848611049)

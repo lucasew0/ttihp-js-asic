@@ -23,3 +23,11 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+  gate_test:
+    needs: layout
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+        with:
+          test-dir: v02/test

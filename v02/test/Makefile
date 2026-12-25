@@ -23,7 +23,17 @@ V02_SOURCES = $(V02_RTL)/braavos_pair.v  \
 	$(V02_RTL)/braavos_v02_la_fuzzer.v \
 	$(V02_RTL)/braavos_v02_top.v
 
-VERILOG_SOURCES += $(SRAM_MODEL) $(V01_REUSED) $(V02_SOURCES) $(CURDIR)/tb_v02.v
+ifeq ($(GATES),yes)
+PDK_CELL_PREFIX = $(patsubst ihp-%,%,$(PDK))
+PDK_LIB = $(PDK_ROOT)/$(PDK)/libs.ref/$(PDK_CELL_PREFIX)_stdcell/verilog
+VERILOG_SOURCES += $(wildcard $(PDK_LIB)/*_udp.v) $(PDK_LIB)/$(PDK_CELL_PREFIX)_stdcell.v
+VERILOG_SOURCES += $(CURDIR)/gate_level_netlist.v
+# These tests use only top-level pads and host-visible registers.
+export COCOTB_TEST_FILTER = test_paired_checkpoint_transport|test_two_serial_peers
+else
+VERILOG_SOURCES += $(V01_REUSED) $(V02_SOURCES)
+endif
+VERILOG_SOURCES += $(SRAM_MODEL) $(CURDIR)/tb_v02.v
 COMPILE_ARGS    += -g2005 -DFUNCTIONAL -DSIM -I$(V02_RTL)
 
 SIM_BUILD = sim_build

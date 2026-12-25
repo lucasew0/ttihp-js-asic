@@ -180,7 +180,7 @@ for _k, _w in enumerate(SHOW):                                          # branch
 @st.composite
 def byte_program(draw):
     """Straight-line work on registers, memory and the chip's registers, ending in a jump to its start."""
-    out = []
+    out = [0x2000 | r << 9 | draw(st.integers(0, 255)) for r in range(1, 7)]    # LDI: numbers to work on
     for _ in range(draw(st.integers(0, 14))):
         op = draw(st.sampled_from([0, 0, 1, 2, 2, 3, 4, 5, 6, 6, 7, 7, 8, 11, 12, 13, 14]))
         w = draw(st.integers(0, 0xFFF))
@@ -232,6 +232,8 @@ def test_chip(b):
         p.clock(n=clocks)
         if send is not None:
             p.write(R.eng(e, R.E_TXFIFO), [send])
+    if b["byte"]:
+        p.clock(n=150)                                                  # enough for the whole program
     # What the pins do not show. Reads need SCK at clk / 8, writes do not.
     p.half = 4
     p.read(R.eng(e, R.E_STATUS), 1)

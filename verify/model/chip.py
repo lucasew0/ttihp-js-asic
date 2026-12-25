@@ -1,0 +1,270 @@
+"""Golden model of the whole chip: the models of its blocks, wired as in docs/architecture.md.
+
+`Glue` is what the top level itself does (bus, address map, crossbar, read pipeline). `Chip` adds
+the blocks and runs a clock at a time from the pins."""
+
+from dataclasses import dataclass, field
+
+from lib.sym import choose, pick
+from model import engine as E
+from model.byte_engine import ByteEngine
+from model.engine import bit, field_
+from model.host import HostPort
+from model.parts import Crc, Fifo
+
+CHIP_ID = 0xC401
+SRAM, PROGRAMS, REGISTERS = 0, 1, 2         # top two address bits
+# Registers outside the engines
+G_CTRL, G_ID, PINSEL, CRC0, CRC1 = 0x80, 0x81, 0x82, 0x90, 0xA0
+MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
+PINS = 14                                   # uio[7:0], then uo[5:0]
+
+
+@dataclass
+class Glue:
+    ui1: int = 0            # two-stage input synchronisers
+    ui2: int = 0
+    uio1: int = 0
+    uio2: int = 0
+    pinsel: list = field(default_factory=lambda: [0] * PINS)
+    byte_run: int = 0
+    byte_reset: int = 0
+    g_start: int = 0
+    g_stop: int = 0
+    host_irq: int = 0
+    timer: int = 0
+    # SRAM command register
+    ram_on: int = 0
+    ram_write: int = 0
+    ram_addr: int = 0
+    ram_data: int = 0
+    # read pipeline: a read returns two clocks after its request
+    store_addr: int = 0
+    from_store: int = 0
+    read1: int = 0
+    read2: int = 0
+    from_ram1: int = 0
+    from_ram2: int = 0
+    by_byte1: int = 0
+    by_byte2: int = 0
+    value1: int = 0
+    value2: int = 0
+
+    # -- pins ----------------------------------------------------------------------------------
+    def drive(self, outs, oes):
+        """(uio_out, uio_oe, uo[5:0]) from the lanes of the four engines"""
+        out = oe = 0
+        for p in range(PINS):
+            sel = self.pinsel[p]
+            on, eng, lane = bit(sel, 4), field_(sel, 2, 2), sel & 3
+            out = out | ((on & bit(choose(outs, eng), lane)) << p)
+            oe = oe | ((on & bit(choose(oes, eng), lane)) << p)
+        # an output-only pin that is let go shows the pulled-up level
+        used = sum(bit(self.pinsel[8 + k], 4) << k for k in range(6))
+        o, e = field_(out, 8, 6), field_(oe, 8, 6)
+        return out & 255, oe & 255, (o & e) | ((e ^ 63) & used)
+
+    def lanes(self, select, uo):
+        """The four lane inputs of an engine; sources: uio 0-7, uo 8-13, ui[4:0] 16-20, else 0"""
+        source = self.uio2 | (uo << 8) | ((self.ui2 & 31) << 16)
+        return sum(bit(source, field_(select, 5 * k, 5)) << k for k in range(4))
+
+    # -- bus -----------------------------------------------------------------------------------
+    def bus(self, host, byte):
+        """The access of this clock; the host goes first."""
+        h = host.req
+        return Access(h | byte.req, pick(h, host.we, byte.we), pick(h, host.addr, byte.addr),
+                      pick(h, host.data, byte.data), h, h & host.spec)
+
+    def read_register(self, b, blocks):
+        a = b.addr & 255
+        if a < 0x80:
+            return blocks.engine_read(field_(a, 5, 2), a & 31)
+        if a == G_CTRL:
+            return blocks.running() | (self.byte_run << 8)
+        if a == G_ID:
+            return CHIP_ID
+        for p in range(PINS):
+            if a == PINSEL + p:
+                return self.pinsel[p]
+        if a >> 3 == CRC0 >> 3:
+            return blocks.crc_read(0, a & 7)
+        if a >> 3 == CRC1 >> 3:
+            return blocks.crc_read(1, a & 7)
+        if a == MAILBOX:
+            return blocks.mailbox_head(b.by_host)
+        if a == MAILBOX_STATUS:
+            to_byte, to_host = blocks.mailbox_levels()
+            return (to_byte | (to_host << 3) | (pick(to_byte != 0, 1, 0) << 6) | (pick(to_host != 0, 1, 0) << 7))
+        if a == HOST_IRQ:
+            return self.host_irq
+        if a == BYTE_STATUS:
+            return blocks.byte_pc() | (self.byte_run << 9)
+        if a == TIMER:
+            return self.timer
+        return 0
+
+    def read_data(self, ram_out):
+        return pick(self.from_ram2, ram_out, self.value2)
+
+    def clock(self, ui, uio, b, value, store_word, byte_halted):
+        """value: the register read by this access. store_word: from the program store at store_addr."""
+        self.ui1, self.ui2 = ui, self.ui1
+        self.uio1, self.uio2 = uio, self.uio1
+        area = b.addr >> 14
+        self.value2 = pick(self.from_store, store_word, self.value1)
+        self.value1 = value
+        self.read1, self.read2 = b.valid & (b.we ^ 1), self.read1
+        self.from_ram1, self.from_ram2 = pick(area == SRAM, 1, 0), self.from_ram1
+        self.by_byte1, self.by_byte2 = b.by_host ^ 1, self.by_byte1
+        self.store_addr, self.from_store = b.addr & 127, pick(area == PROGRAMS, 1, 0)
+        self.ram_on = b.valid & pick(area == SRAM, 1, 0)
+        self.ram_write = self.ram_on & b.we
+        self.ram_addr, self.ram_data = b.addr & 511, b.data
+        self.timer = (self.timer + 1) & 0xFFFF
+        self.byte_run = self.byte_run & (byte_halted ^ 1)
+        self.g_start = self.g_stop = self.byte_reset = 0
+        if b.writes_register():
+            a, v = b.addr & 255, b.data
+            if a == G_CTRL:
+                self.g_start, self.g_stop, self.byte_reset = v & 15, field_(v, 4, 4), bit(v, 10)
+                self.byte_run = pick(bit(v, 9), 0, self.byte_run | bit(v, 8))
+            self.pinsel = [pick(a == PINSEL + p, v & 31, old) for p, old in enumerate(self.pinsel)]
+            self.host_irq = pick(a == HOST_IRQ, v & 1, self.host_irq)
+            self.timer = pick(a == TIMER, v, self.timer)
+
+
+@dataclass
+class Access:
+    valid: int
+    we: int
+    addr: int
+    data: int
+    by_host: int
+    spec: int
+
+    def writes_register(self):
+        return self.valid & self.we & pick(self.addr >> 14 == REGISTERS, 1, 0)
+
+    def reads_register(self):
+        """A read that counts: one fetched ahead has no side effect."""
+        return self.valid & (self.we ^ 1) & (self.spec ^ 1) & pick(self.addr >> 14 == REGISTERS, 1, 0)
+
+    def writes_program(self, k):
+        """Engine k's program store; the 128 words are not repeated through the rest of the area."""
+        return self.valid & self.we & pick(self.addr >> 5 == (PROGRAMS << 9) | k, 1, 0)
+
+
+class Chip:
+    def __init__(self, fixes=False):
+        self.fixes = fixes
+        self.reset_pipe = [1, 1]
+        self.ram, self.ram_out = [0] * 512, 0
+        self.shown = self.driven = None
+        self.programs = [[0] * 32 for _ in range(4)]
+        self.pending = [None] * 4               # a program word becomes readable a clock late
+        self.reset()
+
+    def reset(self):
+        """Everything but the program memories and the input synchronisers."""
+        old = getattr(self, "glue", None)
+        self.glue = Glue()
+        if old:
+            for n in ("ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"):
+                setattr(self.glue, n, getattr(old, n))
+        self.engines = [E.Engine(self.fixes) for _ in range(4)]
+        self.tx, self.rx = [Fifo() for _ in range(4)], [Fifo() for _ in range(4)]
+        self.crcs = [Crc(), Crc()]
+        self.to_byte, self.to_host = Fifo(), Fifo()
+        self.host, self.byte = HostPort(), ByteEngine()
+
+    # what Glue.read_register asks for
+    def engine_read(self, k, a):
+        return self.engines[k].read(a, self.tx[k].level, self.rx[k].level, self.rx[k].head)
+
+    def running(self):
+        return sum(e.s.run << k for k, e in enumerate(self.engines))
+
+    def crc_read(self, k, a):
+        return self.crcs[k].read(a)
+
+    def mailbox_head(self, by_host):
+        return (self.to_host if by_host else self.to_byte).head
+
+    def mailbox_levels(self):
+        return self.to_byte.level, self.to_host.level
+
+    def byte_pc(self):
+        return self.byte.pc
+
+    def outputs(self):
+        """(uo_out, uio_out, uio_oe)"""
+        key = [(e.s.lanes, e.cfg.lane) for e in self.engines], self.glue.pinsel
+        if key != self.shown:           # most clocks change no pin
+            lanes = [e.lane_out() for e in self.engines]
+            self.driven = self.glue.drive([l[0] for l in lanes], [l[1] for l in lanes])
+            self.shown = key
+        out, oe, uo = self.driven
+        return uo | (self.glue.host_irq << 6) | (self.host.miso << 7), out, oe
+
+    def step(self, ui, uio, rst_n=1):
+        g = self.glue
+        uo = self.outputs()[0] & 63
+        b = g.bus(self.host, self.byte)
+        value = self.read_register(b)
+        returned, by_byte, data = g.read2, g.by_byte2, g.read_data(self.ram_out)
+        word = [p[e.s.pc & 31 if e.s.run else g.store_addr & 31] for p, e in zip(self.programs, self.engines)]
+        store_word = word[g.store_addr >> 5]
+        events = (sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
+                  | (int(any(f.level < 4 for f in self.tx)) << 4) | (int(self.to_byte.level > 0) << 5)
+                  | (int(any(e.s.irq for e in self.engines)) << 6) | (int(g.timer == 0xFFFF) << 7))
+        a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+
+        # engines and their FIFOs
+        taps = []
+        for k, e in enumerate(self.engines):
+            sel = e.cfg.in0 | (e.cfg.in1 << 5) | (e.cfg.in2 << 10) | (e.cfg.in3 << 15)
+            mine = a >> 5 == k
+            tx, rx = self.tx[k], self.rx[k]
+            act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4)),
+                         wr & mine, a & 31, b.data, (g.g_start >> k) & 1, (g.g_stop >> k) & 1)
+            tx.step(wr and mine and a & 31 == 12, b.data, act.tx_pop)
+            rx.step(act.rx_push, act.rx_data, rd and mine and a & 31 == 13)
+            taps.append(act)
+        mask = lambda f: sum(f(t) << k for k, t in enumerate(taps))
+        for k, c in enumerate(self.crcs):
+            c.step((mask(lambda t: t.tx_crc[0]), mask(lambda t: t.tx_crc[1])),
+                   (mask(lambda t: t.rx_crc[0]), mask(lambda t: t.rx_crc[1])),
+                   mask(lambda t: t.crc_init_tx), mask(lambda t: t.crc_init_rx),
+                   wr and a >> 3 == (CRC0, CRC1)[k] >> 3, a & 7, b.data)
+        box = a == MAILBOX
+        self.to_byte.step(wr and box and b.by_host, b.data, rd and box and not b.by_host)
+        self.to_host.step(wr and box and not b.by_host, b.data, rd and box and b.by_host)
+
+        # program stores and SRAM
+        for k in range(4):
+            if self.pending[k]:
+                i, v = self.pending[k]
+                self.programs[k][i] = v
+            self.pending[k] = (b.addr & 31, b.data) if b.writes_program(k) else None
+        if g.ram_on:
+            if g.ram_write:
+                self.ram[g.ram_addr] = g.ram_data
+            else:
+                self.ram_out = self.ram[g.ram_addr]
+
+        halted, byte_reset, run = self.byte.halted, g.byte_reset, g.byte_run
+        sck, csn, mosi = bit(g.ui2, 7), bit(g.ui2, 6), bit(g.ui2, 5)
+        grant = self.byte.req & (b.by_host ^ 1)
+        self.host.step(sck, csn, mosi, returned & (by_byte ^ 1), data)
+        if byte_reset:
+            self.byte = ByteEngine()
+        else:
+            self.byte.step(run, grant, returned & by_byte, data, events)
+        g.clock(ui, uio, b, value, store_word, halted)
+        resetting, self.reset_pipe = self.reset_pipe[1], [rst_n ^ 1, self.reset_pipe[0]]
+        if resetting:
+            self.reset()
+
+    def read_register(self, b):
+        return self.glue.read_register(b, self)

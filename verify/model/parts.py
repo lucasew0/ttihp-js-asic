@@ -12,6 +12,7 @@ MASK32 = 0xFFFFFFFF
 class Fifo:
     def __init__(self, words=()):
         self.words = list(words)
+        self.slots, self.wp = [0] * DEPTH, 0        # only for what an empty FIFO still shows
 
     @property
     def level(self):
@@ -19,7 +20,8 @@ class Fifo:
 
     @property
     def head(self):
-        return self.words[0] if self.words else None      # None: whatever is left over
+        """The oldest word. An empty FIFO shows an old one: do not rely on it."""
+        return self.words[0] if self.words else self.slots[self.wp]
 
     def step(self, push, data, pop):
         """A push into a full FIFO and a pop from an empty one do nothing."""
@@ -28,6 +30,8 @@ class Fifo:
             self.words.pop(0)
         if push:
             self.words.append(data)
+            self.slots[self.wp] = data
+            self.wp = (self.wp + 1) % DEPTH
 
 
 def crc_bit(crc, b, width, poly, reflected):

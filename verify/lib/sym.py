@@ -142,6 +142,8 @@ class SymBool:
 
 def pick(cond, a, b):
     """`a if cond else b`, but one path instead of two when it is symbolic."""
+    if cond.__class__ is int or cond.__class__ is bool:
+        return a if cond else b
     if isinstance(cond, Sym):
         cond = cond != 0
     if not isinstance(cond, SymBool):

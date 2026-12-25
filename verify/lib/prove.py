@@ -35,6 +35,7 @@ def differences(pairs):
 def check_paths(run, assume=(), describe=()):
     """`run()` executes the model and returns pairs to compare. Raises Counterexample.
     Returns the number of paths. Also proves that the paths cover every case."""
+    possible(assume)
     ex = Explorer(assume)
     seen = []
     for path, pairs in ex.run(run):
@@ -56,7 +57,16 @@ def check_paths(run, assume=(), describe=()):
     return ex.paths
 
 
+def possible(assume):
+    """Assumptions that contradict each other would prove anything."""
+    s = z3.SolverFor("QF_BV")
+    s.add(*assume)
+    if assume and s.check() != z3.sat:
+        raise Counterexample("the assumptions can never hold")
+
+
 def valid(claim, assume=()):
+    possible(assume)
     s = z3.SolverFor("QF_BV")
     s.add(*assume)
     s.add(z3.Not(claim))

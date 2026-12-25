@@ -8,6 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from braavos import regs as R
+from braavos.byteasm import assemble as basm
 from design import CHIP, ENGINE, FIXES, TOP, examples
 from lib.sim import Sim
 from model.chip import Chip
@@ -162,6 +163,20 @@ class Pair:
         return [d[2 * i] << 8 | d[2 * i + 1] for i in range(n)]
 
 
+# Registers r1 to r6 and the three flags go to memory, where the host can see them
+SHOW, _ = basm("""
+        ldi  r7, 128
+""" + "".join(f"        st r{i}, [r7+{i}]\n" for i in range(1, 7)) + "".join(f"""
+        ldi  r6, 0
+        {branch} 1
+        ldi  r6, 1
+        st   r6, [r7+{at}]
+""" for branch, at in (("bcc", 7), ("bne", 8), ("bpl", 9))))
+for _k, _w in enumerate(SHOW):                                          # branch over one word, wherever it stands
+    if _w >> 12 == 8:
+        SHOW[_k] = _w & 0xFF00 | 1
+
+
 @st.composite
 def byte_program(draw):
     """Straight-line work on registers, memory and the chip's registers, ending in a jump to its start."""
@@ -179,7 +194,7 @@ def byte_program(draw):
         elif op == 11:
             w = draw(st.sampled_from([0x10, 0x11, 0x20, 0x80, 0xFF]))
         out.append(op << 12 | w)
-    return out + [0x9000]
+    return out + SHOW + [0x9000]
 
 
 @st.composite
@@ -187,7 +202,8 @@ def board(draw):
     engines = draw(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings(),
                                       st.lists(st.integers(0, 20), min_size=4, max_size=4)), min_size=1, max_size=2))
     return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
-                byte=draw(st.none() | byte_program()), crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
+                byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xBF), min_size=6, max_size=6)),
+                crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
                 after=draw(st.lists(st.tuples(st.integers(1, 60), st.integers(0, 31), st.integers(0, 255), st.none() | word), max_size=12)))
 
 
@@ -216,14 +232,18 @@ def test_chip(b):
         p.clock(n=clocks)
         if send is not None:
             p.write(R.eng(e, R.E_TXFIFO), [send])
-    # what the pins do not show
+    # What the pins do not show. Reads need SCK at clk / 8, writes do not.
+    p.half = 4
     p.read(R.eng(e, R.E_STATUS), 1)
     p.read(R.eng(e, R.E_RXFIFO), 1)
     p.read(R.glob(R.CRC0 + 5), 2)
     p.read(R.glob(R.MBOX), 1)
+    for a in b["registers"]:
+        p.read(R.CSR_BASE + a, 1)
     if b["byte"]:
         p.write(R.glob(R.G_CTRL), [0x200])
-        assert p.read(R.SRAM_BASE + 32, 4) == p.model.ram[32:36]
+        p.read(R.glob(R.BE_STAT), 1)
+        assert p.read(R.SRAM_BASE + 128, 10) == p.model.ram[128:138]
 
 
 @given(st.lists(st.tuples(st.integers(0, 0x1FF) | st.integers(0x4000, 0x407F), st.lists(word, min_size=1, max_size=5)),

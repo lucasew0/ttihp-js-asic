@@ -880,3 +880,43 @@ async def test_06_turbo_60mhz_rpt_and_4thread_concurrency(dut):
         f"4-Thread Simultaneous [0,1,2,3] TX={[hex(x) for x in expected_bytes]}!"
     )
 
+
+@cocotb.test()
+async def test_paired_checkpoint_transport(dut):
+    """Same two programs, same wheel, host FIFO comparison vs on-chip comparison."""
+    host = await reset_dut(dut)
+    await host.set_wheel([0, 1, 2, 3])
+    for tid in (0, 1):
+        prog = V02Asm()
+        for _ in range(4):
+            prog.insn(rx="PUSH")
+        prog.halt()
+        await host.load_program(tid, prog)
+        await host.write(D.thr_csr(tid, D.T_PC_CFG), 0)
+    await host.write(D.csr_addr(D.G_CTRL), 3)
+    await ClockCycles(dut.clk, 100)
+    for _ in range(4):
+        left = await host.read(D.thr_csr(0, D.T_RXDATA))
+        right = await host.read(D.thr_csr(1, D.T_RXDATA))
+        assert left == right == 0
+    await host.write(D.csr_addr(D.PAIR_CTRL), 0x0701)
+    await host.write(D.csr_addr(D.G_CTRL), 3)
+    await ClockCycles(dut.clk, 100)
+    status, count = await host.read(D.csr_addr(D.PAIR_STATUS), 2)
+    assert status & 0x0F == 4 and count == 4, (status, count)
+    for tid in (0, 1):
+        assert await host.read(D.thr_csr(tid, D.T_TXDATA)) & 7 == 0
+
+    # Change only the second peer's program. A sample of an inverted low pad
+    # yields a nonzero checkpoint, and the first mismatch must survive later pushes.
+    bad = V02Asm()
+    bad.insn(rx="SAMP_L0_INV")
+    bad.insn(rx="PUSH")
+    bad.halt()
+    await host.load_program(1, bad)
+    await host.write(D.thr_csr(1, D.T_LANEIN0), 0)
+    await host.write(D.csr_addr(D.PAIR_CTRL), 0x0F01)
+    await host.write(D.csr_addr(D.G_CTRL), 3)
+    await ClockCycles(dut.clk, 100)
+    status, count, first, second = await host.read(D.csr_addr(D.PAIR_STATUS), 4)
+    assert status & 3 == 1 and count == 0 and first != second, (status, count, first, second)

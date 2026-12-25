@@ -30,6 +30,11 @@ localparam [4:0] CSR_T_YREG = 5'h0A;
 localparam [4:0] CSR_T_STATUS = 5'h0B;
 
 // Global / Peripheral CSR offsets (9-bit, from CSR_BASE 0x8000)
+localparam [8:0] CSR_PAIR_CTRL = 9'h110;
+localparam [8:0] CSR_PAIR_STATUS = 9'h111;
+localparam [8:0] CSR_PAIR_COUNT = 9'h112;
+localparam [8:0] CSR_PAIR_FIRST = 9'h113;
+localparam [8:0] CSR_PAIR_SECOND = 9'h114;
 localparam [8:0] CSR_G_CTRL = 9'h080;
 localparam [8:0] CSR_G_ID = 9'h081;
 localparam [8:0] CSR_PINSEL_BASE = 9'h082;

@@ -77,6 +77,9 @@ module braavos_v02_barrel_core (
     output wire [3:0]  t_irq_o,
     output wire [3:0]  t_rx_avail_o,
     output wire [3:0]  t_tx_space_o,
+    input wire pair_mode,
+    output wire [1:0] checkpoint,
+    output wire [15:0] checkpoint_word,
     output reg         core_host_irq_pulse
 );
 
@@ -661,6 +664,9 @@ module braavos_v02_barrel_core (
     end
   end
 
+  assign checkpoint = {2{ex_commit && do_rx_push}} & (2'b01 << ex_tid);
+  assign checkpoint_word = rx_push_val;
+
   // Drive FIFO pop/push combinationally from EX commit
   always @* begin
     txf_pop   = 4'b0000;
@@ -668,7 +674,7 @@ module braavos_v02_barrel_core (
     rxf_wdata = rx_push_val;
     if (ex_commit) begin
       txf_pop[ex_tid]  = do_tx_pop;
-      rxf_push[ex_tid] = do_rx_push;
+      rxf_push[ex_tid] = do_rx_push && !(pair_mode && !ex_tid[1]);
     end
   end
 

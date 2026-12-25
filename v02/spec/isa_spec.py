@@ -68,6 +68,12 @@ THREAD_CSRS = {
 # (9-bit offsets from CSR_BASE 0x8000)
 # =============================================================================
 GLOBAL_CSRS = {
+    "PAIR_CTRL": 0x110,
+    "PAIR_STATUS": 0x111,
+    "PAIR_COUNT": 0x112,
+    "PAIR_FIRST": 0x113,
+    "PAIR_SECOND": 0x114,
+
     # Global Control & ID (v0.1 compatible offsets)
     "G_CTRL":       0x080,  # W: [3:0] start, [7:4] stop, [8] be_start, [9] be_stop, [10] be_rst, [11] tmr_rst
     "G_ID":         0x081,  # RO: 0xC402

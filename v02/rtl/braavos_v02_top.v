@@ -172,7 +172,17 @@ module tt_um_lucasew0_braavos_v02 (
   reg  [3:0]  g_start, g_stop;
   reg         tmr_rst_req;
 
+  wire pair_mode;
+  wire [1:0] checkpoint;
+  wire [15:0] checkpoint_word, pair_status, pair_count, pair_first, pair_second;
+  braavos_pair u_pair (
+      .clk(clk), .rst(rst), .configure(csr_we && ca == CSR_PAIR_CTRL),
+      .config_word(b_wdata), .event_valid(checkpoint), .event_word(checkpoint_word),
+      .enabled(pair_mode), .status(pair_status), .count(pair_count),
+      .first_word(pair_first), .second_word(pair_second)
+  );
   braavos_v02_barrel_core u_core (
+      .pair_mode(pair_mode), .checkpoint(checkpoint), .checkpoint_word(checkpoint_word),
       .clk(clk), .rst(rst),
       .tcsr_we(csr_we & tcsr_sel), .tcsr_re(csr_re & tcsr_sel),
       .tcsr_tid(ca[6:5]), .tcsr_addr(ca[4:0]),
@@ -322,6 +332,10 @@ module tt_um_lucasew0_braavos_v02 (
     else if (ca == CSR_MB_STAT)  csr_rd = {8'd0, ~b2h_empty, ~h2b_empty, b2h_lvl, h2b_lvl};
     else if (ca == CSR_HOST_IRQ) csr_rd = {15'd0, host_irq};
     else if (ca == CSR_BE_STAT)  csr_rd = {6'd0, be_run, be_pc};
+    else if (ca == CSR_PAIR_STATUS) csr_rd = pair_status;
+    else if (ca == CSR_PAIR_COUNT)  csr_rd = pair_count;
+    else if (ca == CSR_PAIR_FIRST)  csr_rd = pair_first;
+    else if (ca == CSR_PAIR_SECOND) csr_rd = pair_second;
     else if (fe_csr_hit)    csr_rd = fe_csr_rdata;
     else if (la_csr_hit)    csr_rd = la_csr_rdata;
   end

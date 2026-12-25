@@ -9,9 +9,10 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install iverilog
+      # sigrok-cli gives a second opinion on the USB and CAN waveforms
+      - name: Install iverilog and sigrok-cli
         shell: bash
-        run: sudo apt-get update && sudo apt-get install -y iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog sigrok-cli
 
       # Set Python up and install cocotb
       - name: Setup python
@@ -26,6 +27,7 @@ jobs:
       - name: Run tests
         run: |
           cd test
+          python -m pytest test_models.py
           make clean
           make
           # make will return success even if the tests fail, so check results.xml for failed tests

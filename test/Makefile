@@ -46,8 +46,13 @@ COMPILE_ARGS 		+= -I$(SRC_DIR)
 VERILOG_SOURCES += $(PWD)/tb.v
 TOPLEVEL = tb
 
-# List test modules to run, separated by commas and without the .py suffix:
+# List test modules to run, separated by commas and without the .py suffix.
+# The bus tests are long, so gate level runs only the basic ones unless asked.
+ifneq ($(GATES),yes)
+COCOTB_TEST_MODULES ?= test,test_usb_ls,test_eth10,test_can
+else
 COCOTB_TEST_MODULES ?= test
+endif
 
 # include cocotb's make rules to take care of the simulator setup
 include $(shell cocotb-config --makefiles)/Makefile.sim

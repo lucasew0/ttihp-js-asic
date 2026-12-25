@@ -35,6 +35,11 @@ class Host:
         self.ui = (self.ui & ~0x1F) | (value5 & 0x1F)
         self.dut.ui_in.value = self.ui
 
+    def set_input(self, n, value):
+        """Drive one protocol input, ui[n] with n = 0..4, and leave the others alone."""
+        assert 0 <= n <= 4
+        self._set(n, value)
+
     async def xfer(self, data):
         clk = self.dut.clk
         out = []

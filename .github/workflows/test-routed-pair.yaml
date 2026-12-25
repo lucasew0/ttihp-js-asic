@@ -35,6 +35,9 @@ jobs:
           python - <<'PY'
           from xml.etree import ElementTree as ET
           cases = ET.parse("v02/test/results.xml").findall(".//testcase")
-          passed = {case.get("name") for case in cases if not list(case)}
+          for case in cases:
+              print(case.attrib, [child.tag for child in case])
+          passed = {case.get("name", "").rsplit(".", 1)[-1] for case in cases
+                    if not any(child.tag in {"skipped", "failure", "error"} for child in case)}
           assert {"test_paired_checkpoint_transport", "test_paired_two_serial_peers"} <= passed, passed
           PY

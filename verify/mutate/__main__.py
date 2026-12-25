@@ -126,6 +126,7 @@ def main():
     p.add_argument("--src", help="another version of the same chip")
     p.add_argument("--v01", action="store_true")
     p.add_argument("--count", type=int, default=200)
+    p.add_argument("--limit", type=int, help="try only the first of them, which are as random as the rest")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--layers", help="only these, separated by commas")
     p.add_argument("--jobs", type=int, default=os.cpu_count())
@@ -134,8 +135,11 @@ def main():
     a = p.parse_args()
     design = Design(a.design, a.src, a.v01)
     chosen, total = pick(design, a.count, a.seed)
+    chosen = chosen[:a.limit]
     rows = json.load(open(a.out)) if os.path.exists(a.out) else []
     if a.report:
+        mine = {(m.file, m.start, m.kind) for m in chosen}
+        rows = [r for r in rows if (r["file"], r["start"], r["kind"]) in mine]
         return report(rows, total, design)
     known = {(r["file"], r["start"], r["now"]): r for r in rows}
     layers = a.layers.split(",") if a.layers else [n for n, v in design.layers.items() if not v.get("optional")]

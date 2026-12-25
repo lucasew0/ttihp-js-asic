@@ -152,8 +152,8 @@ async def test_crc_tap(dut):
 
 
 I2C_TARGET = """
-idle:   wait high l0            ; SCL high
-        wait fall l1            ; SDA falls while SCL is high: START
+idle:   wait fall l1
+        jmp !pin l0 idle        ; START only if SCL is high: other targets' data falls while it is low
         clr reflex rx
         ld x 7
 abit:   wait rise l0            ; sample on SCL rising

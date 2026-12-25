@@ -17,23 +17,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS = os.path.join(HERE, "..", "fuzz", "harness.cpp")
 
 
-def _ports(files, top, defines):
-    """[(name, "input"/"output", width)] from Yosys"""
-    from lib.rtl import YOSYS
-    with tempfile.TemporaryDirectory() as d:
-        names = []
-        for i, f in enumerate(files):
-            names.append(f"f{i}.v")
-            shutil.copy(f, os.path.join(d, names[-1]))
-        r = subprocess.run([YOSYS, "-q", "-p", f"read_verilog -sv {' '.join('-D' + x for x in defines)} {' '.join(names)}; "
-                            f"hierarchy -top {top}; proc; write_json o.json"], cwd=d, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError(r.stderr[-2000:])
-        j = json.load(open(os.path.join(d, "o.json")))
-    return [(n, p["direction"], len(p["bits"])) for n, p in j["modules"][top]["ports"].items()]
+def _ports(files, top):
+    """[(name, "input"/"output", width)] from the module's header (one ANSI-style port per name)"""
+    for f in files:
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", open(f).read(), flags=re.S)
+        m = re.search(rf"\bmodule\s+{top}\s*(?:#\s*\(.*?\)\s*)?\((.*?)\)\s*;", text, re.S)
+        if m:
+            break
+    out, way, width = [], None, 1
+    for item in m.group(1).split(","):
+        p = re.fullmatch(r"\s*(input|output)?\s*(?:wire|reg|logic)?\s*(?:signed)?\s*(?:\[\s*(\d+)\s*:\s*0\s*\])?\s*(\w+)\s*", item)
+        if p.group(1):
+            way, width = p.group(1), int(p.group(2) or 0) + 1
+        out.append((p.group(3), way, width))
+    return out
 
 
-def build(files, top, defines=(), port_files=None):
+def build(files, top, defines=()):
     """Compile once per content; returns (library path, ports)."""
     files = [os.path.abspath(f) for f in files]
     key = hashlib.sha256(repr((top, sorted(defines))).encode())
@@ -44,7 +44,7 @@ def build(files, top, defines=(), port_files=None):
     if not os.path.exists(ports):
         os.makedirs(os.path.dirname(d), exist_ok=True)
         t = tempfile.mkdtemp(dir=os.path.dirname(d))
-        plist = _ports(port_files or files, top, defines)
+        plist = _ports(files, top)
         code = ""
         for n, way, _ in plist:
             if n == "clk":
@@ -56,8 +56,8 @@ def build(files, top, defines=(), port_files=None):
             f.write(open(HARNESS).read().replace("HEADER", f'"V{top}.h"').replace("MODEL", f"V{top}").replace(
                 "PORTS\n", code.replace("MODEL", f"V{top}")))
         r = subprocess.run(["verilator", "--cc", "--build", "-j", "4", "-O3", "--x-assign", "unique",
-                            "--x-initial", "unique", "-Wno-fatal", "-Wno-lint", "-Wno-TIMESCALEMOD", "-CFLAGS", "-O1 -fPIC", "-Mdir", "o",
-                            "--top-module", top, *["-D" + x for x in defines], *files], cwd=t, capture_output=True, text=True)
+                            "--x-initial", "unique", "-Wno-fatal", "--no-timing", "-Wno-lint", "-Wno-TIMESCALEMOD", "-CFLAGS", "-O1 -fPIC", "-Mdir", "o",
+                            "--top-module", top, *["-I" + d for d in sorted({os.path.dirname(f) for f in files})], *["-D" + x for x in defines], *files], cwd=t, capture_output=True, text=True)
         if r.returncode:
             shutil.rmtree(t)
             raise RuntimeError("verilator: " + r.stderr[-1500:])
@@ -78,8 +78,8 @@ def build(files, top, defines=(), port_files=None):
 
 
 class Sim:
-    def __init__(self, files, top, defines=(), port_files=None):
-        path, ports = build(files, top, defines, port_files)
+    def __init__(self, files, top, defines=()):
+        path, ports = build(files, top, defines)
         d = self.__dict__
         d["_lib"] = ctypes.CDLL(path)
         d["_set"], d["_get"] = {}, {}

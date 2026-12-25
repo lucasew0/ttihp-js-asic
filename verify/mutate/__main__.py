@@ -46,7 +46,8 @@ def watch(cmd, cwd, env, failed, limit):
         elif p.poll() is not None:
             result = "passed" if p.returncode == 0 else "killed"
         elif time.time() > timer:
-            result = "killed"                                   # it hangs
+            result = "killed"                                   # it hangs, if `limit` is well above the usual time
+            tail.append(f"still running after {limit} s")
         else:
             time.sleep(0.1)
     try:

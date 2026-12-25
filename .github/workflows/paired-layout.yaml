@@ -1,5 +1,11 @@
 name: paired VLIW physical experiment
-on: [push, workflow_dispatch]
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'v02/rtl/**'
+      - 'v02/stage_physical.py'
+      - 'src/**'
 jobs:
   layout:
     runs-on: ubuntu-26.04

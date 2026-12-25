@@ -1,0 +1,22 @@
+name: VLIW synthesis comparison
+on: [push, workflow_dispatch]
+jobs:
+  synth:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update && sudo apt-get install -y yosys
+      - name: Compare identical flattened generic mappings
+        shell: bash
+        run: |
+          mkdir /tmp/control
+          git archive 80f18f1 | tar -x -C /tmp/control
+          for dir in /tmp/control "$GITHUB_WORKSPACE"; do
+            (
+              cd "$dir"
+              yosys -Q -p "read_verilog -Iv02/rtl src/sram_bb.v src/braavos_host_spi.v src/braavos_byte_engine.v src/braavos_fifo.v src/braavos_crc.v v02/rtl/*.v; synth -flatten -top tt_um_lucasew0_braavos_v02; abc -g NAND; opt_clean -purge; stat" > /tmp/mapping.log
+              tail -30 /tmp/mapping.log
+            )
+          done

@@ -1,0 +1,39 @@
+name: Compare routed BRAAVOS builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/braavos-paired-vliw]
+    paths: [.github/workflows/routed-comparison.yaml, v02/routed_metrics.py]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  metrics:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - design: original-v0.1
+            run: 51709753568
+          - design: paired-VLIW
+            run: 51848165902
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.design == 'paired-VLIW'
+        name: Wait for the selected layout to publish its logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..240}; do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${{ matrix.run }}" --jq '.status')
+            if [[ "$status" == completed ]]; then break; fi
+            sleep 60
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: reports
+      - run: python3 v02/routed_metrics.py reports

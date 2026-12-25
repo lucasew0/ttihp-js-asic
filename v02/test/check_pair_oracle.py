@@ -49,8 +49,27 @@ initial begin rst=1;tick;rst=0;
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "tb.v"
         path.write_text(tb)
-        subprocess.run(["iverilog", "-g2012", "-o", "sim", str(RTL), str(path)], cwd=work, check=True)
-        subprocess.run(["vvp", "sim"], cwd=work, check=True)
+        def simulate(source):
+            subprocess.run(["iverilog", "-g2012", "-o", "sim", str(source), str(path)], cwd=work, check=True)
+            return subprocess.run(["vvp", "sim"], cwd=work, capture_output=True, text=True)
+
+        original = simulate(RTL)
+        if original.returncode:
+            raise RuntimeError(original.stdout + original.stderr)
+        mutations = {
+            "ignore data mismatch": ("event_word != first_word", "1'b0"),
+            "accept repeated producer": ("event_valid[1] == first_tid", "1'b0"),
+            "expire a clock late": ("age == window", "age > window"),
+        }
+        for name, (before, after) in mutations.items():
+            rtl = RTL.read_text()
+            assert rtl.count(before) == 1
+            mutant = Path(work) / "mutant.v"
+            mutant.write_text(rtl.replace(before, after))
+            result = simulate(mutant)
+            if result.returncode == 0 or "FATAL" not in result.stdout.upper():
+                raise AssertionError(f"Expected a behavioral counterexample for {name}: {result.stdout}")
+            print(f"Mutation detected: {name}")
     print(f"{trials} timing and ordering trials passed")
 
 

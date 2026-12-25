@@ -484,6 +484,7 @@ class Engine:
         elif addr == 10:
             c.ss = v & (15 if self.fixes else 7)
         elif addr == 14:                    # FLAGS: 1 clears; bit 8 rings the doorbell, 9 silences it
+            events = events if self.fixes else 0            # v0.1 lost them
             s.hit = (s.hit & (bit(v, 0) ^ 1)) | bit(events, 0)
             s.collision = (s.collision & (bit(v, 1) ^ 1)) | bit(events, 1)
             s.error = (s.error & (bit(v, 2) ^ 1)) | bit(events, 2)

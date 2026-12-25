@@ -24,6 +24,10 @@ project:
     - "braavos_crc.v"
     - "braavos_byte_engine.v"
     - "braavos_store.v"
+    - "braavos_lab.v"
+    - "braavos_lab_trace.v"
+    - "braavos_lab_seq.v"
+    - "braavos_lab_fault.v"
     - "sram_bb.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.

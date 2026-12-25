@@ -45,6 +45,9 @@
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
+  "//": "Extra hold margin at the inputs of the two memories, for placement and routing only.",
+  "PNR_SDC_FILE": "dir::pnr.sdc",
+
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,
@@ -67,7 +70,8 @@
     }
   },
 
-  "//": "The instance sits at the bottom left, flipped (FS) so that its pins face up towards the logic.",
+  "//": "Both sit at the bottom left, flipped (FS) so that their pins face up towards the logic. The trace memory",
+  "//": "(1024x16) is six power-stripe pitches to the right of the byte-engine's memory.",
   "MACROS": {
     "RM_IHPSG13_1P_512x16_c2_bm_bist": {
       "instances": {
@@ -80,13 +84,27 @@
         "*_fast_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x16_c2_bm_bist_fast_1p32V_m55C.lib"],
         "*_slow_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x16_c2_bm_bist_slow_1p08V_125C.lib"]
       }
+    },
+    "RM_IHPSG13_1P_1024x16_c2_bm_bist": {
+      "instances": {
+        "u_lab.trace_sram": { "location": [273.12, 3.78], "orientation": "FS" }
+      },
+      "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_1024x16_c2_bm_bist.gds"],
+      "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_1024x16_c2_bm_bist.lef"],
+      "lib": {
+        "*_typ_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_1024x16_c2_bm_bist_typ_1p20V_25C.lib"],
+        "*_fast_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_1024x16_c2_bm_bist_fast_1p32V_m55C.lib"],
+        "*_slow_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_1024x16_c2_bm_bist_slow_1p08V_125C.lib"]
+      }
     }
   },
 
   "//": "The SRAM has two supply rails (VDD!, VDDARRAY!) and one ground rail (VSS!).",
   "PDN_MACRO_CONNECTIONS": [
     "sram VPWR VGND VDD! VSS!",
-    "sram VPWR VGND VDDARRAY! VSS!"
+    "sram VPWR VGND VDDARRAY! VSS!",
+    "u_lab.trace_sram VPWR VGND VDD! VSS!",
+    "u_lab.trace_sram VPWR VGND VDDARRAY! VSS!"
   ],
 
   "//": "PDN: pdngen skips the SRAM; ExtendPowerStripes powers it. Never patch only the LEF.",

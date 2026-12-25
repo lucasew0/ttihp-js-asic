@@ -57,7 +57,9 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   wire        be_req, be_we;
   wire [15:0] be_addr, be_wdata;
-  wire        be_gnt = be_req & ~h_req;           // host wins
+  wire        lab_busy;                            // the recorder or player uses the trace memory
+  wire        be_gnt = be_req & ~h_req            // host wins
+                     & ~(lab_busy & (be_addr[15:14] == 2'b00) & be_addr[10]);
   wire [7:0]  be_events;
   reg         be_run, be_rst_req;
   wire        be_halted;
@@ -79,7 +81,8 @@ module tt_um_lucasew0_braavos (
   wire [15:0] b_wdata = h_req ? h_wdata : be_wdata;
   wire        b_by_be = ~h_req;
 
-  wire sel_sram = (b_addr[15:14] == 2'b00);
+  wire sel_sram = (b_addr[15:14] == 2'b00) & ~b_addr[10];
+  wire sel_lab  = (b_addr[15:14] == 2'b00) &  b_addr[10];   // trace memory, 0x0400-0x07FF
   wire sel_bank = (b_addr[15:14] == 2'b01);
   wire sel_csr  = (b_addr[15:14] == 2'b10);
 
@@ -133,6 +136,7 @@ module tt_um_lucasew0_braavos (
   // the shared bus off the fetch and execute path; the data joins the read pipeline in its second stage.
   // ------------------------------------------------------------------
   wire [3:0]  e_running;
+  reg  [15:0] timer;
   wire [5:0]  e_pc    [0:3];
   wire [15:0] e_instr [0:3];
   reg  [6:0]  bank_raddr;
@@ -162,6 +166,9 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_lin   [0:3];
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
   reg  [3:0]  g_start, g_stop;
+  wire [3:0]  ev_data, ev_stuff, ev_rx, flip, bad_stuff;
+  wire [2:0]  e_flags [0:3];
+  wire [3:0]  e_od    [0:3];
 
   // Input sources for the lane crossbar
   wire [5:0]  uo_proto;
@@ -182,6 +189,8 @@ module tt_um_lucasew0_braavos (
           .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
+          .ev_data(ev_data[ge]), .ev_stuff(ev_stuff[ge]), .ev_rx(ev_rx[ge]), .flags(e_flags[ge]),
+          .lane_od(e_od[ge]), .flip(flip[ge]), .bad_stuff(bad_stuff[ge]),
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
       );
     end
@@ -191,15 +200,17 @@ module tt_um_lucasew0_braavos (
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
   reg  [4:0]  pinsel [0:13];
-  wire [13:0] p_out, p_oe;
+  wire [13:0] x_out, x_oe, x_od;      // from the engines
+  wire [13:0] p_out, p_oe;            // after the lab: player and injected faults
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
       wire [1:0] pe = pinsel[gp][3:2];
       wire [1:0] pl = pinsel[gp][1:0];
       wire       en = pinsel[gp][4];
-      assign p_out[gp] = en & e_out[pe][pl];
-      assign p_oe[gp]  = en & e_oe[pe][pl];
+      assign x_out[gp] = en & e_out[pe][pl];
+      assign x_oe[gp]  = en & e_oe[pe][pl];
+      assign x_od[gp]  = ~en | e_od[pe][pl];   // a pin no engine owns counts as open-drain
     end
   endgenerate
 
@@ -208,6 +219,32 @@ module tt_um_lucasew0_braavos (
   // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
   assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
                      pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
+
+  // ------------------------------------------------------------------
+  // Lab: waveform recorder and player, fault injector, trace memory
+  // ------------------------------------------------------------------
+  wire [15:0] lab_rdata, lab_mem_rdata;
+  wire        lab_irq, fault_on, play_on;
+  reg  [7:0]  own_d1, own_d2;         // the chip's own signals, delayed like the synchronised inputs
+  always @(posedge clk) begin
+    own_d1 <= {play_on, fault_on, uo_proto};
+    own_d2 <= own_d1;
+  end
+  wire [31:0] lab_src = {e_flags[3][0], e_flags[2][0], e_flags[1][0], e_flags[0][0], e_running,
+                         1'b0, own_d2[7:6], ui_s2[4:0], 2'd0, own_d2[5:0], uio_s2};
+  braavos_lab u_lab (
+      .clk(clk), .rst(rst),
+      .csr_we(csr_we & (ca[7:5] == 3'b110)), .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata_q(lab_rdata),
+      .mem_req(b_req & sel_lab), .mem_host(h_req), .mem_we(b_we), .mem_addr(b_addr[9:0]), .mem_wdata(b_wdata),
+      .mem_busy(lab_busy), .mem_rdata(lab_mem_rdata),
+      .src(lab_src), .ev_data(ev_data), .ev_stuff(ev_stuff), .ev_rx(ev_rx),
+      .l_err({e_flags[3][0], e_flags[2][0], e_flags[1][0], e_flags[0][0]}),
+      .l_coll({e_flags[3][1], e_flags[2][1], e_flags[1][1], e_flags[0][1]}),
+      .l_rflx({e_flags[3][2], e_flags[2][2], e_flags[1][2], e_flags[0][2]}),
+      .timer_wrap(timer == 16'hFFFF),
+      .in_out(x_out), .in_oe(x_oe), .in_od(x_od), .out(p_out), .oe(p_oe),
+      .flip(flip), .bad_stuff(bad_stuff), .fault_on(fault_on), .play_on(play_on), .irq(lab_irq)
+  );
 
   // ------------------------------------------------------------------
   // CRC units
@@ -242,7 +279,6 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // Global CSRs
   // ------------------------------------------------------------------
-  reg [15:0] timer;
   integer    pi;
   always @(posedge clk) begin
     g_start <= 4'd0;
@@ -290,28 +326,31 @@ module tt_um_lucasew0_braavos (
   end
 
   // Read pipeline: data returns two cycles after the request
-  reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1;
+  reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1, rd_lab1, rd_lab2, rd_labr1;
   reg [15:0] rd_q1, rd_q2;
   always @(posedge clk) begin
     if (rst) begin
       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
+      rd_lab1 <= 1'b0; rd_lab2 <= 1'b0; rd_labr1 <= 1'b0;
       rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
     end else begin
       rd1 <= b_req & ~b_we; rd2 <= rd1;
       rd_sram1 <= sel_sram; rd_sram2 <= rd_sram1;
+      rd_lab1 <= sel_lab; rd_lab2 <= rd_lab1;
+      rd_labr1 <= sel_csr & (ca[7:5] == 3'b110);
       rd_by_be1 <= b_by_be; rd_by_be2 <= rd_by_be1;
       rd_q1 <= csr_rd;
-      rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_q1;
+      rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_labr1 ? lab_rdata : rd_q1;
     end
   end
   assign bus_rvalid = rd2;
-  assign bus_rdata  = rd_sram2 ? sram_dout : rd_q2;
+  assign bus_rdata  = rd_sram2 ? sram_dout : rd_lab2 ? lab_mem_rdata : rd_q2;
 
   // ------------------------------------------------------------------
   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,
-  // [5] mailbox from host, [6] any bit-engine IRQ, [7] timer wrap
+  // [5] mailbox from host, [6] any bit-engine or lab IRQ, [7] timer wrap
   // ------------------------------------------------------------------
-  assign be_events = {timer == 16'hFFFF, |e_irq, ~h2b_empty, |e_txs, e_rxa};
+  assign be_events = {timer == 16'hFFFF, |e_irq | lab_irq, ~h2b_empty, |e_txs, e_rxa};
 
   // ------------------------------------------------------------------
   // Outputs

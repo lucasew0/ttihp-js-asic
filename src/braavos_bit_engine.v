@@ -40,6 +40,15 @@ module braavos_bit_engine (
     output reg         crc_init_tx,
     output reg         crc_init_rx,
 
+    // Lab: bit strobes, flags, and coded faults (see braavos_lab_fault.v)
+    output reg         ev_data,        // an OUT tsr sends a data bit in this clock
+    output reg         ev_stuff,       // it sends a stuff bit instead
+    output reg         ev_rx,          // an IN accepts a data bit
+    output wire [2:0]  flags,          // reflex hit, collision, error
+    output wire [3:0]  lane_od,
+    input  wire        flip,           // send this data bit inverted; the CRC sees the true one
+    input  wire        bad_stuff,      // send this stuff bit with the wrong level
+
     // Events for the byte-engine
     output wire        irq,
     output wire        rx_avail,
@@ -126,6 +135,8 @@ module braavos_bit_engine (
     end
   endgenerate
   wire [3:0] lin = lane_in ^ l_invi;
+  assign lane_od = l_od;
+  assign flags   = {rflx_hit, coll, err};
 
   // ------------------------------------------------------------------
   // FIFOs (mid-plane)
@@ -290,6 +301,7 @@ module braavos_bit_engine (
     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
     tx_crc_v = 1'b0; tx_crc_bit = 1'b0; rx_crc_v = 1'b0; rx_crc_bit = 1'b0;
     crc_init_tx = 1'b0; crc_init_rx = 1'b0;
+    ev_data = 1'b0; ev_stuff = 1'b0; ev_rx = 1'b0;
     need_load = 1'b0; data_bit = 1'b0; line_bit = 1'b0; is_stuff = 1'b0; b = 1'b0; accept = 1'b0;
     eff_tsr = tsr; eff_cnt = tx_cnt; new_rsr = rsr; new_cnt = rx_cnt; aligned = 16'd0;
     ld_val = 8'd0;
@@ -342,7 +354,8 @@ module braavos_bit_engine (
                 data_bit = tx_lsb ? eff_tsr[0] : eff_tsr[15];
                 if (phase == 1'b0) begin
                   is_stuff = tx_stuff && (tx_run == stuff_n);
-                  line_bit = is_stuff ? (ones_only ? 1'b0 : ~tx_last) : data_bit;
+                  line_bit = is_stuff ? ((ones_only ? 1'b0 : ~tx_last) ^ bad_stuff) : (data_bit ^ flip);
+                  ev_data = ~is_stuff; ev_stuff = is_stuff;
                   // run-length tracker
                   if (ones_only) tx_run_n = line_bit ? tx_run + 4'd1 : 4'd0;
                   else           tx_run_n = (line_bit == tx_last) ? tx_run + 4'd1 : 4'd1;
@@ -368,7 +381,7 @@ module braavos_bit_engine (
                   if (!is_stuff) begin
                     tsr_n    = tx_lsb ? {1'b0, eff_tsr[15:1]} : {eff_tsr[14:0], 1'b0};
                     tx_cnt_n = (eff_cnt == 5'd0) ? 5'd0 : eff_cnt - 5'd1;
-                    tx_crc_v = arg[3]; tx_crc_bit = line_bit;
+                    tx_crc_v = arg[3]; tx_crc_bit = data_bit;
                     pc_n     = next_pc_seq;
                   end
                 end
@@ -430,6 +443,7 @@ module braavos_bit_engine (
               else begin rxf_push = 1'b1; rxf_wdata = aligned; end
               rx_cnt_n = 5'd0;
             end
+            ev_rx = 1'b1;
             pc_n = next_pc_seq;
           end
           // otherwise: Manchester first half or a stuff bit; the instruction replays

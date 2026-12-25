@@ -1,0 +1,19 @@
+name: paired VLIW physical experiment
+on: [push, workflow_dispatch]
+jobs:
+  layout:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          python3 -m venv /tmp/stage
+          /tmp/stage/bin/pip install PyYAML
+          /tmp/stage/bin/python v02/stage_physical.py
+      - uses: TinyTapeout/tt-gds-action@ttihp27a
+        with:
+          pdk: ihp-sg13cmos5l
+  precheck:
+    needs: layout
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: TinyTapeout/tt-gds-action/precheck@ttihp27a

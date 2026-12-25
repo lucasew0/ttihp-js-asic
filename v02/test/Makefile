@@ -29,7 +29,7 @@ PDK_LIB = $(PDK_ROOT)/$(PDK)/libs.ref/$(PDK_CELL_PREFIX)_stdcell/verilog
 VERILOG_SOURCES += $(wildcard $(PDK_LIB)/*_udp.v) $(PDK_LIB)/$(PDK_CELL_PREFIX)_stdcell.v
 VERILOG_SOURCES += $(CURDIR)/gate_level_netlist.v
 # These tests use only top-level pads and host-visible registers.
-export COCOTB_TEST_FILTER = test_paired_checkpoint_transport|test_two_serial_peers
+export COCOTB_TEST_FILTER = test_paired_
 else
 VERILOG_SOURCES += $(V01_REUSED) $(V02_SOURCES)
 endif

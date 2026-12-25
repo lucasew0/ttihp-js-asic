@@ -927,7 +927,7 @@ async def test_paired_checkpoint_transport(dut):
     assert status & 3 == 1 and count == 0 and first != second, (status, count, first, second)
 
 @cocotb.test()
-async def test_two_serial_peers(dut):
+async def test_paired_two_serial_peers(dut):
     """Two pin-level peers return independent bytes on separate source-synchronous links."""
     host = await reset_dut(dut)
     await host.set_wheel([0, 1, 2, 3])

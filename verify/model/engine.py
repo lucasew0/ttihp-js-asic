@@ -87,6 +87,7 @@ class Actions:
     crc_init_tx: int = 0
     crc_init_rx: int = 0
     resync: int = 0
+    events: int = 0             # flags raised in this clock: reflex, collision, error, IRQ
 
 
 def field_(v, lo, width):
@@ -337,7 +338,9 @@ class Engine:
         lane = field_(instr, 6, 2)
         level = bit(lin, lane)
         mine = bit(cfg.lane, lane << 2) | bit(cfg.lane, (lane << 2) | 3)
-        s.collision = s.collision | (mine & bit(wire, lane) & (level ^ 1))
+        lost = mine & bit(wire, lane) & (level ^ 1)
+        s.collision = s.collision | lost
+        act.events = act.events | (lost << 1)
         b = level
         if bit(instr, 5):
             code = field_(cfg.code, 2, 2)
@@ -346,7 +349,9 @@ class Engine:
                     s.first_half, s.half = level, 1
                     return
                 s.half = 0
-                s.error = s.error | (s.first_half ^ level ^ 1)      # no edge in the middle
+                flat = s.first_half ^ level ^ 1                     # no edge in the middle
+                s.error = s.error | flat
+                act.events = act.events | (flat << 2)
                 b = level ^ bit(cfg.code, 10)
             else:
                 if code == NRZI:
@@ -355,7 +360,9 @@ class Engine:
             ones_only = bit(cfg.code, 7)
             limit = field_(cfg.code, 4, 3) + 1
             stuffed = bit(cfg.code, 9) & pick(s.rx_run == limit, 1, 0)
-            s.error = s.error | (stuffed & pick(ones_only, b, b ^ s.rx_last ^ 1))
+            wrong = stuffed & pick(ones_only, b, b ^ s.rx_last ^ 1)
+            s.error = s.error | wrong
+            act.events = act.events | (wrong << 2)
             s.rx_run = count_run(ones_only, s.rx_run, s.rx_last, b)
             s.rx_last = b
             if stuffed:
@@ -367,13 +374,13 @@ class Engine:
         s.rx_cnt = pick(s.rx_cnt == 31, 31, s.rx_cnt + 1)
         act.rx_crc = (bit(instr, 4), b)
         word = rx_word(cfg, s.rsr, s.rx_cnt)
-        self.reflex(word & 255)
+        self.reflex(word & 255, act)
         if bit(cfg.shift, 11) and s.rx_cnt == threshold(field_(cfg.shift, 4, 4)):
             s.rx_cnt = 0
             self.push(word, fifo, act, 1)
         s.pc = self.next_pc()
 
-    def reflex(self, byte):
+    def reflex(self, byte, act):
         """The first enabled slot whose bit count and masked data match wins."""
         s, cfg = self.s, self.cfg
         hit, value, irq = 0, s.hit_value, 0
@@ -384,11 +391,13 @@ class Engine:
             hit, value = hit | fires, pick(fires, bit(ctl, 5), value)
             irq = pick(fires, bit(ctl, 6), irq)
         s.hit, s.hit_value, s.irq = s.hit | hit, value, s.irq | irq
+        act.events = act.events | hit | (irq << 3)
 
     def push(self, word, fifo, act, lossy):
         """RX word to the FIFO; if it is full, a lossy push drops the word and flags an error."""
         if fifo.rx_full:
             self.s.error = self.s.error | lossy
+            act.events = act.events | (lossy << 2)
             return False
         act.rx_push, act.rx_data = 1, word
         return True
@@ -425,6 +434,7 @@ class Engine:
                 return
         elif sub == 2:                                  # IRQ
             s.irq = 1
+            act.events = act.events | 8
         elif sub == 3:                                  # CLR
             s.hit = s.hit & (bit(a, 0) ^ 1)
             s.collision = s.collision & (bit(a, 1) ^ 1)
@@ -447,8 +457,9 @@ class Engine:
         s.div, s.frac = 1, 0
         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
 
-    def write(self, addr, v):
-        """A register write; it wins over what the program does to the same register in that clock."""
+    def write(self, addr, v, events):
+        """A register write; it wins over what the program does to the same register in that clock, except
+        that a flag raised in that clock stays."""
         s, c = self.s, self.cfg
         if addr == 0:                       # handled by `control`
             pass
@@ -473,10 +484,10 @@ class Engine:
         elif addr == 10:
             c.ss = v & (15 if self.fixes else 7)
         elif addr == 14:                    # FLAGS: 1 clears; bit 8 rings the doorbell, 9 silences it
-            s.hit = s.hit & (bit(v, 0) ^ 1)
-            s.collision = s.collision & (bit(v, 1) ^ 1)
-            s.error = s.error & (bit(v, 2) ^ 1)
-            s.irq = s.irq & (bit(v, 3) ^ 1)
+            s.hit = (s.hit & (bit(v, 0) ^ 1)) | bit(events, 0)
+            s.collision = (s.collision & (bit(v, 1) ^ 1)) | bit(events, 1)
+            s.error = (s.error & (bit(v, 2) ^ 1)) | bit(events, 2)
+            s.irq = (s.irq & (bit(v, 3) ^ 1)) | bit(events, 3)
             s.doorbell = (s.doorbell | bit(v, 8)) & (bit(v, 9) ^ 1)
         elif addr == 15:
             s.lanes = v & 15
@@ -552,7 +563,7 @@ class Engine:
         self.s.lin_d = lin
         self.control(was_running, we, addr, data, g_start, g_stop)
         if we:
-            self.write(addr, data)
+            self.write(addr, data, act.events)
         return act
 
 

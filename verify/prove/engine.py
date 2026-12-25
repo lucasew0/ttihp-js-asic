@@ -70,6 +70,7 @@ def execute(src, fixes, case):
         m = model_from(r.state, fixes)
         a = m.step(Sym(instr), Sym(r.inputs["lane_in"]), fifos(r))
         return state_pairs(m, nxt) + [
+            ("events", a.events, raised(r)),
             ("tx_pop", a.tx_pop, out["u_txf.pop"]), ("rx_push", a.rx_push, out["u_rxf.push"]),
             ("rx_data", Sym.of(a.rx_data) & Sym(z3.SignExt(15, out["u_rxf.push"])),
              out["u_rxf.wdata"] & z3.SignExt(15, out["u_rxf.push"])),
@@ -78,6 +79,12 @@ def execute(src, fixes, case):
             ("rx_crc_bit", Sym.of(a.rx_crc[1]) & a.rx_crc[0], out["rx_crc_bit"] & out["rx_crc_v"]),
             ("crc_init_tx", a.crc_init_tx, out["crc_init_tx"]), ("crc_init_rx", a.crc_init_rx, out["crc_init_rx"])]
     return check_paths(run, assume)
+
+
+def raised(r):
+    """The flags that the program raises in a clock: those set after it even when they were clear before."""
+    flags = ("rflx_hit", "coll", "err", "irq_f")
+    return z3.ZeroExt(12, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
 
 
 def writes(src, fixes, lo, hi):
@@ -89,13 +96,15 @@ def writes(src, fixes, lo, hi):
     i = r.inputs
     assume = [i["rst"] == 0, z3.UGE(i["csr_addr"], lo), z3.ULE(i["csr_addr"], hi)]
     assume += [named[n] == t for n, t in nxt0.items()]
+    events = z3.BitVec("events", 16)
+    assume.append(events == raised(r))
 
     def run():
         m = model_from(named, fixes)
         we, addr, v = Sym(i["csr_we"]), Sym(i["csr_addr"]), Sym(i["csr_wdata"])
         m.control(Sym(r.state["run"]), we, addr, v, Sym(i["g_start"]), Sym(i["g_stop"]))
         if we:
-            m.write(addr, v)
+            m.write(addr, v, Sym(events))
         return state_pairs(m, r.next)
     return check_paths(run, assume)
 

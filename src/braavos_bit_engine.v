@@ -285,6 +285,7 @@ module braavos_bit_engine (
   integer    k;
   integer    ri;
 
+  wire flags_w = csr_we && (csr_addr == 5'd14);
   wire issue = run && (dly_cnt == 3'd0) && (tick || (op == OP_WAIT));
 
   always @* begin
@@ -292,8 +293,13 @@ module braavos_bit_engine (
     man_s0_n = man_s0; x_n = x_reg; y_n = y_reg; tsr_n = tsr; rsr_n = rsr;
     tx_cnt_n = tx_cnt; rx_cnt_n = rx_cnt; lane_n = lane_val;
     tx_run_n = tx_run; rx_run_n = rx_run; tx_last_n = tx_last; rx_last_n = rx_last;
-    rx_prev_n = rx_prev; rflx_hit_n = rflx_hit; rflx_val_n = rflx_val; coll_n = coll;
-    err_n = err; irq_n = irq_f; run_n = run; resync = 1'b0;
+    rx_prev_n = rx_prev; rflx_val_n = rflx_val;
+    // A write to FLAGS clears first, so an event on the same clock is not lost
+    rflx_hit_n = rflx_hit & ~(flags_w & csr_wdata[0]);
+    coll_n     = coll     & ~(flags_w & csr_wdata[1]);
+    err_n      = err      & ~(flags_w & csr_wdata[2]);
+    irq_n      = irq_f    & ~(flags_w & csr_wdata[3]);
+    run_n = run; resync = 1'b0;
     stuff_en_tx_n = tx_stuff; stuff_en_rx_n = rx_dstuf;
     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
     tx_crc_v = 1'b0; tx_crc_bit = 1'b0; rx_crc_v = 1'b0; rx_crc_bit = 1'b0;
@@ -513,7 +519,6 @@ module braavos_bit_engine (
   wire csr_ctrl_w = csr_we && (csr_addr == 5'd0);
   wire do_start   = g_start || (csr_ctrl_w && (csr_wdata[1] || (csr_wdata[0] && !run)));
   wire do_stop    = g_stop  || (csr_ctrl_w && !csr_wdata[0]);
-  wire flags_w    = csr_we && (csr_addr == 5'd14);
 
   always @(posedge clk) begin
     if (rst) begin
@@ -577,12 +582,6 @@ module braavos_bit_engine (
           5'd8:  begin cfg_in0 <= csr_wdata[4:0]; cfg_in1 <= csr_wdata[12:8]; end
           5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
           5'd10: cfg_ss <= csr_wdata[3:0];
-          5'd14: begin
-            if (csr_wdata[0]) rflx_hit <= 1'b0;
-            if (csr_wdata[1]) coll <= 1'b0;
-            if (csr_wdata[2]) err <= 1'b0;
-            if (csr_wdata[3]) irq_f <= 1'b0;
-          end
           5'd15: lane_val <= csr_wdata[3:0];
           default: begin
             if (csr_addr[4] && !csr_addr[3]) begin
@@ -614,11 +613,11 @@ module braavos_bit_engine (
       5'd3:  csr_rdata = cfg_div_int;
       5'd4:  csr_rdata = {8'd0, cfg_div_frac};
       5'd5:  csr_rdata = {4'd0, cfg_shift};
-      5'd6:  csr_rdata = {2'd0, cfg_code};
+      5'd6:  csr_rdata = cfg_code;
       5'd7:  csr_rdata = cfg_lane;
       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};
-      5'd10: csr_rdata = {13'd0, cfg_ss};
+      5'd10: csr_rdata = {12'd0, cfg_ss};
       5'd11: csr_rdata = {2'd0, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
       5'd12: csr_rdata = {13'd0, txf_level};
       5'd13: csr_rdata = rxf_head;

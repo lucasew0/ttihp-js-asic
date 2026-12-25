@@ -71,6 +71,7 @@ the listing. WAIT polls its condition every clock (not every tick), so edge late
 [15:13] op | [12] dst | [11:10] src | [9:8] 0 | [7:0] imm  (LD)
 ```
 `ss` is side-set on the configured side-set lane: 00 none, 01 drive 0, 10 drive 1, 11 toggle.
+An OUT or PULL that waits for data repeats its side-set on every tick, so do not toggle there.
 `dly` adds 0..7 ticks.
 
 | op | name | arg | meaning |
@@ -89,7 +90,7 @@ the listing. WAIT polls its condition every clock (not every tick), so edge late
 TX path: `TSR bit -> CRC tap -> stuffer -> NRZI / Manchester -> lane`.
 RX path: `lane -> NRZI / Manchester decode -> destuffer -> CRC tap -> RSR`.
 Modes per engine: RAW, NRZI (transition on 0, as USB), Manchester (selectable polarity),
-bit stuffing after N = 1..8 equal bits, either "ones only" (USB) or "either polarity" (CAN).
+bit stuffing after N = 2..8 equal bits (1 would stuff for ever), either "ones only" (USB) or "either polarity" (CAN).
 A stuffed bit **replays the instruction**: the stuff bit occupies the bit time and the same
 OUT/IN executes again, so loop counters count data bits, never wire bits. Only the OUT/IN
 repeats: in a loop with other instructions, set `stuff_pad` (0..3) to the number of ticks they

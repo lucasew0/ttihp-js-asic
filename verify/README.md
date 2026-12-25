@@ -8,6 +8,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 2 min |
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 2.5 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
+| `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 
@@ -31,7 +32,7 @@ that last question `cores/` and sigrok are the witnesses, because nobody here wr
 ## What is independent and what is not
 
 The model was written with the Verilog in view, and both by the same AI, so model and chip could share a
-misunderstanding. The cores (Alex Forencich's UART and I2C, Jan Schiefer's and nandland's SPI, WangXuan95's CAN, nand2mario's
+misunderstanding. The cores (Alex Forencich's UART and I2C, Jan Schiefer's SPI, WangXuan95's CAN, nand2mario's
 USB host, the OpenCores JTAG TAP and PS/2 interface, Luke Wren's OpenDAP) and sigrok's decoders could not.
 
 They have faults too, which the tests go around:
@@ -40,6 +41,28 @@ They have faults too, which the tests go around:
 - verilog-i2c's target lets go of SCL and moves SDA on the same clock after stretching; when SDA rises it takes that for a
   STOP and drops out.
 - The OpenCores TAP forgets its place in the ID code when a scan pauses.
+
+## How good the checks are
+
+`mutate/` breaks the Verilog in one small random place at a time (a wrong number, a swapped condition, a missing
+assignment) and runs every check on the broken chip. On the chip with all v0.1 fixes, 60 random breaks out of 1256 possible:
+
+| Checks | Caught | Score |
+|---|---|---|
+| The chip's first 8 tests | 29 of 59 | 49 % |
+| Fuzzing against the golden model | 46 of 59 | 78 % |
+| Cores written by others | 18 of 30 | 60 % |
+| Proofs | 58 of 58 | 100 % |
+
+One break was proved to change nothing and is left out. The proofs do not cover the program store, where one break fell;
+fuzzing and the first tests caught it. No test ever refused a chip that the proofs had accepted. The cores were tried on
+the first 30 only, because they are slow. With 58 of 58, the true rate of the proofs is about 95 % or better, with 95 % confidence.
+
+Read the 100 % with care. The proofs compare every register with the model, so they also refuse a changed reset value that
+nobody could see from outside; at least five of the 13 breaks that fuzzing missed are of that kind. Others it missed are real, such as a
+wrong subtraction in the byte-engine or a counter that steps by two. And a mistake that is in the model as well is
+invisible to both. The fuzz test was strengthened twice during this work after breaks that it missed, and the missed ones
+were then tried again, which flatters its score a little.
 
 ## Using this for another chip
 

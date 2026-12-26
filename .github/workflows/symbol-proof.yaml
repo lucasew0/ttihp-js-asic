@@ -1,0 +1,26 @@
+name: Prove symbol SRAM boundary and replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/braavos-paired-vliw]
+    paths:
+      - .github/workflows/symbol-proof.yaml
+      - v02/formal/symbol_replay.v
+      - v02/rtl/braavos_symbol_bank.v
+jobs:
+  bounded-proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y yosys z3
+      - name: Prove both plays through the final idle clock
+        run: |
+          yosys -Q -p 'read_verilog -formal v02/rtl/braavos_symbol_bank.v v02/formal/symbol_replay.v; prep -top symbol_replay; async2sync; dffunmap; write_smt2 -wires replay.smt2'
+          yosys-smtbmc -s z3 --noprogress -t 82 --dump-vcd counterexample.vcd replay.smt2
+      - if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: symbol-replay-counterexample
+          path: counterexample.vcd

@@ -14,11 +14,22 @@ jobs:
       - uses: actions/checkout@v6
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y yosys z3
+          sudo apt-get install -y yosys
       - name: Prove both plays through the final idle clock
         run: |
-          yosys -Q -p 'read_verilog -formal v02/rtl/braavos_symbol_bank.v v02/formal/symbol_replay.v; prep -top symbol_replay; async2sync; dffunmap; write_smt2 -wires replay.smt2'
-          yosys-smtbmc -s z3 --noprogress -t 82 --dump-vcd counterexample.vcd replay.smt2
+          yosys -Q -p 'read_verilog -formal v02/rtl/braavos_symbol_bank.v v02/formal/symbol_replay.v; prep -top symbol_replay -flatten; memory_map; opt; sat -seq 82 -verify -prove-asserts -timeout 600 -dump_vcd counterexample.vcd'
+      - name: Confirm that the proof detects a missing word prefetch
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          rtl = Path('v02/rtl/braavos_symbol_bank.v').read_text()
+          marker = 'write_idle || arm || advance_word'
+          assert rtl.count(marker) == 1
+          Path('/tmp/no_prefetch.v').write_text(rtl.replace(marker, 'write_idle || arm'))
+          PY
+          yosys -Q -p 'read_verilog -formal /tmp/no_prefetch.v v02/formal/symbol_replay.v; prep -top symbol_replay -flatten; memory_map; opt; sat -seq 44 -prove-asserts -timeout 240' > /tmp/mutation.log
+          grep 'SAT proof finished - model found: FAIL' /tmp/mutation.log
       - if: failure()
         uses: actions/upload-artifact@v6
         with:

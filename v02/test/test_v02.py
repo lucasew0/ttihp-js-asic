@@ -969,3 +969,31 @@ async def test_paired_two_serial_peers(dut):
         status, count, first, second = await host.read(D.csr_addr(D.PAIR_STATUS), 4)
         assert (first, second) == replies
         assert (status & 3, count) == ((0, 1) if replies[0] == replies[1] else (1, 0))
+
+@cocotb.test()
+async def test_paired_leading_and_silent_peers(dut):
+    """Arm from SPI, execute both peers, and inspect only host-visible results."""
+    host = await reset_dut(dut)
+    await host.set_wheel([0, 1, 2, 3])
+    for leader in (0, 1, None):
+        for tid in (0, 1):
+            prog = V02Asm()
+            if leader is not None:
+                if tid != leader:
+                    for _ in range(5):
+                        prog.insn()
+                prog.insn(rx="PUSH")
+                prog.insn(rx="PUSH")
+            prog.halt()
+            await host.load_program(tid, prog)
+        await host.write(D.csr_addr(D.PAIR_CTRL), 0xFF01)
+        await host.write(D.csr_addr(D.G_CTRL), 3)
+        await ClockCycles(dut.clk, 300)
+        assert await host.read(D.csr_addr(D.G_CTRL)) & 3 == 0
+        status, count, first, second = await host.read(D.csr_addr(D.PAIR_STATUS), 4)
+        assert status & 0xC == 4 and count == 0 and first == second == 0
+        if leader is None:
+            assert status & 3 == 0
+            assert count < 2  # expected two pairs; a fault-only host would miss this
+        else:
+            assert status & 3 == 2 and (status >> 4) & 1 == leader

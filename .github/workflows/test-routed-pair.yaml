@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/braavos-paired-vliw]
-    paths: [.github/workflows/test-routed-pair.yaml]
+    paths: [.github/workflows/test-routed-pair.yaml, 'v02/test/**', 'v02/sw/**']
 permissions:
   actions: read
   contents: read
@@ -39,5 +39,11 @@ jobs:
               print(case.attrib, [child.tag for child in case])
           passed = {case.get("name", "").rsplit(".", 1)[-1] for case in cases
                     if not any(child.tag in {"skipped", "failure", "error"} for child in case)}
-          assert {"test_paired_checkpoint_transport", "test_paired_two_serial_peers"} <= passed, passed
+          assert {"test_paired_checkpoint_transport", "test_paired_two_serial_peers", "test_paired_leading_and_silent_peers"} <= passed, passed
           PY
+
+  precheck:
+    needs: gate_test
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: TinyTapeout/tt-gds-action/precheck@ttihp27a

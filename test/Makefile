@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_halfedge.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
+PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_halfedge.v braavos_learn.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
 
 # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
 # SIM also skips the macro's blackbox declaration in src/sram_bb.v.
@@ -55,7 +55,7 @@ TOPLEVEL = tb
 # List test modules to run, separated by commas and without the .py suffix.
 # The bus tests are long, so gate level runs only the basic ones unless asked.
 ifneq ($(GATES),yes)
-COCOTB_TEST_MODULES ?= test,test_v02,test_stuffing,test_usb_ls,test_eth10,test_can,test_jtag,test_swd,test_ps2,test_pace
+COCOTB_TEST_MODULES ?= test,test_v02,test_stuffing,test_usb_ls,test_eth10,test_can,test_jtag,test_swd,test_ps2,test_pace,test_half,test_learn
 else
 COCOTB_TEST_MODULES ?= test
 endif

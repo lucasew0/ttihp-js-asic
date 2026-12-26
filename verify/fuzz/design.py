@@ -8,7 +8,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC = os.environ.get("VERIFY_SRC", os.path.join(ROOT, "src"))
 FIXES = not os.environ.get("VERIFY_V01")
 TOP = "tt_um_lucasew0_braavos"
-CHIP = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_fifo.v", "braavos_byte_engine.v",
+CHIP = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_learn.v", "braavos_fifo.v", "braavos_byte_engine.v",
                                        "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v")]
 CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))
 ENGINE = CHIP[1:4]

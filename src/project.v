@@ -57,7 +57,8 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   wire        be_req, be_we;
   wire [15:0] be_addr, be_wdata;
-  wire        be_gnt = be_req & ~h_req;           // host wins
+  wire        lrn_req, lrn_mwe;                    // the learner wants the SRAM
+  wire        be_gnt = be_req & ~h_req & ~(lrn_req & (be_addr[15:14] == 2'b00));   // host wins, then the learner
   wire [7:0]  be_events;
   reg         be_run, be_rst_req;
   wire        be_halted;
@@ -91,6 +92,10 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // SRAM (inputs registered, as the macro requires)
   // ------------------------------------------------------------------
+  wire        lrn_gnt = lrn_req & ~(h_req & (h_addr[15:14] == 2'b00));
+  wire [8:0]  lrn_maddr;
+  wire [15:0] lrn_mwd;
+  reg         lrn_half;
   reg         sram_men, sram_wen;
   reg  [8:0]  sram_addr;
   reg  [15:0] sram_din;
@@ -100,10 +105,10 @@ module tt_um_lucasew0_braavos (
     if (rst) begin
       sram_men <= 1'b0; sram_wen <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
     end else begin
-      sram_men  <= b_req & sel_sram;
-      sram_wen  <= b_req & sel_sram & b_we;
-      sram_addr <= b_addr[8:0];
-      sram_din  <= b_wdata;
+      sram_men  <= (b_req & sel_sram) | lrn_gnt;
+      sram_wen  <= lrn_gnt ? lrn_mwe : b_req & sel_sram & b_we;
+      sram_addr <= lrn_gnt ? {lrn_maddr[8] | lrn_half, lrn_maddr[7:0]} : b_addr[8:0];
+      sram_din  <= lrn_gnt ? lrn_mwd : b_wdata;
     end
   end
 
@@ -173,6 +178,12 @@ module tt_um_lucasew0_braavos (
 
   reg [15:0] timer;
 
+  wire [3:0]  lrn_pop;
+  wire [10:0] lrn_word [0:3];
+  wire        lrn_say, lrn_flush;
+  wire [12:0] lrn_pred;
+  reg  [1:0]  lrn_eng;
+
   // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
   reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
   always @(negedge clk) begin ui_n <= ui_in; uio_n <= uio_in; end
@@ -212,6 +223,8 @@ module tt_um_lucasew0_braavos (
           .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
+          .lrn_pop(lrn_pop[ge]), .lrn_word(lrn_word[ge]), .lrn_push(lrn_say & (lrn_eng == ge)),
+          .lrn_flush(lrn_flush & (lrn_eng == ge)), .lrn_wdata(lrn_pred[10:0]),
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
       );
     end
@@ -296,6 +309,66 @@ module tt_um_lucasew0_braavos (
                       .init_tx(ini_tx), .init_rx(ini_rx));
 
   // ------------------------------------------------------------------
+  // Learner (CSR 0xA8-0xAD): remembers a conversation word by word and says what followed.
+  //   A8 mode {tap of engine n [15:12], half [8], minm [7:4], strict, speak, learn}
+  //   A9 self {any mark, engine, voice, mark}   AA length of the trace
+  //   AB write: a word from software {voice, mark, byte}; read: the prediction {valid, word}
+  //   AC {busy, lost, ambiguous, best, mispredicts}   AD voice of engine n in bits 2n+1:2n
+  // A tapped engine's received words {mark [10:8], byte} go to the learner instead of software.
+  // ------------------------------------------------------------------
+  reg         l_learn, l_speak, l_strict, l_start, l_any, l_note, l_lost, l_touched, l_lenwe;
+  reg  [3:0]  l_minm, l_tap;
+  reg  [1:0]  l_voice;
+  reg  [2:0]  l_mark;
+  reg  [7:0]  l_voices;
+  reg  [12:0] l_noted;
+  reg  [9:0]  l_lenwd;
+  wire        l_ready, l_done, l_pv, l_amb, l_busy;
+  wire [9:0]  l_len;
+  wire [3:0]  l_best;
+  wire [7:0]  l_mis;
+  wire        l_own   = (lrn_pred[12:11] == l_voice) & (l_any | (lrn_pred[10:8] == l_mark));
+  wire [3:0]  l_have  = l_tap & e_rxa;
+  wire        l_on    = l_learn | l_speak;
+  wire [1:0]  l_pick  = l_have[0] ? 2'd0 : l_have[1] ? 2'd1 : l_have[2] ? 2'd2 : 2'd3;
+  wire        l_take  = ~l_note & (|l_have) & l_ready;
+  wire        l_in    = l_on & l_ready & (l_note | (|l_have));
+  wire [12:0] l_word  = l_note ? l_noted : {l_voices[2*l_pick +: 2], lrn_word[l_pick]};
+  assign lrn_pop   = l_take ? (4'd1 << l_pick) : 4'd0;
+  assign lrn_say   = l_done & l_speak & l_pv & l_own;
+  assign lrn_flush = l_in & l_speak;                    // a prediction that was not used is stale now
+  braavos_learn u_learn (
+      .clk(clk), .rst(rst), .learn(l_learn), .speak(l_speak), .strict(l_strict), .minm(l_minm), .start(l_start),
+      .half(lrn_half), .in_valid(l_in), .in_ready(l_ready), .in_word(l_word), .touched(l_touched),
+      .len_we(l_lenwe), .len_wdata(l_lenwd), .len(l_len),
+      .mem_req(lrn_req), .mem_gnt(lrn_gnt), .mem_we(lrn_mwe), .mem_addr(lrn_maddr), .mem_wdata(lrn_mwd), .mem_q(sram_dout),
+      .done(l_done), .pred_valid(l_pv), .pred(lrn_pred), .pred_own(l_own), .best(l_best), .ambiguous(l_amb),
+      .mispredicts(l_mis), .busy(l_busy));
+  always @(posedge clk) begin
+    l_start <= 1'b0; l_lenwe <= 1'b0;
+    l_touched <= b_req & sel_sram & b_we & (b_addr[8] | ~lrn_half);
+    if (rst) begin
+      l_learn <= 1'b0; l_speak <= 1'b0; l_strict <= 1'b0; l_minm <= 4'd2; lrn_half <= 1'b0; l_tap <= 4'd0;
+      l_any <= 1'b0; lrn_eng <= 2'd0; l_voice <= 2'd0; l_mark <= 3'd0; l_voices <= 8'd0;
+      l_note <= 1'b0; l_noted <= 13'd0; l_lost <= 1'b0; l_lenwd <= 10'd0; l_start <= 1'b0;
+    end else begin
+      if (l_note & l_ready) l_note <= 1'b0;
+      if (csr_we) case (ca)
+        8'hA8: begin
+          {l_tap, l_minm, l_strict, l_speak, l_learn} <= {b_wdata[15:12], b_wdata[7:4], b_wdata[2:0]};
+          lrn_half <= b_wdata[8]; l_start <= b_wdata[1] & ~l_speak;
+        end
+        8'hA9: {l_any, lrn_eng, l_voice, l_mark} <= b_wdata[7:0];
+        8'hAA: begin l_lenwe <= 1'b1; l_lenwd <= b_wdata[9:0]; end
+        8'hAB: begin l_note <= 1'b1; l_noted <= b_wdata[12:0]; if (l_note & ~l_ready) l_lost <= 1'b1; end
+        8'hAC: l_lost <= 1'b0;
+        8'hAD: l_voices <= b_wdata[7:0];
+        default: ;
+      endcase
+    end
+  end
+
+  // ------------------------------------------------------------------
   // Mailbox: host <-> byte-engine
   // ------------------------------------------------------------------
   wire        mb_acc  = (ca == 8'hB0);
@@ -353,6 +426,9 @@ module tt_um_lucasew0_braavos (
     else if (ca >= 8'h82 && ca <= 8'h8F) csr_rd = {10'd0, pinsel[pidx]};
     else if (ca[7:3] == 5'b10010) csr_rd = crc0_rdata;
     else if (ca[7:3] == 5'b10100) csr_rd = crc1_rdata;
+    else if (ca == 8'hAA) csr_rd = {6'd0, l_len};
+    else if (ca == 8'hAB) csr_rd = {l_pv & ~l_busy, 2'd0, lrn_pred};
+    else if (ca == 8'hAC) csr_rd = {1'b0, l_busy, l_lost, l_amb, l_best, l_mis};
     else if (ca == 8'hB0) csr_rd = b_by_be ? h2b_head : b2h_head;
     else if (ca == 8'hB1) csr_rd = {8'd0, ~b2h_empty, ~h2b_empty, b2h_lvl, h2b_lvl};
     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};

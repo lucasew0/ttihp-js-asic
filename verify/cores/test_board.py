@@ -17,7 +17,7 @@ class Wires:
 
 
 def test_tilt():
-    files = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_fifo.v", "braavos_byte_engine.v",
+    files = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_learn.v", "braavos_fifo.v", "braavos_byte_engine.v",
                                             "braavos_crc.v", "braavos_host_spi.v")]
     files += [os.path.join(FPGA, f) for f in ("de10_lite.v", "loader.v", "fpga_cells.v")] + [os.path.join(HERE, "board.v")]
     n = len(open(os.path.join(FPGA, "boot.hex")).read().split())

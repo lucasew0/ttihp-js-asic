@@ -343,6 +343,7 @@ module tt_um_lucasew0_braavos_v02 (
       if (be_halted) be_run <= 1'b0;
       if (core_host_irq_pulse) host_irq <= 1'b1;
       if (csr_we) begin
+        if (ca == CSR_SYMBOL_CMD) g_start <= b_wdata[11:8];
         if (ca == CSR_G_CTRL) begin
           g_start     <= b_wdata[3:0];
           g_stop      <= b_wdata[7:4];

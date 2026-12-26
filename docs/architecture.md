@@ -97,7 +97,10 @@ repeats, but the stuffed bit lasts as long as a pass through the whole loop: the
 ticks from one coded bit to the next, separately for OUT and IN, and waits that long. The count goes
 up to 32 ticks per bit; in a longer loop a stuffed bit still lasts 32, so use a larger divider there.
 Every path through the loop must take the same number of ticks. A WAIT, a blocked PULL or PUSH and an
-OUT without data restart the count, and the last complete one stays in use. Stuff violations
+OUT without data restart the count, and the last complete one stays in use. So let two coded bits
+follow each other without a stall before the first stuffed bit: until then, a stuffed bit lasts only
+as long as its OUT or IN. After a jump to a loop of another length, the first bit there still counts
+the ticks on the way in, and the second counts the new loop. Stuff violations
 and Manchester errors set the error flag. With `autopull`/`autopush` the TSR/RSR refill
 from and spill to the mid-plane FIFOs at a programmable threshold (1..16 bits, MSB or LSB
 first).

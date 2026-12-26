@@ -43,11 +43,13 @@ def stuffed(bits):
     return out, marks
 
 
-async def over_the_wire(dut, ticks, code, half_ticks=None):
-    """Returns (edges on the wire in ns, the words engine 1 received)."""
+async def over_the_wire(dut, ticks, code, half_ticks=None, programs=None):
+    """Returns (edges on the wire in ns, the words engine 1 received). `ticks` is the longest bit."""
     h = await reset(dut)
     h.set_input(0, 1)
-    if half_ticks:              # Manchester: the op runs twice per bit, the jump makes the second half longer
+    if programs:
+        send, receive = programs
+    elif half_ticks:              # Manchester: the op runs twice per bit, the jump makes the second half longer
         send = f"bit: out l0 tsr [{half_ticks - 1}]\n jmp txavail bit\n halt\n"
         # The first bit is a 0, so the line falls in its middle: start in the first half of the second bit
         first = half_ticks + 1 + half_ticks // 2
@@ -136,3 +138,75 @@ async def test_stuffed_manchester_bits_last_as_long_as_the_loop(dut, half_ticks)
     assert halves == [(1 - b, b) for b in want]
     edges = {round((t - first) / tick, 3) for t, _ in wave if start <= t < first + len(want) * cell - 1}
     assert all(e % (2 * half_ticks + 1) in (0, half_ticks) for e in edges), sorted(edges)
+
+
+# ---------------------------------------------------------------------------------------------
+# Stalls and loops of different lengths: which gap a stuffed bit gets
+# ---------------------------------------------------------------------------------------------
+
+@cocotb.test()
+async def test_stuffed_bits_follow_a_change_of_loop(dut):
+    """12 bits in a loop of 4 ticks, the rest in one of 9. A stuffed bit lasts as long as the gap before it."""
+    send = " ld x 11\na: out l0 tsr [2]\n jmp x-- a\nb: out l0 tsr [7]\n jmp txavail b\n halt\n"
+    receive = " ld x 11\n wait fall l0 resync [1]\na: in l0 dec [2]\n jmp x-- a\nb: in l0 dec [7]\n jmp always b\n"
+    wave, got = await over_the_wire(dut, 9, "raw", programs=(send, receive))
+    want, marks = stuffed(data_bits())
+    ends, sent, seen = [0], 0, {4: 0, 9: 0}
+    for m in marks:
+        ticks = 4 if sent < 12 else 9
+        seen[ticks] += m
+        sent += not m
+        ends.append(ends[-1] + ticks * DIV * CLOCK_NS)
+    assert all(seen.values()), seen
+    start = next(t for t, v in wave if v == 0)
+    edges = [t - start for t, v in wave if start < t < start + ends[-1] - 1]
+    expected = [ends[i] for i in range(1, len(want)) if want[i] != want[i - 1]]
+    assert len(edges) == len(expected) and all(abs(a - b) < 1 for a, b in zip(edges, expected)), (edges, expected)
+    assert got == WORDS, [hex(g) for g in got]
+
+
+@cocotb.test()
+@cocotb.parametrize(learned=[False, True])
+async def test_sending_a_stuffed_bit_after_a_stall(dut, learned):
+    """The loop takes 4 ticks, its OUT 3. A stall before the stuffed bit does not matter if two bits came
+    without one before. If every bit so far had a stall, nothing was measured and it lasts 3 ticks."""
+    h = await reset(dut)
+    await h.setup_engine(0, assemble("bit: out l0 tsr [2]\n jmp always bit\n"), div=DIV, shift=R.shift_cfg(tx_bits=1),
+                         code=R.code_cfg(stuff_n=N, tx_stuff=True), lanecfg=R.lane_cfg({0: {"oe"}}))
+    await h.write(R.glob(R.G_PINSEL) + R.uo(0), R.pinsel(0, 0))
+    fast = 3 if learned else 0
+    for _ in range(fast):
+        await h.write(R.eng(0, R.E_TXFIFO), 0)
+    rec = Recorder(dut.uo_out, lambda v: v & 1)
+    await h.write(R.glob(R.G_CTRL), 1)
+    for _ in range(N + 1 - fast):                          # a write takes far longer than a bit: the engine stalls
+        await h.write(R.eng(0, R.E_TXFIFO), 0)
+    await until(now() + 20 * DIV * CLOCK_NS)
+    (rise, _), (fall, _) = rec.wave[-2:]                   # five 0s, the stuffed 1, the sixth 0
+    assert [v for _, v in rec.wave[-3:]] == [0, 1, 0]
+    assert abs(fall - rise - (4 if learned else 3) * DIV * CLOCK_NS) < 1, (fall - rise) / CLOCK_NS
+
+
+@cocotb.test()
+@cocotb.parametrize(learned=[False, True])
+async def test_receiving_a_stuffed_bit_after_a_stall(dut, learned):
+    """The same for IN. The line falls 3.5 ticks after the stuffed bit was sampled, so the next sample
+    is 1 after 3 ticks and 0 after 4."""
+    h = await reset(dut)
+    fast = 3 if learned else 0
+    program = f" ld x {fast - 1}\nfast: in l0 dec [2]\n jmp x-- fast\n" if fast else ""
+    program += f" ld y {N - fast}\nslow: wait rise l1 resync\n in l0 dec [2]\n jmp y-- slow\n halt\n"
+    await h.setup_engine(1, assemble(program), div=DIV, shift=R.shift_cfg(rx_bits=N + 1),
+                         code=R.code_cfg(stuff_n=N, rx_destuff=True), lanein0=R.lane_in(R.ui(0), R.ui(1)))
+    await h.write(R.glob(R.G_CTRL), 0b0010)
+    tick = DIV * CLOCK_NS
+    await until(now() + 40 * tick)
+    for i in range(N + 1 - fast):
+        h.set_input(0, i == N - fast)                      # the last one is the stuffed bit
+        h.set_input(1, 1)
+        await until(now() + 4.5 * tick + 3 * CLOCK_NS)     # sampled one tick after the edge
+        h.set_input(0, 0)
+        h.set_input(1, 0)
+        await until(now() + 10 * tick)
+    got = await h.read(R.eng(1, R.E_RXFIFO))
+    assert got == (0 if learned else 1 << N), hex(got)

@@ -172,6 +172,15 @@ Measured and left out: 32-bit instructions with a second JMP/SET/IN slot (+24 % 
 stores), a hardware loop counter (+3 %), 64 private words per engine (+22 %), and pulse-width bits as an
 IN source (sampling at a fixed time after the edge does the same).
 
+### 4.7 Pace: a clock from outside
+
+With SSCFG bits 5:4 the ticks come from a lane instead of the divider: its rises (1), falls (2) or both edges (3).
+CODE bits 13:12 name the lane. The program then runs in step with a clock that something else makes, at any
+rate and with any pauses, one instruction per edge: `in l1` alone receives a bit at every rise. `[n]` counts edges.
+IN reads its lane as it was at the edge. `WAIT ... resync` gives one tick at once, for a bit that must be on the
+wire before the first edge. A PULL or OUT that finds the FIFO empty uses up its tick, so wait for `txavail` first.
+The program counts every clock, selected or not; `verify/pace/test_frames.py` shows how to start it again after each frame.
+
 ## 5. Mid-plane
 
 - Per engine: TX FIFO and RX FIFO, 4 x 16 b each.

@@ -74,7 +74,8 @@ module braavos_bit_engine (
   reg [13:0] cfg_code;      // see docs
   reg [15:0] cfg_lane;      // per lane: [0] od [1] inv_out [2] inv_in [3] oe
   reg [4:0]  cfg_in0, cfg_in1, cfg_in2, cfg_in3;
-  reg [3:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode
+  reg [5:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode,
+                            // [5:4] pace: ticks from the divider, or at rises, falls or both of a lane
   reg [7:0]  rf_mask [0:3];
   reg [7:0]  rf_match[0:3];
   reg [7:0]  rf_ctl  [0:3]; // [4:0] count, [5] value, [6] irq, [7] en
@@ -129,6 +130,7 @@ module braavos_bit_engine (
   reg [3:0]  lane_d;
   reg [15:0] elapsed;        // time units since the last mark, saturating
   reg        armed, trap_q, late_q;
+  reg        pace_go;        // pace: WAIT with resync gives one tick without an edge
 
   assign pc_o = pc;
   assign running = run;
@@ -201,7 +203,12 @@ module braavos_bit_engine (
   // Divider
   // ------------------------------------------------------------------
   wire [15:0] div_i = (cfg_div_int == 16'd0) ? 16'd1 : cfg_div_int;
-  wire        tick  = run && (div_cnt <= 16'd1);
+  // Pace: the ticks are the edges of a lane (CODE bits 13:12), so a program runs in step with a clock
+  // from outside, whatever its rate, and stands still while that clock does.
+  wire        pace_on   = (cfg_ss[5:4] != 2'd0);
+  wire        pace_edge = (cfg_ss[4] &  lin[dpll_lane] & ~lane_d[dpll_lane])
+                        | (cfg_ss[5] & ~lin[dpll_lane] &  lane_d[dpll_lane]);
+  wire        tick  = run && (pace_on ? (pace_go | pace_edge) : (div_cnt <= 16'd1));
   wire [8:0]  frac_sum = {1'b0, frac_acc} + {1'b0, cfg_div_frac};
   // Clock recovery restarts the tick at every edge, with a whole tick or, in half mode, with half a
   // tick. Half mode is for programs with one tick per sample: they then sample halfway between edges.
@@ -619,7 +626,7 @@ module braavos_bit_engine (
       cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0;
       cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
       cfg_in0 <= 5'd0; cfg_in1 <= 5'd0; cfg_in2 <= 5'd0; cfg_in3 <= 5'd0;
-      cfg_ss <= 4'd0;
+      cfg_ss <= 6'd0;
       for (ri = 0; ri < 4; ri = ri + 1) begin
         rf_mask[ri] <= 8'd0; rf_match[ri] <= 8'd0; rf_ctl[ri] <= 8'd0;
       end
@@ -629,7 +636,7 @@ module braavos_bit_engine (
       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
-      div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
+      div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0; pace_go <= 1'b0;
       cfg_trap <= 13'd0; cfg_tlim <= 16'd0; cfg_2 <= 5'd0;
       elapsed <= 16'd0; armed <= 1'b0; trap_q <= 1'b0; late_q <= 1'b0;
     end else begin
@@ -654,6 +661,8 @@ module braavos_bit_engine (
       err <= err_n; irq_f <= irq_n; run <= run_n;
       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n; cfg_code[11] <= dpll_n;
 
+      pace_go <= run & (resync | (pace_go & ~tick));
+
       // ---------------- divider
       if (!run) begin
         div_cnt <= 16'd1; frac_acc <= 8'd0;
@@ -669,7 +678,7 @@ module braavos_bit_engine (
       // ---------------- start / stop (override execution)
       if (do_start) begin
         run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0;
-        div_cnt <= 16'd1; frac_acc <= 8'd0;
+        div_cnt <= 16'd1; frac_acc <= 8'd0; pace_go <= 1'b0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
         armed <= 1'b1; trap_q <= 1'b0;
@@ -690,7 +699,7 @@ module braavos_bit_engine (
           5'd7:  cfg_lane <= csr_wdata;
           5'd8:  begin cfg_in0 <= csr_wdata[4:0]; cfg_in1 <= csr_wdata[12:8]; end
           5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
-          5'd10: cfg_ss <= csr_wdata[3:0];
+          5'd10: cfg_ss <= csr_wdata[5:0];
           5'd15: lane_val <= csr_wdata[3:0];
           5'd26: cfg_trap <= csr_wdata[12:0];
           5'd27: cfg_tlim <= csr_wdata;
@@ -729,7 +738,7 @@ module braavos_bit_engine (
       5'd7:  csr_rdata = cfg_lane;
       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};
-      5'd10: csr_rdata = {12'd0, cfg_ss};
+      5'd10: csr_rdata = {10'd0, cfg_ss};
       5'd11: csr_rdata = {2'd0, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
       5'd12: csr_rdata = {13'd0, txf_level};
       5'd13: csr_rdata = rxf_head;

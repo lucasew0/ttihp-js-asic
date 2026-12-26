@@ -90,3 +90,63 @@ All 480 wrong turns in the program's state table, one at a time:
   that many states.
 - The first list of questions, tried on 331 wrong turns, missed 10, 5 of them real: with TDI held, the writable register could never be selected.
 - One TCK rate (375 kHz) and one phase; RTL simulation only. TDI changes only inside the scan that selects the register.
+
+## The outside clock sets the pace (Dec 26 2026, daily run): works, optional, laid out
+
+From the BIO coprocessor of the Baochip-1x (Andrew "bunnie" Huang), whose cores can wait for a "quantum" that comes from a
+pin. Here the edges of a lane replace the divider's ticks (SSCFG bits 5:4), so a bit-engine does one instruction per edge of
+someone else's clock; `in l1` alone is a receiver. Off after reset. A separate patch (`8-pace.patch`), as it changes the chip.
+Externally clocked SPI targets are common in other entries; we did not check how each of them makes its ticks.
+
+SPI target, mode 0, both directions at once, one engine, frames of four bytes. Fastest tested SCK at which every frame
+was right (`pace/race.py`, RTL simulation, 5 ns allowed for the board):
+
+| | with WAIT | paced |
+|---|---|---|
+| Receiving, perfect clock (300 frames) | 15 MHz | 29.9 MHz |
+| Receiving, every edge up to 2 ns off (100 frames) | 13 MHz | 24 MHz |
+| Receiving, every edge up to 4 ns off (100 frames) | 12 MHz | 20 MHz |
+| Replying, perfect clock (300 frames) | 6.8 MHz | 9 MHz |
+
+| Check | Result |
+|---|---|
+| Switched off | the engine is proved equal to the one before (`python -m pace --old DIR`), and the control fails as it should |
+| Switched on | the Verilog is proved equal to the Python model, extended for it |
+| Older tests | 72 of 72 protocol tests, fuzzing, register list and the outside cores for UART, SPI, I2C, CAN, USB, JTAG, SWD and PS/2 all pass |
+| An SPI controller by someone else (nandland) | right in both directions |
+| Wrong edge chosen | all frames wrong, as they should be |
+| Cell area, synthesis of one engine | 58,649 to 58,574 um2: no difference that synthesis can show |
+| Slowest path of one engine alone, slow corner | 0.2 ns less to spare (6.7 to 6.5 ns) |
+
+- Replies gain little: most of the delay is the two flops that every input passes through.
+- An OUT that finds the FIFO empty uses up its tick. The first version of the program lost its first bit that way.
+
+Local layout of the whole chip (librelane 3.1.0rc1, same settings as the merged version):
+
+| | merged v0.1 | with pace |
+|---|---|---|
+| Slow corner, spare at 60 MHz | 3.10 ns (73.7 MHz) | 2.79 ns (72.1 MHz) |
+| Smallest hold slack | 0.15 ns | 0.12 ns |
+| Cells, utilisation | 41,513, 55.6 % | 40,755, 55.2 % |
+
+- No setup or hold violations in any corner, no routing or antenna violations, LVS clean. Placement luck is worth about
+  0.9 ns, so the two timings are the same as far as one run can tell.
+- On the routed gates (no wire delays, random power-up state) 30 of 30 tests pass: the 8 basic ones, 17 on stuffed bits,
+  2 on JTAG and the 3 of `test/test_pace.py` (both ways at 1 and 7 MHz, receiving at 22 MHz with edges 1 ns off).
+- In RTL with uncertain input timing (`make UNSURE=...`), those three pass with 1 and 3 ns of doubt; with 6 and 16 ns
+  receiving at 22 MHz fails and 1 and 7 MHz still pass.
+- Not done: sign-off DRC, the Tiny Tapeout precheck, a GitHub build, the rest of the protocol tests on the gates.
+
+Awkward cases, prompted by a review by Codex, all in RTL simulation (`verify/pace/test_frames.py`):
+
+| Case | Result |
+|---|---|
+| First SCK rise soon after the select falls | needs 40 ns to receive and 80 ns to reply; the WAIT program needs the same |
+| Nobody empties the receive FIFO | the fifth word is lost and ERROR is raised |
+| 400 words in one frame, byte-engine storing them | 16-bit words arrive right up to 29.9 MHz (24 MHz with edges 2 ns off), 8-bit words up to 16 MHz |
+| 300 words both ways in one frame, byte-engine storing and feeding | right at 5, 8 and 9 MHz |
+| Whole frames in a row, no restart | right |
+| Clocks for another chip while not selected, or a frame cut inside a byte | the bare program loses its place for good, like the WAIT program. With engine 1 watching the select and the byte-engine starting engine 0 again it recovers, if the select stays high for 1.5 us |
+
+- "Switched off" in the proof means SSCFG bits 5:4 are 0. The old chip ignored those bits, so software that wrote ones there
+  would notice a difference; none of ours does.

@@ -45,7 +45,7 @@ def engine_settings(draw):
     top = draw(st.integers(0, 11))
     s = {R.E_WRAP: draw(st.integers(0, top)) << 8 | top, R.E_DIV_INT: draw(st.sampled_from([0, 1, 2, 3, 5, 8]))}
     rare = {R.E_DIV_FRAC: st.integers(0, 255), R.E_SHIFT: st.integers(0, 0xFFF), R.E_CODE: word, R.E_LANECFG: word,
-            R.E_SSCFG: st.integers(0, 15), R.E_START: st.integers(0, 11)}
+            R.E_SSCFG: st.integers(0, 63), R.E_START: st.integers(0, 11)}
     for reg, values in rare.items():
         if draw(st.booleans()):
             s[reg] = draw(values)

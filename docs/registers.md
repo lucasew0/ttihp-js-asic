@@ -46,6 +46,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | 0x0a | SSCFG | 0x0 | 1:0 | LANE | rw | lane that side-set drives |
 |  |  |  | 2 | DIFF | rw | OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level |
 |  |  |  | 3 | DPLL_HALF | rw | an edge restarts the tick with half a tick (not in a477263) |
+|  |  |  | 5:4 | PACE | rw | ticks come from the divider (0), or from rises (1), falls (2) or both edges (3) of the lane in CODE.DPLL_LANE; WAIT with resync gives one tick at once |
 | 0x0b | STATUS |  | 0 | REFLEX | ro | a reflex slot has matched |
 |  |  |  | 1 | COLLISION | ro | a released or high lane read 0 |
 |  |  |  | 2 | ERROR | ro | stuffing or Manchester error, or a full RX FIFO |

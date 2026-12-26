@@ -10,6 +10,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
+| `pace/` | Ticks from an outside clock: how fast, and nothing changes when off | `python -m pytest pace`, `python -m pace --old DIR` | 30 s |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 

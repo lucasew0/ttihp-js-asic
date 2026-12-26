@@ -67,6 +67,7 @@ class State:
     div: int = 1            # clocks to the next tick
     frac: int = 0
     lin_d: int = 0          # lanes one clock ago
+    pace_go: int = 0        # pace: one tick without an edge
     tx_gap: int = 0         # ticks since the last coded bit, for the length of a stuffed one
     tx_wait: int = 0        # the last gap between two of them
     tx_seen: int = 0        # a coded bit came before, and nothing stalled since
@@ -154,11 +155,21 @@ class Engine:
         return out, oe
 
     # -- time ----------------------------------------------------------------------------------
+    def find_tick(self, lin):
+        """Is this clock a tick? The divider makes them, or in pace mode the edges of a lane."""
+        s, ss, lane = self.s, self.cfg.ss, field_(self.cfg.code, 12, 2)
+        self.tick = pick(s.div <= 1, 1, 0)
+        if self.fixes:
+            now, before = bit(lin, lane), bit(s.lin_d, lane)
+            edge = (bit(ss, 4) & now & (before ^ 1)) | (bit(ss, 5) & (now ^ 1) & before)
+            self.tick = pick(field_(ss, 4, 2) == 0, self.tick, s.pace_go | edge)
+
     def ticking(self):
-        return self.s.div <= 1
+        return self.tick != 0
 
     def advance_divider(self, lin, resync, running):
         s, cfg = self.s, self.cfg
+        s.pace_go = running & (resync | (s.pace_go & (self.tick ^ 1)))
         if not running:
             s.div, s.frac = 1, 0
             return
@@ -485,7 +496,7 @@ class Engine:
     def start(self):
         s = self.s
         s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
-        s.div, s.frac = 1, 0
+        s.div, s.frac, s.pace_go = 1, 0, 0
         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
         s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = 0
 
@@ -514,7 +525,7 @@ class Engine:
         elif addr == 9:
             c.in2, c.in3 = v & 31, field_(v, 8, 5)
         elif addr == 10:
-            c.ss = v & (15 if self.fixes else 7)
+            c.ss = v & (63 if self.fixes else 7)
         elif addr == 14:                    # FLAGS: 1 clears; bit 8 rings the doorbell, 9 silences it
             events = events if self.fixes else 0            # v0.1 lost them
             s.hit = (s.hit & (bit(v, 0) ^ 1)) | bit(events, 0)
@@ -591,6 +602,7 @@ class Engine:
     def step(self, instr, wires, fifo, we=0, addr=0, data=0, g_start=0, g_stop=0):
         lin = self.lane_in(wires)
         was_running = self.s.run
+        self.find_tick(lin)
         act = self.execute(instr, lin, fifo)
         self.advance_divider(lin, act.resync, was_running)
         self.s.lin_d = lin

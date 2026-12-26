@@ -95,7 +95,8 @@ name = "SSCFG"
 at = 0x0A
 reset = 0
 fields = [["LANE", 1, 0, "rw", "lane that side-set drives"], ["DIFF", 2, 2, "rw", "OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level"],
-  ["DPLL_HALF", 3, 3, "rw", "an edge restarts the tick with half a tick (not in a477263)"]]
+  ["DPLL_HALF", 3, 3, "rw", "an edge restarts the tick with half a tick (not in a477263)"],
+  ["PACE", 5, 4, "rw", "ticks come from the divider (0), or from rises (1), falls (2) or both edges (3) of the lane in CODE.DPLL_LANE; WAIT with resync gives one tick at once"]]
 
 [[blocks.engine.regs]]
 name = "STATUS"

@@ -154,6 +154,8 @@ module braavos_v02_barrel_core (
   reg [6:0]  t_rpt_start[0:3];
   reg [6:0]  t_rpt_end  [0:3];
   reg [6:0]  t_rpt_cnt  [0:3];
+  reg [3:0]  c_rpt_en;            // loop state after the last committed instruction
+  reg [6:0]  c_rpt_cnt  [0:3];
   reg [3:0]  t_prev_in  [0:3];
   reg [3:0]  t_edge_rise[0:3];
   reg [3:0]  t_edge_fall[0:3];
@@ -639,6 +641,13 @@ module braavos_v02_barrel_core (
     end
   end
 
+  wire [6:0] rpt_cnt_src     = (ex_imm[6:0] != 7'd0) ? ex_imm[6:0] : ex_x_cur[6:0];
+  wire [6:0] ex_rpt_start_w  = ex_pc + 7'd1;
+  wire [6:0] ex_rpt_end_w    = ex_pc + 7'd1 + {4'd0, ex_imm[9:7]};
+  wire [6:0] ex_rpt_cnt_init = (rpt_cnt_src > 7'd1) ? (rpt_cnt_src - 7'd1) : 7'd0;
+  wire       ex_rpt_en_init  = (rpt_cnt_src > 7'd1);
+  wire       ex_loopback = c_rpt_en[ex_tid] && (ex_pc == t_rpt_end[ex_tid]);
+
   // Determine redirect / flush signals for IF & ID (needed in d=1 Turbo or d=2)
   always @* begin
     ex_redirect    = 1'b0;
@@ -655,10 +664,15 @@ module braavos_v02_barrel_core (
         ex_flush_same  = 1'b1;
       end else if (ex_halt_now) begin
         ex_flush_same  = 1'b1;
+      end else if (ex_set_rpt && ex_rpt_en_init && id_valid && id_tid == ex_tid && id_pc == ex_rpt_end_w) begin
+        // one-instruction body already fetched past the loop end (d=1): fetch it again
+        ex_redirect    = 1'b1;
+        ex_redirect_pc = ex_pc + 7'd1;
+        ex_flush_same  = 1'b1;
       end else if (ex_dly != 3'd0 && ((id_valid && id_tid == ex_tid) || (if_tid == ex_tid))) begin
         // In fast wheel modes (d<=2), flush younger same-thread insns before delay
         ex_redirect    = 1'b1;
-        ex_redirect_pc = ex_pc + 7'd1;
+        ex_redirect_pc = ex_loopback ? t_rpt_start[ex_tid] : ex_pc + 7'd1;
         ex_flush_same  = 1'b1;
       end
     end
@@ -710,11 +724,6 @@ module braavos_v02_barrel_core (
   // Sequential Pipeline & Thread Context Updates
   // =========================================================================
   integer i;
-  wire [6:0] rpt_cnt_src     = (ex_imm[6:0] != 7'd0) ? ex_imm[6:0] : ex_x_cur[6:0];
-  wire [6:0] ex_rpt_start_w  = ex_pc + 7'd1;
-  wire [6:0] ex_rpt_end_w    = ex_pc + 7'd1 + {4'd0, ex_imm[9:7]};
-  wire [6:0] ex_rpt_cnt_init = (rpt_cnt_src > 7'd1) ? (rpt_cnt_src - 7'd1) : 7'd0;
-  wire       ex_rpt_en_init  = (rpt_cnt_src > 7'd1);
   wire       if_fwd_rpt      = ex_set_rpt && (ex_tid == if_tid);
   wire       eff_rpt_en      = if_fwd_rpt ? ex_rpt_en_init  : t_rpt_en[if_tid];
   wire [6:0] eff_rpt_start   = if_fwd_rpt ? ex_rpt_start_w  : t_rpt_start[if_tid];
@@ -748,6 +757,7 @@ module braavos_v02_barrel_core (
       t_flag_eof     <= 4'd0;
       t_flag_arb     <= 4'd0;
       t_rpt_en       <= 4'd0;
+      c_rpt_en       <= 4'd0;
       t_wait60_armed <= 4'd0;
 
       for (i = 0; i < 4; i = i + 1) begin
@@ -773,6 +783,7 @@ module braavos_v02_barrel_core (
         t_rpt_start[i] <= 7'd0;
         t_rpt_end[i]   <= 7'd0;
         t_rpt_cnt[i]   <= 7'd0;
+        c_rpt_cnt[i]   <= 7'd0;
         t_prev_in[i]   <= 4'd0;
         t_edge_rise[i] <= 4'd0;
         t_edge_fall[i] <= 4'd0;
@@ -864,11 +875,21 @@ module braavos_v02_barrel_core (
           t_wait60_armed[ex_tid] <= 1'b0;
         end
 
+        if (ex_commit && ex_loopback) begin
+          c_rpt_en[ex_tid]  <= (c_rpt_cnt[ex_tid] > 7'd1);
+          c_rpt_cnt[ex_tid] <= c_rpt_cnt[ex_tid] - 7'd1;
+        end
+        if (ex_flush_same) begin      // fetched instructions are dropped: take the committed count
+          t_rpt_en[ex_tid]  <= (ex_commit && ex_loopback) ? (c_rpt_cnt[ex_tid] > 7'd1) : c_rpt_en[ex_tid];
+          t_rpt_cnt[ex_tid] <= (ex_commit && ex_loopback) ? c_rpt_cnt[ex_tid] - 7'd1 : c_rpt_cnt[ex_tid];
+        end
+
         if (ex_redirect) begin
           t_pc[ex_tid] <= ex_redirect_pc;
           if (ex_branch_taken) begin
             // Clear RPT if branching out of loop
             t_rpt_en[ex_tid] <= 1'b0;
+            c_rpt_en[ex_tid] <= 1'b0;
           end
         end
 
@@ -896,6 +917,8 @@ module braavos_v02_barrel_core (
           if (ex_set_rpt) begin
             t_rpt_start[ex_tid] <= ex_rpt_start_w;
             t_rpt_end[ex_tid]   <= ex_rpt_end_w;
+            c_rpt_en[ex_tid]    <= ex_rpt_en_init;
+            c_rpt_cnt[ex_tid]   <= ex_rpt_cnt_init;
             if (if_used_fwd_rpt) begin
               // IF already consumed the 1st loop-back this cycle!
               t_rpt_en[ex_tid]  <= (ex_rpt_cnt_init > 7'd1);
@@ -918,6 +941,7 @@ module braavos_v02_barrel_core (
             t_running[ex_tid] <= 1'b0;
             t_halted[ex_tid]  <= 1'b1;
             t_rpt_en[ex_tid]  <= 1'b0;
+            c_rpt_en[ex_tid]  <= 1'b0;
           end
 
           // WB stage registered CRC tap strobes
@@ -949,6 +973,7 @@ module braavos_v02_barrel_core (
           t_trap[i]         <= 1'b1;
           t_pc[i]           <= t_trap_pc[i];
           t_rpt_en[i]       <= 1'b0;
+          c_rpt_en[i]       <= 1'b0;
           t_dly_slots[i]    <= 3'd0;
           t_wait60[i]       <= 10'd0;
           t_wait60_armed[i] <= 1'b0;
@@ -975,6 +1000,7 @@ module braavos_v02_barrel_core (
           t_wait60[i]       <= 10'd0;
           t_wait60_armed[i] <= 1'b0;
           t_rpt_en[i]       <= 1'b0;
+          c_rpt_en[i]       <= 1'b0;
           t_tsr[i]          <= 16'd0;
           t_rsr[i]          <= 16'd0;
           t_tx_cnt[i]       <= 5'd0;

@@ -1313,3 +1313,26 @@ async def test_paired_equal_bandwidth_different_deadlines(dut):
         assert len(intervals) == 16 and sum(intervals) == 64
         assert max(intervals) == worst and min(intervals) == 8-worst, intervals
         dut._log.info(f"Pin issue gaps in clocks: {intervals}; mean=4, worst={worst}")
+
+
+@cocotb.test()
+async def test_paired_repeat_retirement(dut):
+    """Count committed loop iterations through the host-visible receive FIFO."""
+    host = await reset_dut(dut)
+    for wheel in ([0], [0, 1, 2, 3]):
+        await host.set_wheel(wheel)
+        for count, stalls in ((1, False), (3, False), (3, True)):
+            program = V02Asm()
+            program.rpt(body_len=2 if stalls else 1, count=count)
+            program.insn(rx="PUSH")
+            if stalls:
+                program.wait60(15)
+            program.halt()
+            await host.load_program(0, program)
+            await host.write(D.csr_addr(D.G_CTRL), 1)
+            await ClockCycles(dut.clk, 240)
+            assert await host.read(D.csr_addr(D.G_CTRL)) & 1 == 0
+            for _ in range(count):
+                assert await host.read(D.thr_csr(0, D.T_CTRL)) & 0x10 == 0
+                await host.read(D.thr_csr(0, D.T_RXDATA))
+            assert await host.read(D.thr_csr(0, D.T_CTRL)) & 0x10

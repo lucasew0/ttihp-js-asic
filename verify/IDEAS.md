@@ -175,3 +175,24 @@ a falling edge. 191,189 half-clock checks with one-clock resets from a flop: non
   RC-6 header said twice).
 - Limits: Qi's bits are handed over with start, parity, stop and inverted. The seven segments change over a few clocks, not in the same
   one. DMX has 479 lamps and not 512, because one word holds one slot. EM4100 is fed 64 bits with the parity worked out by the host.
+
+### Every bad line there is, not some of them (Dec 26 2026), 12-opponent.patch
+
+- Idea: proofs of the biphase mark protocol (Vaandrager and de Groot; Brown and Pike) treat the wire as an opponent. Here the receiver is
+  a program for our chip. The opponent picks every bit and moves every edge up to a limit; a search visits every state that program and
+  line can reach together, so frames may be of any length. The engine is the Python model that is proved equal to the Verilog.
+
+| Receive program from `test/` | Every edge may be off by | One step more | All cells too long or short, no jitter |
+|---|---|---|---|
+| Ethernet, 10 Mbit/s | 8.3 ns | 10.4 ns: lost | 17 % holds, 21 % lost |
+| USB low speed, 1.5 Mbit/s | 150 ns | 167 ns: lost | 5 % holds, 7.5 % lost |
+| UART, 1 Mbaud | 233 ns | 250 ns: lost | 5 % holds, 6.7 % lost |
+
+- Control: the opponent's shortest win, played to the Verilog of the engine, is misread there too, in all three.
+- Why it is worth having: one step beyond the limit, random lines of 200 bits were still read in 139 (Ethernet), 160 (USB) and 192 (UART)
+  of 200 tries. A random test can easily call that good. At the limit 200 of 200 passed in all three.
+- It agrees with what we had: Ethernet passed at 8 ns and lost frames at 10 ns in the random tests; UART's 5 % agrees with theory (5.3 %).
+- As a tuning tool: 288 variants of the Ethernet receiver (divider, delay, half mode, bits skipped), none stands more than the one we have.
+- Limits: the end of a frame is not part of it (idle pulse, SE0). A signal caught by the input flip-flops just as it changes may be
+  seen a clock later; that is not added, so take a clock off for real pins. USB and UART edges move in whole clocks. Not claimed as
+  a first: the method is old, we have only not seen it used on the programs of a protocol chip (two web searches).

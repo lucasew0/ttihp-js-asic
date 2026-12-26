@@ -1,0 +1,38 @@
+# Independent symbol memories
+
+The experimental paired VLIW build with chip ID `0xC412` adds four 512 x 16 single-port IHP SRAMs. Each supplies one independent programmable transmitter. A host or the byte CPU fills them in advance. During playback a bank reads its own SRAM, leaving the VLIW issue slots available for receivers or other control tasks. The architecture has 8 KiB of SRAM in total, split equally between the original four macros and the new four. The existing program store remains 128 instructions per thread.
+
+Each input bit selects one of two programmable symbols. A symbol has one or two phases. Each phase specifies two output levels and a duration. The fractional timing accumulator advances at 60 MHz and carries the remainder forward, including across SRAM word boundaries. The output timing resolution is one system clock. Examples include NRZ with one level per bit, Manchester with two opposite levels and PWM with a data-dependent mark and space. The payload stays in its ordinary packed bit form for all three.
+
+## Programming
+
+Stop the bank before configuring it. Bank *b* claims either or both of thread *b*’s first two output lanes. Use the ordinary pin crossbar to route them. A claimed lane drives push-pull even when the player is idle. Configure pins for this mode only when a push-pull transmitter is appropriate. Reset releases all claims. Writes to a busy bank’s configuration or SRAM are ignored.
+
+| Host address | Access | Meaning |
+| --- | --- | --- |
+| `0x5000 + 512*b` through `+511` | Write | Packed payload, least-significant bit first. The bank owns this port during playback. |
+| `B = 0x8180 + 8*b` | Write | Bits 1:0 claim output lanes, 3:2 set their idle levels and bit 4 enables a second phase. |
+| `B+1` | Write | Last payload bit index, inclusive, from 0 through 8191. |
+| `B+2` | Write | Four two-bit pin-level fields indexed by twice the payload bit plus the phase number. |
+| `B+4` through `B+7` | Write | Duration in the same order. Encode a duration *d* as `round(256*d) - 256`. The range is 1 through 256.996 clocks. |
+| `0x817F` | Write | Bits 3:0 start idle banks, bits 7:4 stop banks, bits 11:8 start VLIW threads. Stop takes precedence for a bank. |
+| `0x817F` | Read | Low four bits indicate busy banks. Idle returns the configured pin levels. |
+
+`v02/sw/symbol_bank.py` creates the payload and register writes. The following example programs bank 0 to transmit Manchester data at 10 Mbit/s with a 60 MHz clock. Provide `host` with the asynchronous register-write interface from the tests.
+
+```python
+from symbol_bank import load_symbols, launch_symbols
+import v02_defs as D
+
+bits = [1, 0, 1, 1, 0]
+for addr, words in load_symbols(0, bits, [[(1, 3), (0, 3)], [(0, 3), (1, 3)]]):
+    await host.write(addr, words)
+await host.write(D.csr_addr(D.PINSEL_BASE), D.pinsel_val(1, 0, 0))
+await host.write(*launch_symbols(1))
+```
+
+The routed test suite includes an independent clock-by-clock scoreboard for all eight claimed pin levels. It runs four different streams together, checks integer and fractional phase durations, crosses multiple SRAM words and observes idle after the last bit. Programmed transmit bandwidth and storage capacity are separate from receive bandwidth. Receive sampling still uses the VLIW core.
+
+## HBM comparison
+
+Micron’s HBM3E uses a 1,024-bit data interface and stacked DRAM packaging. The shuttle exposes 24 digital I/O pins; it does not provide an HBM stack or PHY. Independent on-die SRAM banks are the applicable memory technique here. At one payload bit per bank per clock, the peak aggregate payload consumption is four bits per clock, or 240 Mbit/s internally at 60 MHz. A host must reload between streams. Actual wire rate depends on the phase table and pad timing. [HBM3E specifications](https://www.micron.com/products/memory/hbm/hbm3e) · [Shuttle constraints](https://blog.janestreet.com/protocol-emulator-asic-competition/)

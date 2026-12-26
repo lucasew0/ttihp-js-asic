@@ -39,7 +39,10 @@ jobs:
               print(case.attrib, [child.tag for child in case])
           passed = {case.get("name", "").rsplit(".", 1)[-1] for case in cases
                     if not any(child.tag in {"skipped", "failure", "error"} for child in case)}
-          assert {"test_paired_checkpoint_transport", "test_paired_two_serial_peers", "test_paired_leading_and_silent_peers"} <= passed, passed
+          required = {"checkpoint_transport", "two_serial_peers", "leading_and_silent_peers",
+                      "uart_8n1", "spi_mode0", "i2c_write_ack", "usb_ls_in_nak",
+                      "can_data_ack", "ethernet_frame"}
+          assert {"test_paired_" + name for name in required} <= passed, passed
           PY
 
   precheck:

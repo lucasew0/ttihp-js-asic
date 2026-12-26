@@ -14,5 +14,5 @@ for path in final:
     data = json.loads(path.read_text())
     for key, value in sorted(data.items()):
         if any(metric in key for metric in ("instance__area", "die__area", "instance__utilization",
-            "setup__ws", "hold__ws", "setup__tns", "hold__tns", "core__area", "clock__fmax")):
+            "setup__ws", "hold__ws", "setup__tns", "hold__tns", "core__area", "clock__fmax", "power__")):
             print(key, value)

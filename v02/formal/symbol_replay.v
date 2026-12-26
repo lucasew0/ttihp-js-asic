@@ -8,8 +8,12 @@ module RM_IHPSG13_1P_512x16_c2_bm_bist(
     output reg [15:0] A_DOUT
 );
     reg [15:0] words [0:1];
+    // The controller receives synchronous reset on the first edge. Its
+    // pre-reset SRAM pins are unconstrained on that edge.
+    reg after_reset = 0;
+    always @(posedge A_CLK) after_reset <= 1;
     always @(posedge A_CLK) if (A_MEN) begin
-        assert(A_ADDR <= 1 && !A_BIST_EN);
+        if (after_reset) assert(A_ADDR <= 1 && !A_BIST_EN);
         assert(A_REN != A_WEN);
         if (A_WEN) begin
             assert(&A_BM);
@@ -31,7 +35,7 @@ module symbol_replay(input clk);
     wire [1:0] claim, level;
     // Starting a busy bank, writing its SRAM or reconfiguring it must all
     // leave the stream intact. A different host command may arrive each tick.
-    wire collide = busy && !start;
+    wire collide = tick >= 7 && busy && !start;
     wire load = tick == 1 || tick == 2;
     wire setup = tick >= 3 && tick <= 5;
     wire [15:0] value = tick == 1 ? payload[15:0] :

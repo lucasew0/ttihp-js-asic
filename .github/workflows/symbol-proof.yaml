@@ -17,7 +17,7 @@ jobs:
           sudo apt-get install -y yosys
       - name: Prove both plays through the final idle clock
         run: |
-          yosys -Q -p 'read_verilog -formal v02/rtl/braavos_symbol_bank.v v02/formal/symbol_replay.v; prep -top symbol_replay -flatten; memory_map; opt; sat -seq 82 -verify -prove-asserts -timeout 600 -dump_vcd counterexample.vcd'
+          yosys -Q -p 'read_verilog -formal v02/rtl/braavos_symbol_bank.v v02/formal/symbol_replay.v; prep -top symbol_replay -flatten; memory_map; opt; sat -seq 82 -verify -prove-asserts -timeout 600 -show tick,busy,level,expected,visible,payload,dual -dump_vcd counterexample.vcd'
       - name: Confirm that the proof detects a missing word prefetch
         shell: bash
         run: |

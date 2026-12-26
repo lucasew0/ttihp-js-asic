@@ -1281,3 +1281,35 @@ async def test_paired_ethernet_frame(dut):
     task = cocotb.start_soon(peer())
     await host.write(D.csr_addr(D.G_CTRL),0x101)
     await task
+
+@cocotb.test()
+async def test_paired_equal_bandwidth_different_deadlines(dut):
+    """Same issue share and three-clock minimum gap, different pin deadlines."""
+    host = await reset_dut(dut)
+    program = V02Asm()
+    for _ in range(17):
+        program.insn(tx="TOG", oe="L0_DRV")
+    program.halt(oe="L0_HIZ")
+    await configure_wire(host, program, 0, lanes=[(0,0)])
+
+    async def observe():
+        edges, previous = [], None
+        for cycle in range(1200):
+            await FallingEdge(dut.clk)
+            if int(dut.uio_oe.value) & 1:
+                value = int(dut.uio_out.value) & 1
+                if value != previous:
+                    edges.append(cycle)
+                previous = value
+            elif edges:
+                return [b-a for a,b in zip(edges,edges[1:])]
+        raise AssertionError("Timed out observing pin transitions")
+
+    for wheel, worst in [([0,1,2,3,0,1,2,3], 4), ([0,1,2,0,3,1,2,3], 5)]:
+        await host.set_wheel(wheel)
+        trace = cocotb.start_soon(observe())
+        await host.write(D.csr_addr(D.G_CTRL), 1)
+        intervals = await trace
+        assert len(intervals) == 16 and sum(intervals) == 64
+        assert max(intervals) == worst and min(intervals) == 8-worst, intervals
+        dut._log.info(f"Pin issue gaps in clocks: {intervals}; mean=4, worst={worst}")

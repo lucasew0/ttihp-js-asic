@@ -41,7 +41,7 @@ jobs:
                     if not any(child.tag in {"skipped", "failure", "error"} for child in case)}
           required = {"checkpoint_transport", "two_serial_peers", "leading_and_silent_peers",
                       "uart_8n1", "spi_mode0", "i2c_write_ack", "usb_ls_in_nak",
-                      "can_data_ack", "ethernet_frame"}
+                      "can_data_ack", "ethernet_frame", "equal_bandwidth_different_deadlines"}
           assert {"test_paired_" + name for name in required} <= passed, passed
           PY
 

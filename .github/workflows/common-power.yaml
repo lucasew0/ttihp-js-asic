@@ -1,0 +1,46 @@
+name: Common-clock VLIW and Loom power estimate
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/common-power.yaml','v02/physical/common_power.tcl']
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: thomasgilbert481/tt_um_loom
+          ref: d85d1b910dcb76a913155538a31eb9ebe440727e
+          path: loom
+          sparse-checkout: verilog
+      - uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          run-id: 51848165902
+          github-token: ${{ github.token }}
+          path: paired
+      - run: |
+          echo "PDK_VERSION=$(jq -r .PDK_VERSION paired/tt_submission/pdk.json)" >> "$GITHUB_ENV"
+          echo "PDK_SOURCE=$(jq -r .PDK_SOURCE paired/tt_submission/pdk.json)" >> "$GITHUB_ENV"
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: ${{ env.PDK_VERSION }}
+          pdk_root: /home/runner/pdk
+      - run: sudo apt-get update && sudo apt-get install -y opensta
+      - name: Same libraries, clock and vectorless switching assumptions
+        shell: bash
+        run: |
+          for name in tt_um_lucasew0_braavos_v02 tt_um_loom; do
+            export TOP=$name
+            if [[ $name == tt_um_loom ]]; then
+              export NETLIST=loom/verilog/tt_um_loom.nl.v
+            else
+              export NETLIST=paired/tt_submission/$name.v
+            fi
+            sha256sum "$NETLIST"
+            sta -exit v02/physical/common_power.tcl 2>&1 | tee "$name.log"
+            if grep -Eiq '^Error|not found.*black box|creating black box|unknown command|invalid command' "$name.log"; then exit 1; fi
+            grep '^Total ' "$name.log"
+          done

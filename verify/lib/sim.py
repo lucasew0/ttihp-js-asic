@@ -53,7 +53,7 @@ def build(files, top, defines=()):
             if way == "input":
                 code += f'void set_{n}(void *p, uint32_t v) {{ static_cast<MODEL *>(p)->{n} = v; }}\n'
         with open(os.path.join(t, "h.cpp"), "w") as f:
-            f.write(open(HARNESS).read().replace("HEADER", f'"V{top}.h"').replace("MODEL", f"V{top}").replace(
+            f.write(open(HARNESS).read().replace("HEADER", f'"V{top}.h"').replace("ROOT", f'"V{top}___024root.h"').replace("MODEL", f"V{top}").replace(
                 "PORTS\n", code.replace("MODEL", f"V{top}")))
         r = subprocess.run(["verilator", "--cc", "--build", "-j", "4", "-O3", "--x-assign", "unique",
                             "--x-initial", "unique", "-Wno-fatal", "--no-timing", "-Wno-lint", "-Wno-TIMESCALEMOD", "-CFLAGS", os.environ.get("VERIFY_OPT", "-O1") + " -fPIC", "-Mdir", "o",
@@ -94,6 +94,10 @@ class Sim:
         for f in ("destroy", "settle", "clock_"):
             getattr(self._lib, f).argtypes = [ctypes.c_void_p]
         d["_p"] = self._lib.make()
+        self._lib.state_size.argtypes, self._lib.state_size.restype = [ctypes.c_void_p], ctypes.c_uint32
+        self._lib.clocks.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        for f in ("state_get", "state_put"):
+            getattr(self._lib, f).argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 
     def __getattr__(self, n):
         try:
@@ -106,6 +110,18 @@ class Sim:
 
     def clock(self):
         self._lib.clock_(self._p)
+
+    def clocks(self, n):
+        self._lib.clocks(self._p, n)
+
+    def snapshot(self):
+        """The whole state, to be given back to `restore` of this same object."""
+        buf = ctypes.create_string_buffer(self._lib.state_size(self._p))
+        self._lib.state_get(self._p, buf)
+        return buf
+
+    def restore(self, buf):
+        self._lib.state_put(self._p, buf)
 
     def settle(self):
         self._lib.settle(self._p)

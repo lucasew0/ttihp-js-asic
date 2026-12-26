@@ -90,3 +90,56 @@ All 480 wrong turns in the program's state table, one at a time:
   that many states.
 - The first list of questions, tried on 331 wrong turns, missed 10, 5 of them real: with TDI held, the writable register could never be selected.
 - One TCK rate (375 kHz) and one phase; RTL simulation only. TDI changes only inside the scan that selects the register.
+
+## Protocols the chip was never designed for, drawn at random (Dec 26 2026): keep
+
+The idea is conboy's: [Vernier](https://github.com/conboy/vernier) freezes its chip and then writes firmware for the 45 sigrok
+protocols it was not designed with (45 of 45, also on an FPGA). We take the same list, but a hash of our frozen commit
+puts it in order, so nobody picks the easy ones, and each round does the next twelve (`verify/heldout/`). sigrok must read exactly
+what was sent. Chip: v0.1-merged (baf694d), unchanged. RTL simulation.
+
+| Protocol | What runs | Instructions |
+|---|---|---|
+| IEEE-488 (both kinds) and GPIB | eight data lines, ATN, EOI and the three-wire handshake; then Commodore's serial kind | 48, 34 |
+| HDMI CEC | a sender and a player that recognises its address and acknowledges | 48 |
+| DALI | a lamp controller and a lamp that answers queries | 46 |
+| TLC5620 | four digital-to-analogue converters | 12 |
+| MCS-48 | program memory bus, 100 fetches, address and data on the same lines | 38 |
+| TDM audio | eight channels of 16 bits at 48 kHz, from the chip's own memory | 14 |
+| SWIM | STM8 programmer and target: entry sequence, write, read, reset | 58 |
+| Wiegand | card reader, 26 bits with parity | 11 |
+| Z80 | instruction fetch, memory and I/O reads and writes | 21 |
+| On-off keying | an Oregon v3 style sensor message | 2 |
+| Commodore serial | a talker and a listener, with end-of-message signalling | 32 |
+
+| Runs | Result |
+|---|---|
+| Merged v0.1, fresh random data, normal host | 96 of 96 |
+| Merged v0.1, a host that pauses up to 400 us before every word | 28 of 28 |
+| The outside-clock version (patch 8) | 28 of 28 |
+| Control: one random pulse removed from the recording | 73 of 80 noticed |
+
+- Five of the twelve worked at the first run. The rest had mistakes in the test bench or the firmware, none in the chip. The one worth
+  remembering: an OUT with a side-set repeats the side-set while it waits for data, so on the Z80 bus the strobe fell before the data
+  came. A `wait txavail` in front cures it.
+- The lost pulses that nobody noticed were checked for five runs: handshake lines that the decoder ignores, or moments when it does not look.
+- Limits: the author of the firmware also worked on the chip. The host supplies parity bits. The SWIM target and the MCS-48 memory follow a
+  script. The Z80 has no address lines and one cycle length. Not run on the gates or on an FPGA.
+- Next: 33 protocols are left, in the order `python draw.py` prints.
+
+## Made-up protocols on the outside-clock version (Dec 26 2026)
+
+The stricter judge, fresh seeds, same programs on both chips, plus the outside clock for receiving with a clock line.
+
+| Set | merged v0.1 | with the outside clock |
+|---|---|---|
+| fastpc, 128 protocols | 104 | 106 |
+| evalpc, 240 protocols at ordinary speeds | 236 | 236, the same ones |
+
+The two it gains are clocked receives with 20 to 22 ns pulses. Too few to change the advice to leave it out.
+
+## Half-clock edges: a very short reset (Dec 26 2026)
+
+Codex pointed out that `braavos_halfedge` can come out of reset inverted if reset is high at one rising edge and gone before the next
+falling edge. True for the block alone (reproduced). It cannot happen in the chip: its reset comes from a flop, so it always lasts over
+a falling edge. 191,189 half-clock checks with one-clock resets from a flop: none wrong. Anyone who reuses the block must keep that.

@@ -997,3 +997,287 @@ async def test_paired_leading_and_silent_peers(dut):
             assert count < 2  # expected two pairs; a fault-only host would miss this
         else:
             assert status & 3 == 2 and (status >> 4) & 1 == leader
+
+# Pin-only protocol qualifications. These also run on the existing gate netlist.
+import wire_programs as FW
+from cocotb.triggers import FallingEdge
+
+
+async def configure_wire(host, program, divider, *, lanes=(), config=0, shift=0x77, tid=0):
+    await host.load_program(tid, program)
+    await host.write(D.thr_csr(tid, D.T_DIV), divider)
+    await host.write(D.thr_csr(tid, D.T_SHIFT), shift)
+    await host.write(D.thr_csr(tid, D.T_LANECFG), config)
+    for lane, pin in lanes:
+        await host.write(D.csr_addr(D.PINSEL_BASE + pin), D.pinsel_val(1, tid, lane))
+
+
+@cocotb.test()
+async def test_paired_uart_8n1(dut):
+    host = await reset_dut(dut)
+    await host.set_wheel([0, 1, 2, 3])
+    for tid in (0, 1):
+        await configure_wire(host, FW.uart_receiver(), 64, tid=tid, shift=0x177)
+        await host.write(D.thr_csr(tid, D.T_LANEIN0), tid)
+    dut.uio_ext_oe.value = 3
+    for a, b, stop in [(0x69, 0x69, 1), (0x96, 0x97, 1), (0xAB, 0xAB, 0)]:
+        dut.uio_ext_val.value = 3
+        await host.write(D.csr_addr(D.PAIR_CTRL), 0xff01)
+        await host.write(D.csr_addr(D.G_CTRL), 3)
+        for bit in range(-1, 9):
+            levels = 0 if bit == -1 else 3 * stop if bit == 8 else ((a >> bit) & 1) | (((b >> bit) & 1) << 1)
+            dut.uio_ext_val.value = levels
+            await ClockCycles(dut.clk, 521)  # independent 115,163 baud vs programmed 115,385
+        await ClockCycles(dut.clk, 1200)
+        status, count, first, second = await host.read(D.csr_addr(D.PAIR_STATUS), 4)
+        if stop:
+            assert sorted([first, second]) == sorted([a, b])
+            assert (status & 3, count) == (int(a != b), int(a == b))
+        else:
+            assert count == 0 and status & 11 == 0
+
+
+@cocotb.test()
+async def test_paired_spi_mode0(dut):
+    host = await reset_dut(dut)
+    await host.set_wheel([0, 1, 2, 3])
+    await configure_wire(host, FW.spi_exchange(), 2, lanes=[(0,0),(1,1),(3,3)], config=0xb80)
+    await host.write(D.thr_csr(0, D.T_LANEIN1), 2)
+    await host.write(D.thr_csr(0, D.T_TXDATA), 0xa6)
+    dut.uio_ext_oe.value = 4
+    async def peripheral():
+        previous, active, samples, edges = 1, False, [], []
+        for cycle in range(1500):
+            dut.uio_ext_val.value = ((0x39 >> max(0,7-len(samples))) & 1) << 2
+            await FallingEdge(dut.clk)
+            pins = int(dut.uio_in.value)
+            if not pins & 8:
+                clock = (pins >> 1) & 1
+                if active and not previous and clock:
+                    samples.append(pins & 1)
+                    edges.append(cycle)
+                previous, active = clock, True
+            elif active:
+                assert samples == [int(x) for x in f"{0xa6:08b}"]
+                assert all(b-a == 24 for a,b in zip(edges,edges[1:]))
+                return
+        raise AssertionError("SPI transfer did not finish")
+    task = cocotb.start_soon(peripheral())
+    await host.write(D.csr_addr(D.G_CTRL), 1)
+    await task
+    assert await host.read(D.thr_csr(0,D.T_RXDATA)) == 0x39
+
+
+@cocotb.test()
+async def test_paired_i2c_write_ack(dut):
+    host = await reset_dut(dut)
+    await host.set_wheel([0,1,2,3])
+    await configure_wire(host, FW.i2c_write(), 12, lanes=[(0,0),(1,1)], config=0x333)
+    async def target(ack_data):
+        prev, active, bits = 3, False, []
+        for cycle in range(6500):
+            await FallingEdge(dut.clk)
+            pins = int(dut.uio_in.value) & 3
+            assert int(dut.uio_oe.value) & int(dut.uio_out.value) & 3 == 0
+            if pins == 2 and prev == 3:
+                active = True
+            if active and pins & 2 and not prev & 2:
+                bits.append(pins & 1)
+            if active and prev & 2 and not pins & 2:
+                dut.uio_ext_low.value = int(len(bits) == 8 or (len(bits) == 17 and ack_data))
+            if active and prev == 2 and pins == 3:
+                expected = [int(i) for i in "10100000"]+[0]+[int(i) for i in "01011010"]+[int(not ack_data)]
+                assert bits == expected+[0], bits  # last SCL rise prepares STOP
+                return
+            prev = pins
+        raise AssertionError("No I2C STOP")
+    for ack in (True, False):
+        for byte in [0xa0,0x5a]:
+            await host.write(D.thr_csr(0,D.T_TXDATA), byte)
+        task = cocotb.start_soon(target(ack))
+        await host.write(D.csr_addr(D.G_CTRL), 1)
+        await task
+        assert await host.read(D.thr_csr(0,D.T_RXDATA)) == int(not ack)
+
+@cocotb.test()
+async def test_paired_can_data_ack(dut):
+    host = await reset_dut(dut)
+    await host.set_wheel([0,1,2,3])
+    # Pin 0 models the logical dominant/recessive bus after a transceiver.
+    await configure_wire(host, FW.can_base_data(0x123, b"\xff\x00"), 29,
+                         lanes=[(0,0)], config=0x111)
+    async def receiver():
+        for _ in range(1500):
+            await FallingEdge(dut.clk)
+            if int(dut.uio_in.value) & 1 == 0:
+                break
+        else:
+            raise AssertionError("No CAN start of frame")
+        await ClockCycles(dut.clk, 60)
+        bits, previous, run = [], None, 0
+        # Standard 11-bit ID, two data bytes and 15 CRC bits.
+        while len(bits) < 50 or run == 5:
+            bit = int(dut.uio_in.value) & 1
+            if run == 5:
+                assert bit != previous, "Missing stuff bit"
+                run = 1
+            else:
+                bits.append(bit)
+                run = run + 1 if bit == previous else 1
+            previous = bit
+            await ClockCycles(dut.clk, 120)
+        field = lambda seq: int("".join(map(str, seq)), 2)
+        assert bits[0] == 0 and field(bits[1:12]) == 0x123 and field(bits[12:15]) == 0
+        assert field(bits[15:19]) == 2 and field(bits[19:35]) == 0xff00
+        dividend = field(bits)
+        while dividend.bit_length() > 15:
+            dividend ^= 0xc599 << (dividend.bit_length()-16)
+        assert dividend == 0, "Invalid CAN frame CRC"
+        assert int(dut.uio_in.value) & 1  # CRC delimiter
+        await ClockCycles(dut.clk, 60)
+        dut.uio_ext_low.value = 1
+        await ClockCycles(dut.clk, 120)
+        dut.uio_ext_low.value = 0
+        for _ in range(8):
+            await ClockCycles(dut.clk, 120)
+            assert int(dut.uio_in.value) & 1
+    task = cocotb.start_soon(receiver())
+    await host.write(D.csr_addr(D.G_CTRL), 1)
+    await task
+    assert (await host.read(D.thr_csr(0,D.T_TXDATA))) & 7 == 1
+    assert await host.read(D.thr_csr(0,D.T_RXDATA)) == 0
+
+
+@cocotb.test()
+async def test_paired_usb_ls_in_nak(dut):
+    host = await reset_dut(dut)
+    await host.set_wheel([0,1,2,3])
+    await configure_wire(host, FW.usb_in(127, 1), 9, lanes=[(0,0),(1,1)])
+    # Lane 0 is D- on this low-speed logical J/K interface.
+    dut.uio_ext_low.value = 2
+    async def device():
+        for _ in range(1500):
+            await FallingEdge(dut.clk)
+            if int(dut.uio_oe.value) & 3 == 3:
+                break
+        else:
+            raise AssertionError("No USB token")
+        # Compensate for external idle pulldown while the host drives the pair.
+        dut.uio_ext_low.value = 0
+        await ClockCycles(dut.clk, 20)
+        previous, packet = 1, []
+        while len(packet) < 45:
+            pair = int(dut.uio_out.value) & 3
+            if pair == 0:
+                break
+            assert pair in (1,2)
+            level = pair & 1
+            packet.append(int(previous == level))
+            previous = level
+            await ClockCycles(dut.clk, 40)
+        assert packet[:8] == [0]*7+[1]
+        data, ones = [], 1
+        for bit in packet[8:]:
+            if ones == 6:
+                assert bit == 0
+                ones = 0
+            else:
+                data.append(bit)
+                ones = ones + 1 if bit else 0
+        # Independent CRC5 residue across the 11 token bits and transmitted check bits.
+        field = lambda seq: sum(b << i for i,b in enumerate(seq))
+        assert len(data) == 24 and field(data[:8]) == 0x69
+        assert field(data[8:19]) == 0xff
+        residue = 31
+        for bit in data[8:]:
+            top = (residue >> 4) ^ bit
+            residue = ((residue << 1) & 31) ^ (5 if top else 0)
+        assert residue == 0x0c
+        await ClockCycles(dut.clk, 40)
+        assert int(dut.uio_out.value) & 3 == 0
+        await ClockCycles(dut.clk, 40)
+        assert int(dut.uio_out.value) & 3 == 1
+        await ClockCycles(dut.clk, 40)
+        assert int(dut.uio_oe.value) & 3 == 0
+        dut.uio_ext_oe.value = 3
+        dut.uio_ext_val.value = 1
+        await ClockCycles(dut.clk, 80)
+        level = 1
+        for byte in (0x80,0x5a):  # SYNC, NAK PID
+            for i in range(8):
+                level ^= 1 - ((byte >> i) & 1)
+                dut.uio_ext_val.value = 1 if level else 2
+                await ClockCycles(dut.clk,40)
+        dut.uio_ext_val.value = 0
+        await ClockCycles(dut.clk,80)
+        dut.uio_ext_val.value = 1
+    task = cocotb.start_soon(device())
+    await host.write(D.csr_addr(D.G_CTRL), 1)
+    await task
+    assert await host.read(D.thr_csr(0,D.T_TXDATA)) & 7 == 1
+    raw = await host.read(D.thr_csr(0,D.T_RXDATA))
+    levels = [0]+[(raw >> i) & 1 for i in range(14,-1,-1)]
+    prev, received = 1, []
+    for level in levels:
+        received.append(int(prev == level))
+        prev = level
+    assert received[:8] == [0]*7+[1] and sum(b<<i for i,b in enumerate(received[8:])) == 0x5a, hex(raw)
+
+
+@cocotb.test()
+async def test_paired_ethernet_frame(dut):
+    """Stream an entire Ethernet frame from byte-engine SRAM through the real FIFO."""
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sw"))
+    from braavos.byteasm import assemble
+    host = await reset_dut(dut)
+    await host.set_wheel([0,1,2], exact_issue_periods={0:3})
+    program = V02Asm()
+    program.insn(tx="PULL")
+    program.label("bit")
+    program.insn(tx="DIFF_PEEK", oe="DIFF_DRV")
+    program.jflag("TSR_HAS","bit", tx="DIFF_SHIFT")
+    program.halt(tx="IDLE_DIFF")
+    await configure_wire(host, program, 0, lanes=[(0,0),(1,1)], shift=0x3ff)
+    mac = bytes.fromhex("ffffffffffff02000000000188b5") + bytes(range(46))
+    frame = b"\x55"*7+b"\xd5"+mac+zlib.crc32(mac).to_bytes(4,"little")
+    words = [int.from_bytes(frame[i:i+2],"little") for i in range(0,len(frame),2)]
+    for word in words[:4]:
+        await host.write(D.thr_csr(0,D.T_TXDATA),word)
+    feeder, _ = assemble(f"""
+        li r1, 256
+        ldi r2, {len(words)-4}
+    poll: in r3, 0
+        andi r3, 8
+        bne poll
+        ld r4, [r1]
+        out r4, 7
+        addi r1, r1, 1
+        addi r2, r2, -1
+        cmpi r2, 0
+        bne poll
+        halt
+    """)
+    await host.write(0,feeder)
+    await host.write(256,words[4:])
+    async def peer():
+        levels = []
+        for _ in range(5000):
+            await FallingEdge(dut.clk)
+            if int(dut.uio_oe.value) & 3 == 3:
+                levels.append(int(dut.uio_out.value) & 3)
+            elif levels:
+                break
+        assert len(levels) == 6*8*len(frame), len(levels)
+        bits = []
+        for i in range(0,len(levels),6):
+            half, other = levels[i], levels[i+3]
+            assert half in (1,2) and other == 3-half
+            assert levels[i:i+6] == [half]*3+[other]*3
+            bits.append(other & 1)
+        rx = bytes(sum(bits[i+k]<<k for k in range(8)) for i in range(0,len(bits),8))
+        assert rx[:8] == b"\x55"*7+b"\xd5" and rx[8:-4] == mac
+        assert zlib.crc32(rx[8:]) == 0x2144df1c
+    task = cocotb.start_soon(peer())
+    await host.write(D.csr_addr(D.G_CTRL),0x101)
+    await task

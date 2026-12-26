@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
+PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_halfedge.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
 
 # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
 # SIM also skips the macro's blackbox declaration in src/sram_bb.v.

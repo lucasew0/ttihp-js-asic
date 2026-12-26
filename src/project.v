@@ -164,6 +164,8 @@ module tt_um_lucasew0_braavos (
   wire [15:0] e_rdata [0:3];
   wire [3:0]  e_out   [0:3];
   wire [3:0]  e_oe    [0:3];
+  wire [3:0]  e_lout  [0:3];
+  wire [3:0]  e_loe   [0:3];
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
@@ -172,13 +174,13 @@ module tt_um_lucasew0_braavos (
   reg [15:0] timer;
 
   // Input sources for the lane crossbar
-  wire [5:0]  uo_proto;
+  wire [5:0]  uo_proto, uo_loop;      // the output-only pins, and the same as heard inside the chip
   // 0-7 uio, 8-13 uo loopback, 16-20 ui, 21-24 logic cells, 25-28 signal flags, 31 always 0
   reg  [3:0]  cell_q;
   reg  [3:0]  sig;
   wire [3:0]  sig_set [0:3];
   wire [3:0]  sig_clr [0:3];
-  wire [31:0] src_vec = {3'd0, sig, cell_q, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
+  wire [31:0] src_vec = {3'd0, sig, cell_q, ui_s2[4:0], 2'd0, uo_loop, uio_s2};
 
   genvar ge;
   generate
@@ -195,7 +197,7 @@ module tt_um_lucasew0_braavos (
           .pc_o(e_pc[ge]), .running(e_running[ge]), .long_prog(e_long[ge]), .instr(e_instr[ge]),
           .timer_lo(timer[7:0]),
           .sig(sig), .sig_set(sig_set[ge]), .sig_clr(sig_clr[ge]),
-          .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
@@ -260,6 +262,11 @@ module tt_um_lucasew0_braavos (
   assign uio_out  = p_out[7:0];
   assign uio_oe   = p_oe[7:0];
   // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+  generate
+    for (gp = 8; gp < 14; gp = gp + 1) begin : g_loop
+      assign uo_loop[gp-8] = pinsel[gp][5] ? pinsel[gp][4] & cell_q[pinsel[gp][1:0]] : pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_lout[pinsel[gp][3:2]][pinsel[gp][1:0]]);
+    end
+  endgenerate
   assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
                      pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
 

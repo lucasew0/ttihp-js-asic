@@ -45,13 +45,11 @@ def shift_cfg(tx_bits=8, rx_bits=8, tx_lsb=True, rx_lsb=True, autopull=True, aut
 
 
 def code_cfg(tx="raw", rx="raw", stuff_n=5, ones_only=False, tx_stuff=False, rx_destuff=False,
-             manchester_thomas=False, dpll=False, dpll_lane=0, stuff_pad=0):
-    """stuff_pad: ticks that a stuffed bit gets on top of its OUT or IN, for loops with a jump (0 to 3)"""
+             manchester_thomas=False, dpll=False, dpll_lane=0):
     c = {"raw": 0, "nrzi": 1, "manchester": 2}
     return (c[tx] | (c[rx] << 2) | (((stuff_n - 1) & 7) << 4) | (int(ones_only) << 7)
             | (int(tx_stuff) << 8) | (int(rx_destuff) << 9) | (int(manchester_thomas) << 10)
-            | (int(dpll) << 11) | ((dpll_lane & 3) << 12)
-            | ((stuff_pad & 3) << 14))
+            | (int(dpll) << 11) | ((dpll_lane & 3) << 12))
 
 
 def lane_cfg(lanes):

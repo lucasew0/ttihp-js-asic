@@ -5,8 +5,8 @@ like the Verilog. It is used three ways: Hypothesis fuzzes the chip against it, 
 the same code on symbolic values to prove that the Verilog agrees for every state and input, and
 the mutation run counts what each of those catches.
 
-`fixes=False` is the chip at v0.1-baseline (a477263); True adds stuff_pad, half-mode clock recovery
-and the differential Manchester fix."""
+`fixes=False` is the chip at v0.1-baseline (a477263); True adds stuffed bits as long as the loop,
+half-mode clock recovery, the differential Manchester fix and flags that survive a clear."""
 
 from dataclasses import dataclass, field
 
@@ -67,6 +67,14 @@ class State:
     div: int = 1            # clocks to the next tick
     frac: int = 0
     lin_d: int = 0          # lanes one clock ago
+    tx_gap: int = 0         # ticks since the last coded bit, for the length of a stuffed one
+    tx_wait: int = 0        # the last gap between two of them
+    tx_seen: int = 0        # a coded bit came before, and nothing stalled since
+    tx_timed: int = 0       # tx_wait holds a gap
+    rx_gap: int = 0
+    rx_wait: int = 0
+    rx_seen: int = 0
+    rx_timed: int = 0
 
 
 @dataclass
@@ -183,9 +191,13 @@ class Engine:
         if not s.run:
             return act
         op = field_(instr, 13, 3)
+        self.gaps = s.tx_gap, s.rx_gap
+        if self.fixes and self.ticking():
+            s.tx_gap = pick(s.tx_gap == 31, 31, s.tx_gap + 1)
+            s.rx_gap = pick(s.rx_gap == 31, 31, s.rx_gap + 1)
         if s.delay != 0:
             if self.ticking():
-                s.delay = (s.delay - 1) & 7
+                s.delay = (s.delay - 1) & 31
             return act
         if op == WAIT:                      # polls every clock, ticks do not matter
             self.op_wait(instr, lin, fifo, act)
@@ -214,6 +226,11 @@ class Engine:
             else:
                 s.pc = self.next_pc()
         return act
+
+    def stalled(self):
+        """Time was lost, so the ticks up to the next coded bit say nothing about the loop."""
+        if self.fixes:
+            self.s.tx_seen = self.s.rx_seen = 0
 
     def side_set(self, instr):
         s, how, lane = self.s, field_(instr, 11, 2), field_(self.cfg.ss, 0, 2)
@@ -275,6 +292,7 @@ class Engine:
                 self.side_set(instr)
             if source <= 1:
                 s.rx_level = now
+            self.stalled()
             act.resync = bit(instr, 6)
             s.delay = field_(instr, 8, 3)
             s.pc = self.next_pc()
@@ -291,10 +309,13 @@ class Engine:
         if s.half == 0:
             if bit(cfg.shift, 10) and s.tx_cnt == 0:
                 if fifo.tx_empty:
+                    self.stalled()
                     s.delay = 0             # starved: the same instruction again at the next tick
                     return
                 act.tx_pop = 1
                 s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
+            if self.fixes:
+                s.tx_wait, s.tx_timed = pick(s.tx_seen, self.gaps[0], s.tx_wait), s.tx_timed | s.tx_seen
             data = pick(bit(cfg.shift, 8), s.tsr & 1, s.tsr >> 15)
             ones_only = bit(cfg.code, 7)
             limit = field_(cfg.code, 4, 3) + 1
@@ -324,9 +345,11 @@ class Engine:
             s.half = 0
         s.lanes = put(s.lanes, lane, level)
         s.lanes = pick(bit(cfg.ss, 2), put(s.lanes, other, level ^ 1), s.lanes)
+        if self.fixes:
+            s.tx_seen, s.tx_gap = 1, 0
         if stuffed:
             if self.fixes:
-                s.delay = (s.delay + field_(cfg.code, 14, 2)) & 7
+                s.delay = pick(s.tx_timed, s.tx_wait, s.delay)
             return
         act.tx_crc = (bit(instr, 3), b)
         s.tsr = pick(bit(cfg.shift, 8), s.tsr >> 1, (s.tsr << 1) & 0xFFFF)
@@ -344,6 +367,10 @@ class Engine:
         b = level
         if bit(instr, 5):
             code = field_(cfg.code, 2, 2)
+            second = pick(code == MANCHESTER, s.half, 0)
+            if self.fixes:
+                timed = s.rx_seen & (second ^ 1)
+                s.rx_wait, s.rx_timed = pick(timed, self.gaps[1], s.rx_wait), s.rx_timed | timed
             if code == MANCHESTER:
                 if s.half == 0:
                     s.first_half, s.half = level, 1
@@ -357,6 +384,8 @@ class Engine:
                 if code == NRZI:
                     b = level ^ s.rx_level ^ 1
                     s.rx_level = level
+            if self.fixes:
+                s.rx_seen, s.rx_gap = 1, 0
             ones_only = bit(cfg.code, 7)
             limit = field_(cfg.code, 4, 3) + 1
             stuffed = bit(cfg.code, 9) & pick(s.rx_run == limit, 1, 0)
@@ -367,7 +396,7 @@ class Engine:
             s.rx_last = b
             if stuffed:
                 if self.fixes:
-                    s.delay = (s.delay + field_(cfg.code, 14, 2)) & 7
+                    s.delay = pick(s.rx_timed, s.rx_wait, s.delay)
                 return
         # a data bit
         s.rsr = pick(bit(cfg.shift, 9), (s.rsr >> 1) | (b << 15), ((s.rsr << 1) | b) & 0xFFFF)
@@ -425,12 +454,14 @@ class Engine:
                 s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
             elif block:
                 s.delay = 0
+                self.stalled()
                 return
         elif sub == 1:                                  # PUSH
             if self.push(rx_word(cfg, s.rsr, s.rx_cnt), fifo, act, block ^ 1):
                 s.rx_cnt = 0
             elif block:
                 s.delay = 0
+                self.stalled()
                 return
         elif sub == 2:                                  # IRQ
             s.irq = 1
@@ -456,6 +487,7 @@ class Engine:
         s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
         s.div, s.frac = 1, 0
         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
+        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = 0
 
     def write(self, addr, v, events):
         """A register write; it wins over what the program does to the same register in that clock, except
@@ -474,7 +506,7 @@ class Engine:
         elif addr == 5:
             c.shift = v & 0xFFF
         elif addr == 6:
-            c.code = v & (0xFFFF if self.fixes else 0x3FFF)
+            c.code = v & 0x3FFF
         elif addr == 7:
             c.lane = v
         elif addr == 8:

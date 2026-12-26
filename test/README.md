@@ -6,6 +6,7 @@ host SPI port.
 | File | What it covers |
 |---|---|
 | `test.py` | host port, stores, CRC unit, UART, SPI mode 0, I2C target |
+| `test_stuffing.py` | bit stuffing sent and received in loops of 2 to 32 ticks, and what a longer loop does |
 | `test_usb_ls.py` | low-speed USB: listen, send, act as a device (a mouse that a host enumerates) |
 | `test_eth10.py` | 10BASE-T Ethernet: listen, send, act as a station (answers ARP) |
 | `test_can.py` | CAN 2.0 A/B at 500 kbit/s and 1 Mbit/s: listen, send, arbitrate, act as a node (acknowledges, answers an OBD-II request) |

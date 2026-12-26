@@ -177,7 +177,7 @@ async def sniff(dut, packets, jump=False, **kw):
     if jump:
         await h.setup_engine(RX, assemble(USB_RX_JUMP), div=BIT_CLOCKS // 4,
                              shift=R.shift_cfg(rx_bits=8, autopush=True, autopull=False),
-                             code=R.code_cfg(rx="nrzi", stuff_n=6, ones_only=True, rx_destuff=True, stuff_pad=1),
+                             code=R.code_cfg(rx="nrzi", stuff_n=6, ones_only=True, rx_destuff=True),
                              lanein0=R.lane_in(R.ui(0), R.ui(1)))
     words, _ = basm(SNIFFER, consts={"LOG": LOG})
     size = sum(len(p) + 2 for p in packets)               # SYNC, packet, mark
@@ -237,7 +237,7 @@ async def test_usb_listen_at_the_limits(dut, ppm):
 
 @cocotb.test()
 async def test_usb_listen_with_a_jump(dut):
-    """Destuffing in a loop with a jump: stuff_pad gives a stuffed bit the jump's tick."""
+    """Destuffing in a loop with a jump: a stuffed bit lasts as long as the whole loop."""
     sent = traffic(4)
     check_sniffed(await sniff(dut, sent, jump=True), sent)
 
@@ -333,8 +333,8 @@ async def test_usb_hardware_stuffing(dut):
 
 @cocotb.test()
 async def test_usb_hardware_stuffing_with_a_jump(dut):
-    """The replay repeats the OUT but not the JMP, so stuff_pad gives a stuffed bit the JMP's tick."""
-    want, bits, worst = await stuffed_line(dut, STUFF_LOOP, STUFF_HEAVY, stuff_pad=1)
+    """The replay repeats the OUT but not the JMP, yet the stuffed bit lasts as long as the others."""
+    want, bits, worst = await stuffed_line(dut, STUFF_LOOP, STUFF_HEAVY)
     assert len(bits) > 80 and bits == want and worst < 5, f"an interval is {worst:.0f} ns off"
 
 

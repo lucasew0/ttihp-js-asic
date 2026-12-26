@@ -69,7 +69,7 @@ fields = [["TX", 1, 0, "rw", "0 raw, 1 NRZI, 2 Manchester"], ["RX", 3, 2, "rw", 
   ["STUFF_N", 6, 4, "rw", "stuff after this many equal bits, minus 1"], ["ONES_ONLY", 7, 7, "rw", "count only ones (USB), else either level (CAN)"],
   ["TX_STUFF", 8, 8, "rw", "insert stuffed bits; the MODE instruction changes it too"], ["RX_DESTUFF", 9, 9, "rw", "remove stuffed bits; the MODE instruction changes it too"],
   ["THOMAS", 10, 10, "rw", "Manchester polarity: 0 is IEEE 802.3, 1 is G. E. Thomas"], ["DPLL", 11, 11, "rw", "edges on DPLL_LANE restart the tick"],
-  ["DPLL_LANE", 13, 12, "rw", ""], ["STUFF_PAD", 15, 14, "rw", "ticks that a stuffed bit lasts longer than its OUT or IN (not in a477263)"]]
+  ["DPLL_LANE", 13, 12, "rw", ""]]
 
 [[blocks.engine.regs]]
 name = "LANECFG"

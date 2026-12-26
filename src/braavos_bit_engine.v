@@ -62,7 +62,7 @@ module braavos_bit_engine (
   reg [15:0] cfg_div_int;
   reg [7:0]  cfg_div_frac;
   reg [11:0] cfg_shift;     // [3:0] tx thr, [7:4] rx thr, [8] tx lsb, [9] rx lsb, [10] autopull, [11] autopush
-  reg [15:0] cfg_code;      // see docs
+  reg [13:0] cfg_code;      // see docs
   reg [15:0] cfg_lane;      // per lane: [0] od [1] inv_out [2] inv_in [3] oe
   reg [4:0]  cfg_in0, cfg_in1, cfg_in2, cfg_in3;
   reg [3:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode
@@ -86,7 +86,6 @@ module braavos_bit_engine (
   wire       dpll_en  = cfg_code[11];
   wire [1:0] dpll_lane= cfg_code[13:12];
   wire       dpll_half= cfg_ss[3];
-  wire [1:0] stuff_pad= cfg_code[15:14];   // ticks a stuffed bit lasts longer than its OUT or IN
 
   assign lane_in_sel = {cfg_in3, cfg_in2, cfg_in1, cfg_in0};
 
@@ -94,7 +93,7 @@ module braavos_bit_engine (
   // Datapath state
   // ------------------------------------------------------------------
   reg [5:0]  pc;
-  reg [2:0]  dly_cnt;
+  reg [4:0]  dly_cnt;
   reg        phase;          // Manchester half-bit phase
   reg        m_bit, m_stuff; // Manchester TX: bit and stuff decision held across phases
   reg        man_s0;         // Manchester RX: first-half sample
@@ -104,6 +103,12 @@ module braavos_bit_engine (
   reg [3:0]  lane_val;
   reg [3:0]  tx_run, rx_run;
   reg        tx_last, rx_last, rx_prev;
+  // A stuffed bit repeats only its OUT or IN, but must last as long as a pass through the whole loop.
+  // So the ticks between one coded bit and the next are counted, and a stuffed bit waits that long.
+  reg [4:0]  tx_gap, rx_gap;       // ticks since the last coded bit, 31 at most
+  reg [4:0]  tx_wait, rx_wait;     // the last gap between two bits
+  reg        tx_seen, rx_seen;     // counting since a coded bit, and nothing has stalled
+  reg        tx_timed, rx_timed;   // tx_wait, rx_wait hold a gap
   reg        rflx_hit, rflx_val, coll, err, irq_f, doorbell;
   reg [15:0] div_cnt;
   reg [7:0]  frac_acc;
@@ -265,7 +270,7 @@ module braavos_bit_engine (
   // Next-state logic
   // ------------------------------------------------------------------
   reg [5:0]  pc_n;
-  reg [2:0]  dly_n;
+  reg [4:0]  dly_n;
   reg        phase_n, m_bit_n, m_stuff_n, man_s0_n;
   reg [7:0]  x_n, y_n;
   reg [15:0] tsr_n, rsr_n;
@@ -273,6 +278,8 @@ module braavos_bit_engine (
   reg [3:0]  lane_n;
   reg [3:0]  tx_run_n, rx_run_n;
   reg        tx_last_n, rx_last_n, rx_prev_n;
+  reg [4:0]  tx_gap_n, rx_gap_n, tx_wait_n, rx_wait_n;
+  reg        tx_seen_n, rx_seen_n, tx_timed_n, rx_timed_n;
   reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n;
   reg        resync;
   reg        stuff_en_tx_n, stuff_en_rx_n;
@@ -286,7 +293,7 @@ module braavos_bit_engine (
   integer    ri;
 
   wire flags_w = csr_we && (csr_addr == 5'd14);
-  wire issue = run && (dly_cnt == 3'd0) && (tick || (op == OP_WAIT));
+  wire issue = run && (dly_cnt == 5'd0) && (tick || (op == OP_WAIT));
 
   always @* begin
     pc_n = pc; dly_n = dly_cnt; phase_n = phase; m_bit_n = m_bit; m_stuff_n = m_stuff;
@@ -308,8 +315,13 @@ module braavos_bit_engine (
     eff_tsr = tsr; eff_cnt = tx_cnt; new_rsr = rsr; new_cnt = rx_cnt; aligned = 16'd0;
     ld_val = 8'd0;
 
-    if (run && tick && dly_cnt != 3'd0)
-      dly_n = dly_cnt - 3'd1;
+    tx_gap_n = tx_gap; tx_wait_n = tx_wait; tx_seen_n = tx_seen; tx_timed_n = tx_timed;
+    rx_gap_n = rx_gap; rx_wait_n = rx_wait; rx_seen_n = rx_seen; rx_timed_n = rx_timed;
+    if (tick) begin
+      if (dly_cnt != 5'd0) dly_n = dly_cnt - 5'd1;
+      if (tx_gap != 5'd31) tx_gap_n = tx_gap + 5'd1;
+      if (rx_gap != 5'd31) rx_gap_n = rx_gap + 5'd1;
+    end
 
     if (issue) begin
       // Side-set (on the first phase of an instruction; WAIT only when it completes)
@@ -335,7 +347,8 @@ module braavos_bit_engine (
           if (wait_true) begin
             resync = w_resync;
             if (w_src == 4'd0 || w_src == 4'd1) rx_prev_n = lin[w_lane];
-            dly_n = dly;
+            tx_seen_n = 1'b0; rx_seen_n = 1'b0;
+            dly_n = {2'd0, dly};
             pc_n  = next_pc_seq;
           end
         end
@@ -347,6 +360,7 @@ module braavos_bit_engine (
               need_load = (tx_cnt == 5'd0) && autopull && (phase == 1'b0);
               if (need_load && txf_empty) begin
                 // stall: retry on the next tick
+                tx_seen_n = 1'b0; rx_seen_n = 1'b0;
               end else begin
                 if (need_load) begin
                   txf_pop = 1'b1;
@@ -355,6 +369,7 @@ module braavos_bit_engine (
                 end
                 data_bit = tx_lsb ? eff_tsr[0] : eff_tsr[15];
                 if (phase == 1'b0) begin
+                  if (tx_seen) begin tx_wait_n = tx_gap; tx_timed_n = 1'b1; end
                   is_stuff = tx_stuff && (tx_run == stuff_n);
                   line_bit = is_stuff ? (ones_only ? 1'b0 : ~tx_last) : data_bit;
                   // run-length tracker
@@ -371,15 +386,16 @@ module braavos_bit_engine (
                   lane_n[a_lane] = man_pol ? line_bit : ~line_bit;
                   m_bit_n = line_bit; m_stuff_n = is_stuff;
                   phase_n = 1'b1;
-                  dly_n   = dly;          // replay for the second half
+                  dly_n   = {2'd0, dly};          // replay for the second half
                 end else begin
                   if (tx_code == CODE_MAN)       lane_n[a_lane] = man_pol ? ~line_bit : line_bit;
                   else if (tx_code == CODE_NRZI) lane_n[a_lane] = line_bit ? lane_val[a_lane] : ~lane_val[a_lane];
                   else                           lane_n[a_lane] = line_bit;
                   phase_n = 1'b0;
-                  dly_n   = dly;
+                  dly_n   = {2'd0, dly};
+                  tx_seen_n = 1'b1; tx_gap_n = 5'd0;
                   if (is_stuff) begin
-                    dly_n = dly + {1'b0, stuff_pad};
+                    if (tx_timed_n) dly_n = tx_wait_n;
                   end else begin
                     tsr_n    = tx_lsb ? {1'b0, eff_tsr[15:1]} : {eff_tsr[14:0], 1'b0};
                     tx_cnt_n = (eff_cnt == 5'd0) ? 5'd0 : eff_cnt - 5'd1;
@@ -390,24 +406,25 @@ module braavos_bit_engine (
                 if (cfg_ss[2]) lane_n[a_lane ^ 2'd1] = ~lane_n[a_lane];
               end
             end
-            2'd1: begin lane_n[a_lane] = 1'b0; dly_n = dly; pc_n = next_pc_seq; end
-            2'd2: begin lane_n[a_lane] = 1'b1; dly_n = dly; pc_n = next_pc_seq; end
+            2'd1: begin lane_n[a_lane] = 1'b0; dly_n = {2'd0, dly}; pc_n = next_pc_seq; end
+            2'd2: begin lane_n[a_lane] = 1'b1; dly_n = {2'd0, dly}; pc_n = next_pc_seq; end
             default: begin
               lane_n[a_lane] = rflx_hit ? rflx_val : 1'b1;
-              dly_n = dly; pc_n = next_pc_seq;
+              dly_n = {2'd0, dly}; pc_n = next_pc_seq;
             end
           endcase
         end
 
         // ---------------------------------------------------------- IN
         OP_IN: begin
-          dly_n = dly;
+          dly_n = {2'd0, dly};
           // collision: lane driven/released high but the wire reads low
           if ((l_od[a_lane] | l_oe[a_lane]) && lane_val[a_lane] && !lin[a_lane])
             coll_n = 1'b1;
           if (!arg[5]) begin
             b = lin[a_lane]; accept = 1'b1;
           end else if (rx_code == CODE_MAN && phase == 1'b0) begin
+            if (rx_seen) begin rx_wait_n = rx_gap; rx_timed_n = 1'b1; end
             man_s0_n = lin[a_lane];
             phase_n  = 1'b1;          // replay for the second half
           end else begin
@@ -421,6 +438,8 @@ module braavos_bit_engine (
             end else begin
               b = lin[a_lane];
             end
+            if (rx_seen && rx_code != CODE_MAN) begin rx_wait_n = rx_gap; rx_timed_n = 1'b1; end
+            rx_seen_n = 1'b1; rx_gap_n = 5'd0;
             is_stuff = rx_dstuf && (rx_run == stuff_n);
             if (is_stuff && (ones_only ? b : (b == rx_last))) err_n = 1'b1;
             if (ones_only) rx_run_n = b ? rx_run + 4'd1 : 4'd0;
@@ -447,8 +466,8 @@ module braavos_bit_engine (
               rx_cnt_n = 5'd0;
             end
             pc_n = next_pc_seq;
-          end else if (is_stuff) begin
-            dly_n = dly + {1'b0, stuff_pad};
+          end else if (is_stuff && rx_timed_n) begin
+            dly_n = rx_wait_n;
           end
           // otherwise: Manchester first half or a stuff bit; the instruction replays
         end
@@ -457,7 +476,7 @@ module braavos_bit_engine (
         OP_SET: begin
           for (k = 0; k < 4; k = k + 1)
             if (arg[4 + k]) lane_n[k] = arg[k];
-          dly_n = dly; pc_n = next_pc_seq;
+          dly_n = {2'd0, dly}; pc_n = next_pc_seq;
         end
 
         // ---------------------------------------------------------- LD
@@ -466,12 +485,12 @@ module braavos_bit_engine (
           ld_val  = (instr[11:10] == 2'd0) ? arg : (instr[11:10] == 2'd1) ? aligned[7:0] : {3'd0, rx_cnt};
           if (instr[12] == 1'b0) x_n = ld_val;
           else                   y_n = ld_val;
-          dly_n = 3'd0; pc_n = next_pc_seq;
+          dly_n = 5'd0; pc_n = next_pc_seq;
         end
 
         // ---------------------------------------------------------- CTL
         OP_CTL: begin
-          dly_n = dly; pc_n = next_pc_seq;
+          dly_n = {2'd0, dly}; pc_n = next_pc_seq;
           case (arg[7:4])
             4'd0: begin // PULL
               if (!txf_empty) begin
@@ -479,14 +498,16 @@ module braavos_bit_engine (
                 tsr_n = tx_align(txf_head, tx_thr, tx_lsb);
                 tx_cnt_n = tx_thr;
               end else if (arg[0]) begin
-                pc_n = pc; dly_n = 3'd0;     // block
+                pc_n = pc; dly_n = 5'd0;     // block
+                tx_seen_n = 1'b0; rx_seen_n = 1'b0;
               end
             end
             4'd1: begin // PUSH
               if (!rxf_full) begin
                 rxf_push = 1'b1; rxf_wdata = rx_align(rsr, rx_cnt, rx_lsb); rx_cnt_n = 5'd0;
               end else if (arg[0]) begin
-                pc_n = pc; dly_n = 3'd0;
+                pc_n = pc; dly_n = 5'd0;
+                tx_seen_n = 1'b0; rx_seen_n = 1'b0;
               end else begin
                 err_n = 1'b1;
               end
@@ -508,7 +529,7 @@ module braavos_bit_engine (
           endcase
         end
 
-        default: begin dly_n = dly; pc_n = next_pc_seq; end
+        default: begin dly_n = {2'd0, dly}; pc_n = next_pc_seq; end
       endcase
     end
   end
@@ -525,14 +546,16 @@ module braavos_bit_engine (
       run <= 1'b0;
       cfg_start <= 6'd0; cfg_wrap_top <= 6'd63; cfg_wrap_bot <= 6'd0;
       cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0;
-      cfg_shift <= 12'd0; cfg_code <= 16'd0; cfg_lane <= 16'd0;
+      cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
       cfg_in0 <= 5'd0; cfg_in1 <= 5'd0; cfg_in2 <= 5'd0; cfg_in3 <= 5'd0;
       cfg_ss <= 4'd0;
       for (ri = 0; ri < 4; ri = ri + 1) begin
         rf_mask[ri] <= 8'd0; rf_match[ri] <= 8'd0; rf_ctl[ri] <= 8'd0;
       end
-      pc <= 6'd0; dly_cnt <= 3'd0; phase <= 1'b0; m_bit <= 1'b0; m_stuff <= 1'b0; man_s0 <= 1'b0;
+      pc <= 6'd0; dly_cnt <= 5'd0; phase <= 1'b0; m_bit <= 1'b0; m_stuff <= 1'b0; man_s0 <= 1'b0;
       x_reg <= 8'd0; y_reg <= 8'd0; tsr <= 16'd0; rsr <= 16'd0; tx_cnt <= 5'd0; rx_cnt <= 5'd0;
+      tx_gap <= 5'd0; rx_gap <= 5'd0; tx_wait <= 5'd0; rx_wait <= 5'd0;
+      tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
       div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
@@ -544,6 +567,8 @@ module braavos_bit_engine (
       man_s0 <= man_s0_n; x_reg <= x_n; y_reg <= y_n; tsr <= tsr_n; rsr <= rsr_n;
       tx_cnt <= tx_cnt_n; rx_cnt <= rx_cnt_n; lane_val <= lane_n;
       tx_run <= tx_run_n; rx_run <= rx_run_n; tx_last <= tx_last_n; rx_last <= rx_last_n;
+      tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
+      tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
       err <= err_n; irq_f <= irq_n; run <= run_n;
       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
@@ -562,9 +587,10 @@ module braavos_bit_engine (
 
       // ---------------- start / stop (override execution)
       if (do_start) begin
-        run <= 1'b1; pc <= cfg_start; dly_cnt <= 3'd0; phase <= 1'b0;
+        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0;
         div_cnt <= 16'd1; frac_acc <= 8'd0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
+        tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       end else if (do_stop) begin
         run <= 1'b0;
       end
@@ -577,7 +603,7 @@ module braavos_bit_engine (
           5'd3:  cfg_div_int <= csr_wdata;
           5'd4:  cfg_div_frac <= csr_wdata[7:0];
           5'd5:  cfg_shift <= csr_wdata[11:0];
-          5'd6:  cfg_code <= csr_wdata;
+          5'd6:  cfg_code <= csr_wdata[13:0];
           5'd7:  cfg_lane <= csr_wdata;
           5'd8:  begin cfg_in0 <= csr_wdata[4:0]; cfg_in1 <= csr_wdata[12:8]; end
           5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
@@ -613,7 +639,7 @@ module braavos_bit_engine (
       5'd3:  csr_rdata = cfg_div_int;
       5'd4:  csr_rdata = {8'd0, cfg_div_frac};
       5'd5:  csr_rdata = {4'd0, cfg_shift};
-      5'd6:  csr_rdata = cfg_code;
+      5'd6:  csr_rdata = {2'd0, cfg_code};
       5'd7:  csr_rdata = cfg_lane;
       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};

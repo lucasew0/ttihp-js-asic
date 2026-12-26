@@ -35,7 +35,6 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 10 | THOMAS | rw | Manchester polarity: 0 is IEEE 802.3, 1 is G. E. Thomas |
 |  |  |  | 11 | DPLL | rw | edges on DPLL_LANE restart the tick |
 |  |  |  | 13:12 | DPLL_LANE | rw |  |
-|  |  |  | 15:14 | STUFF_PAD | rw | ticks that a stuffed bit lasts longer than its OUT or IN (not in a477263) |
 | 0x07 | LANECFG | 0x0 | 3:0 | LANE0 | rw | bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable |
 |  |  |  | 7:4 | LANE1 | rw | same |
 |  |  |  | 11:8 | LANE2 | rw | same |

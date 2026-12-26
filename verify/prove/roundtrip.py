@@ -27,10 +27,8 @@ def clock(r, state, inputs):
 def setting(r, fixes):
     """A ticking engine on instruction boundaries with plain lanes: what a coder program looks like."""
     s = dict(r.state)
-    s.update(run=z3.BitVecVal(1, 1), dly_cnt=z3.BitVecVal(0, 3), phase=z3.BitVecVal(0, 1), div_cnt=z3.BitVecVal(1, 16),
+    s.update(run=z3.BitVecVal(1, 1), dly_cnt=z3.BitVecVal(0, r.state["dly_cnt"].size()), phase=z3.BitVecVal(0, 1), div_cnt=z3.BitVecVal(1, 16),
              cfg_lane=z3.BitVecVal(8, 16))
-    if fixes:       # no extra delay: the slot is one instruction here
-        s["cfg_code"] = s["cfg_code"] & 0x3FFF
     return s
 
 

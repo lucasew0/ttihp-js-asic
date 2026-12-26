@@ -20,6 +20,8 @@ STATE = {"run": "run", "pc": "pc", "delay": "dly_cnt", "half": "phase", "held_bi
          "rx_run": "rx_run", "tx_last": "tx_last", "rx_last": "rx_last", "rx_level": "rx_prev",
          "hit": "rflx_hit", "hit_value": "rflx_val", "collision": "coll", "error": "err", "irq": "irq_f",
          "doorbell": "doorbell", "div": "div_cnt", "frac": "frac_acc", "lin_d": "lane_d"}
+# registers that a477263 does not have
+ADDED = {f"{d}_{n}": f"{d}_{n}" for d in ("tx", "rx") for n in ("gap", "wait", "seen", "timed")}
 CONFIG = {"start": "cfg_start", "wrap_top": "cfg_wrap_top", "wrap_bot": "cfg_wrap_bot",
           "div_int": "cfg_div_int", "div_frac": "cfg_div_frac", "shift": "cfg_shift", "code": "cfg_code",
           "lane": "cfg_lane", "in0": "cfg_in0", "in1": "cfg_in1", "in2": "cfg_in2", "in3": "cfg_in3",
@@ -36,16 +38,20 @@ def load(src):
     return _cache[src]
 
 
+def state_map(fixes):
+    return {**STATE, **ADDED} if fixes else STATE
+
+
 def model_from(regs, fixes):
     """A model whose registers hold the terms in `regs` (Verilog name -> term)."""
-    s = M.State(**{f: Sym(regs[r]) for f, r in STATE.items()})
+    s = M.State(**{f: Sym(regs[r]) for f, r in state_map(fixes).items()})
     c = M.Config(**{f: Sym(regs[r]) for f, r in CONFIG.items()},
                  **{f: [Sym(regs[f"{r}_{i}_"]) for i in range(4)] for f, r in SLOTS.items()})
     return M.Engine(fixes, c, s)
 
 
 def state_pairs(m, regs):
-    return ([(f, getattr(m.s, f), regs[r]) for f, r in STATE.items()]
+    return ([(f, getattr(m.s, f), regs[r]) for f, r in state_map(m.fixes).items()]
             + [(f, getattr(m.cfg, f), regs[r]) for f, r in CONFIG.items()]
             + [(f"{f}{i}", getattr(m.cfg, f)[i], regs[f"{r}_{i}_"]) for f, r in SLOTS.items() for i in range(4)])
 

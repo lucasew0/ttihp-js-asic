@@ -65,13 +65,12 @@ def test_shift_cfg(tx, rx, tl, rl, pull, push):
 CODES = ("raw", "nrzi", "manchester")
 
 
-@pytest.mark.skipif(not FIXES, reason="regs.py of a477263 has no stuff_pad")
-@given(st.sampled_from(CODES), st.sampled_from(CODES), st.integers(1, 8), flag, flag, flag, flag, flag, two, two)
-def test_code_cfg(tx, rx, n, ones, txs, rxs, thomas, dpll, lane, pad):
-    v = R.code_cfg(tx, rx, n, ones, txs, rxs, thomas, dpll, lane, pad)
+@given(st.sampled_from(CODES), st.sampled_from(CODES), st.integers(1, 8), flag, flag, flag, flag, flag, two)
+def test_code_cfg(tx, rx, n, ones, txs, rxs, thomas, dpll, lane):
+    v = R.code_cfg(tx, rx, n, ones, txs, rxs, thomas, dpll, lane)
     got = {f.name: bits(v, f) for f in BY_NAME["engine", "CODE", 0, 0].fields}
     assert got == dict(TX=CODES.index(tx), RX=CODES.index(rx), STUFF_N=n - 1, ONES_ONLY=ones, TX_STUFF=txs, RX_DESTUFF=rxs,
-                       THOMAS=thomas, DPLL=dpll, DPLL_LANE=lane, STUFF_PAD=pad)
+                       THOMAS=thomas, DPLL=dpll, DPLL_LANE=lane)
 
 
 @given(two, two, st.integers(0, 31), st.integers(0, 255), st.integers(0, 255), flag, flag)
@@ -155,5 +154,5 @@ def test_writable_fields(chip):
             got, v = chip.read(R.CSR_BASE + r.port), wrote[r.port]
             want = sum(bits(v, f) << f.lo for f in r.fields if f.access == "rw")
             if not FIXES:
-                want &= {"CODE": 0x3FFF, "SSCFG": 7}.get(r.name, 0xFFFF)
+                want &= {"SSCFG": 7}.get(r.name, 0xFFFF)
             assert got == want, (r.name, r.index, hex(v), hex(got))

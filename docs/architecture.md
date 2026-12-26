@@ -93,8 +93,11 @@ Modes per engine: RAW, NRZI (transition on 0, as USB), Manchester (selectable po
 bit stuffing after N = 2..8 equal bits (1 would stuff for ever), either "ones only" (USB) or "either polarity" (CAN).
 A stuffed bit **replays the instruction**: the stuff bit occupies the bit time and the same
 OUT/IN executes again, so loop counters count data bits, never wire bits. Only the OUT/IN
-repeats: in a loop with other instructions, set `stuff_pad` (0..3) to the number of ticks they
-take, and the stuffed bit lasts that much longer. `dly + stuff_pad` must be at most 7. Stuff violations
+repeats, but the stuffed bit lasts as long as a pass through the whole loop: the engine counts the
+ticks from one coded bit to the next, separately for OUT and IN, and waits that long. The count goes
+up to 32 ticks per bit; in a longer loop a stuffed bit still lasts 32, so use a larger divider there.
+Every path through the loop must take the same number of ticks. A WAIT, a blocked PULL or PUSH and an
+OUT without data restart the count, and the last complete one stays in use. Stuff violations
 and Manchester errors set the error flag. With `autopull`/`autopush` the TSR/RSR refill
 from and spill to the mid-plane FIFOs at a programmable threshold (1..16 bits, MSB or LSB
 first).

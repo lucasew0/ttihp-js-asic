@@ -173,6 +173,14 @@ module tt_um_lucasew0_braavos (
 
   reg [15:0] timer;
 
+  // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
+  reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
+  always @(negedge clk) begin ui_n <= ui_in; uio_n <= uio_in; end
+  always @(posedge clk) begin
+    ui_h1  <= ui_n;  ui_h2  <= ui_h1;
+    uio_h1 <= uio_n; uio_h2 <= uio_h1;
+  end
+
   // Input sources for the lane crossbar
   wire [5:0]  uo_proto, uo_loop;      // the output-only pins, and the same as heard inside the chip
   // 0-7 uio, 8-13 uo loopback, 16-20 ui, 21-24 logic cells, 25-28 signal flags, 31 always 0
@@ -181,12 +189,16 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  sig_set [0:3];
   wire [3:0]  sig_clr [0:3];
   wire [31:0] src_vec = {3'd0, sig, cell_q, ui_s2[4:0], 2'd0, uo_loop, uio_s2};
+  wire [31:0] src_vec_h = {3'd0, sig, cell_q, ui_h2[4:0], 2'd0, uo_loop, uio_h2};
+  wire [3:0]  e_lin_h [0:3];
 
   genvar ge;
   generate
     for (ge = 0; ge < 4; ge = ge + 1) begin : g_eng
       assign e_lin[ge] = { src_vec[e_isel[ge][19:15]], src_vec[e_isel[ge][14:10]],
                            src_vec[e_isel[ge][9:5]],   src_vec[e_isel[ge][4:0]] };
+      assign e_lin_h[ge] = { src_vec_h[e_isel[ge][19:15]], src_vec_h[e_isel[ge][14:10]],
+                             src_vec_h[e_isel[ge][9:5]],   src_vec_h[e_isel[ge][4:0]] };
       braavos_bit_engine u_eng (
           .clk(clk), .rst(rst),
           .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
@@ -197,7 +209,7 @@ module tt_um_lucasew0_braavos (
           .pc_o(e_pc[ge]), .running(e_running[ge]), .long_prog(e_long[ge]), .instr(e_instr[ge]),
           .timer_lo(timer[7:0]),
           .sig(sig), .sig_set(sig_set[ge]), .sig_clr(sig_clr[ge]),
-          .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])

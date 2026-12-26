@@ -5,7 +5,7 @@ on:
     paths: ['.github/workflows/common-power.yaml','v02/physical/common_power.tcl']
 jobs:
   compare:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -28,7 +28,23 @@ jobs:
           pdk_name: ihp-sg13cmos5l
           pdk_version: ${{ env.PDK_VERSION }}
           pdk_root: /home/runner/pdk
-      - run: sudo apt-get update && sudo apt-get install -y opensta
+      - uses: actions/checkout@v7
+        with:
+          repository: The-OpenROAD-Project/OpenSTA
+          ref: ff625de5abdf33e1e771495e7a44aadcb1c8ba68
+          path: opensta
+          submodules: true
+      - name: Build pinned OpenSTA
+        working-directory: opensta
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex libfl-dev bison swig tcl-dev libeigen3-dev ninja-build libgtest-dev
+          curl -fsSL https://github.com/oscc-ip/artifact/releases/download/cudd-3.0.0/build.tar.gz -o /tmp/cudd.tar.gz
+          mkdir cudd
+          tar -xzf /tmp/cudd.tar.gz -C cudd
+          cmake -S . -B build -G Ninja -DCUDD_DIR="$PWD/cudd" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target sta --parallel 4
+
       - name: Same libraries, clock and vectorless switching assumptions
         shell: bash
         run: |
@@ -40,7 +56,7 @@ jobs:
               export NETLIST=paired/tt_submission/$name.v
             fi
             sha256sum "$NETLIST"
-            sta -exit v02/physical/common_power.tcl 2>&1 | tee "$name.log"
+            opensta/build/sta -no_init -exit v02/physical/common_power.tcl 2>&1 | tee "$name.log"
             if grep -Eiq '^Error|not found.*black box|creating black box|unknown command|invalid command' "$name.log"; then exit 1; fi
             grep '^Total ' "$name.log"
           done

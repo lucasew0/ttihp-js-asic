@@ -31,3 +31,18 @@ jobs:
       - uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
         with:
           test-dir: v02/test
+      - name: Require every paired pin-level test on this layout
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          from xml.etree import ElementTree
+          tests = Path("v02/test")
+          expected = {fn.name for fn in ast.parse((tests / "test_v02.py").read_text()).body
+                      if isinstance(fn, ast.AsyncFunctionDef) and fn.name.startswith("test_paired_")}
+          cases = ElementTree.parse(tests / "results.xml").findall(".//testcase")
+          passed = {case.get("name", "").split(".")[-1] for case in cases
+                    if all(case.find(tag) is None for tag in ("failure", "error", "skipped"))}
+          assert expected and passed == expected, (expected - passed, passed - expected)
+          print(f"{len(passed)} routed pin-level tests passed")
+          PY

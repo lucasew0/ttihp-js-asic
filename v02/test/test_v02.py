@@ -1336,3 +1336,53 @@ async def test_paired_repeat_retirement(dut):
                 assert await host.read(D.thr_csr(0, D.T_CTRL)) & 0x10 == 0
                 await host.read(D.thr_csr(0, D.T_RXDATA))
             assert await host.read(D.thr_csr(0, D.T_CTRL)) & 0x10
+
+
+@cocotb.test()
+async def test_paired_four_symbol_banks(dut):
+    """Check all eight pins against independent fractional-deadline traces."""
+    host = await reset_dut(dut)
+    traces = []
+    for bank in range(4):
+        count = 17 + bank * 13
+        bits = [int((k*k + bank*k + 5) % 7 < 3) for k in range(count)]
+        words = [sum(bit << j for j, bit in enumerate(bits[i:i+16]))
+                 for i in range(0, count, 16)]
+        durations = [256 + bank * 64, 544, 400 + bank * 64, 272]
+        levels = [1, 2, 3, 1]
+        dual = bank % 2
+        base = D.csr_addr(D.SYMBOL_BASE + 8*bank)
+        await host.write(0x5000 + 512*bank, words)
+        await host.write(base, [3 | (dual << 4), count-1,
+                                sum(v << (2*j) for j,v in enumerate(levels))])
+        await host.write(base+4, [d-256 for d in durations])
+        for lane in range(2):
+            await host.write(D.csr_addr(D.PINSEL_BASE + 2*bank + lane),
+                             D.pinsel_val(1, bank, lane))
+        trace = []
+        deadline = 0
+        for bit in bits:
+            for phase in range(dual+1):
+                entry = 2*bit + phase
+                deadline += durations[entry]
+                trace.extend([levels[entry]] * (deadline//256-len(trace)))
+        traces.append(trace)
+
+    async def observe():
+        for _ in range(1600):
+            await FallingEdge(dut.clk)
+            if int(dut.uio_out.value):
+                break
+        else:
+            raise AssertionError("No symbol-bank output after arm")
+        for tick in range(max(map(len,traces))+2):
+            expected = sum((tr[tick] if tick < len(tr) else 0) << (2*b)
+                           for b,tr in enumerate(traces))
+            assert int(dut.uio_oe.value) == 255
+            assert int(dut.uio_out.value) == expected, (tick, expected)
+            await FallingEdge(dut.clk)
+
+    peer = cocotb.start_soon(observe())
+    await host.write(D.csr_addr(D.SYMBOL_CMD), 15)
+    await peer
+    assert await host.read(D.csr_addr(D.SYMBOL_CMD)) == 0

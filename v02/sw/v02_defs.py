@@ -4,7 +4,7 @@ DO NOT EDIT BY HAND — edit v02/spec/isa_spec.py and re-run gen_artifacts.py.
 """
 
 # Top-level parameters
-CHIP_ID = 50178
+CHIP_ID = 50194
 NUM_THREADS = 4
 CODE_DEPTH = 512
 THREAD_CODE = 128
@@ -41,6 +41,8 @@ PAIR_STATUS = 0x111
 PAIR_COUNT = 0x112
 PAIR_FIRST = 0x113
 PAIR_SECOND = 0x114
+SYMBOL_CMD = 0x17F
+SYMBOL_BASE = 0x180
 G_CTRL = 0x080
 G_ID = 0x081
 PINSEL_BASE = 0x082

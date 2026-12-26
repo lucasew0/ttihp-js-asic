@@ -213,11 +213,48 @@ module tt_um_lucasew0_braavos_v02 (
   wire [23:0] timer24;
   wire [7:0]  fe_uio_out, fe_uio_oe;
   wire [5:0]  uo_proto;
+  // Each thread may hand lanes 0 and 1 to a dedicated symbol engine.
+  wire [3:0] bank_busy;
+  wire [15:0] bank_claim, bank_level;
+  wire [15:0] pin_level = (lane_out_flat & ~bank_claim) | (bank_level & bank_claim);
+  wire bank_cmd = csr_we && ca == CSR_SYMBOL_CMD;
+  wire bank_cfg = csr_we && ca[8:5] == CSR_SYMBOL_BASE[8:5];
+  wire bank_load = b_req && b_we && b_addr[15:11] == 5'b01010;
+  genvar bank;
+  generate for (bank=0; bank<4; bank=bank+1) begin : g_unused_lanes
+      assign bank_claim[4*bank+2 +: 2] = 2'b00;
+      assign bank_level[4*bank+2 +: 2] = 2'b00;
+  end endgenerate
+
+  braavos_symbol_bank u_symbols0 (
+      .clk(clk), .rst(rst), .start(bank_cmd && b_wdata[0]), .stop(bank_cmd && b_wdata[4]),
+      .data_write(bank_load && b_addr[10:9] == 2'd0), .cfg_write(bank_cfg && ca[4:3] == 2'd0),
+      .word_addr(b_addr[8:0]), .cfg_addr(ca[2:0]), .wdata(b_wdata),
+      .busy(bank_busy[0]), .claim(bank_claim[0 +: 2]), .level(bank_level[0 +: 2])
+  );
+  braavos_symbol_bank u_symbols1 (
+      .clk(clk), .rst(rst), .start(bank_cmd && b_wdata[1]), .stop(bank_cmd && b_wdata[5]),
+      .data_write(bank_load && b_addr[10:9] == 2'd1), .cfg_write(bank_cfg && ca[4:3] == 2'd1),
+      .word_addr(b_addr[8:0]), .cfg_addr(ca[2:0]), .wdata(b_wdata),
+      .busy(bank_busy[1]), .claim(bank_claim[4 +: 2]), .level(bank_level[4 +: 2])
+  );
+  braavos_symbol_bank u_symbols2 (
+      .clk(clk), .rst(rst), .start(bank_cmd && b_wdata[2]), .stop(bank_cmd && b_wdata[6]),
+      .data_write(bank_load && b_addr[10:9] == 2'd2), .cfg_write(bank_cfg && ca[4:3] == 2'd2),
+      .word_addr(b_addr[8:0]), .cfg_addr(ca[2:0]), .wdata(b_wdata),
+      .busy(bank_busy[2]), .claim(bank_claim[8 +: 2]), .level(bank_level[8 +: 2])
+  );
+  braavos_symbol_bank u_symbols3 (
+      .clk(clk), .rst(rst), .start(bank_cmd && b_wdata[3]), .stop(bank_cmd && b_wdata[7]),
+      .data_write(bank_load && b_addr[10:9] == 2'd3), .cfg_write(bank_cfg && ca[4:3] == 2'd3),
+      .word_addr(b_addr[8:0]), .cfg_addr(ca[2:0]), .wdata(b_wdata),
+      .busy(bank_busy[3]), .claim(bank_claim[12 +: 2]), .level(bank_level[12 +: 2])
+  );
 
   braavos_v02_pin_fe u_pin_fe (
       .clk(clk), .rst(rst), .tmr_rst(tmr_rst_req),
       .ui_s2(ui_s2), .uio_s2(uio_s2),
-      .lane_out_flat(lane_out_flat), .lane_oe_flat(lane_oe_flat),
+      .lane_out_flat(pin_level), .lane_oe_flat(lane_oe_flat | bank_claim),
       .lane_in_sel_flat(lane_in_sel_flat), .lane_in_flat(lane_in_flat),
       .csr_we(csr_we), .ca(ca), .csr_wdata(b_wdata),
       .csr_rdata(fe_csr_rdata), .csr_hit(fe_csr_hit),
@@ -326,6 +363,7 @@ module tt_um_lucasew0_braavos_v02 (
     else if (tdm_sel)       csr_rd = tdm_rdata;
     else if (ca == CSR_G_CTRL)   csr_rd = {7'd0, be_run, 4'd0, t_running};
     else if (ca == CSR_G_ID)     csr_rd = V02_CHIP_ID;
+    else if (ca == CSR_SYMBOL_CMD) csr_rd = {12'd0,bank_busy};
     else if (crc0_sel)      csr_rd = crc0_rdata;
     else if (crc1_sel)      csr_rd = crc1_rdata;
     else if (ca == CSR_MB_DATA)  csr_rd = b_by_be ? h2b_head : b2h_head;

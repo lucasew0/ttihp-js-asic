@@ -18,6 +18,7 @@ V01_REUSED = \
 	$(V01_SRC)/braavos_byte_engine.v
 
 V02_SOURCES = $(V02_RTL)/braavos_pair.v  \
+	$(V02_RTL)/braavos_symbol_bank.v \
 	$(V02_RTL)/braavos_v02_barrel_core.v \
 	$(V02_RTL)/braavos_v02_pin_fe.v \
 	$(V02_RTL)/braavos_v02_la_fuzzer.v \

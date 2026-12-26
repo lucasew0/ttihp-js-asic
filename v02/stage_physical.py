@@ -13,8 +13,13 @@ macros = {"u_core.u_code_sram_lo": 3.36, "u_core.u_code_sram_hi": 273.12,
 macro = next(iter(config["MACROS"].values()))
 macro["instances"] = {name: {"location": [x, 3.78], "orientation": "FS"}
                       for name, x in macros.items()}
+for bank, x in enumerate(macros.values()):
+    macro["instances"][f"u_symbols{bank}.ram"] = {
+        "location": [x, 396.90], "orientation": "N"
+    }
 config["PDN_MACRO_CONNECTIONS"] = [
-    f"{name} VPWR VGND {rail} VSS!" for name in macros for rail in ("VDD!", "VDDARRAY!")
+    f"{name} VPWR VGND {rail} VSS!" for name in macro["instances"]
+    for rail in ("VDD!", "VDDARRAY!")
 ]
 config_path.write_text(json.dumps(config, indent=2))
 info = yaml.safe_load(Path("info.yaml").read_text())

@@ -43,6 +43,7 @@ read_verilog -Iv02/rtl v02/rtl/braavos_v02_barrel_core.v
 read_verilog -Iv02/rtl v02/rtl/braavos_v02_pin_fe.v
 read_verilog -Iv02/rtl v02/rtl/braavos_v02_la_fuzzer.v
 read_verilog v02/rtl/braavos_pair.v
+read_verilog v02/rtl/braavos_symbol_bank.v
 read_verilog -Iv02/rtl v02/rtl/braavos_v02_top.v
 
 hierarchy -check -top tt_um_lucasew0_braavos_v02

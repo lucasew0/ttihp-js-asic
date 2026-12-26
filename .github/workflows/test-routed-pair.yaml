@@ -1,9 +1,11 @@
 name: Verify existing paired VLIW netlist
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/braavos-paired-vliw]
-    paths: [.github/workflows/test-routed-pair.yaml, 'v02/test/**', 'v02/sw/**']
+    inputs:
+      layout_run:
+        description: Paired layout run containing the matching tt_submission artifact
+        required: true
+        type: string
 permissions:
   actions: read
   contents: read
@@ -17,7 +19,7 @@ jobs:
         with:
           name: tt_submission
           github-token: ${{ github.token }}
-          run-id: 51848165902
+          run-id: ${{ inputs.layout_run }}
           path: recovered
       - name: Verify candidate top and record netlist digest
         run: |

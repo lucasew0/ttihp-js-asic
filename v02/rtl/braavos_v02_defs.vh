@@ -4,7 +4,7 @@
 // =============================================================================
 
 // Top-level parameters
-localparam [15:0] V02_CHIP_ID = 16'hC402;
+localparam [15:0] V02_CHIP_ID = 16'hC412;
 localparam integer V02_NUM_THREADS = 4;
 localparam integer V02_CODE_DEPTH = 512;
 localparam integer V02_THREAD_CODE = 128;
@@ -35,6 +35,8 @@ localparam [8:0] CSR_PAIR_STATUS = 9'h111;
 localparam [8:0] CSR_PAIR_COUNT = 9'h112;
 localparam [8:0] CSR_PAIR_FIRST = 9'h113;
 localparam [8:0] CSR_PAIR_SECOND = 9'h114;
+localparam [8:0] CSR_SYMBOL_CMD = 9'h17F;
+localparam [8:0] CSR_SYMBOL_BASE = 9'h180;
 localparam [8:0] CSR_G_CTRL = 9'h080;
 localparam [8:0] CSR_G_ID = 9'h081;
 localparam [8:0] CSR_PINSEL_BASE = 9'h082;

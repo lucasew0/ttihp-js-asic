@@ -22,7 +22,7 @@ from __future__ import annotations
 # Top-Level Architectural Parameters
 # =============================================================================
 PARAMS = {
-    "CHIP_ID":        0xC402,   # BRAAVOS v0.2 Hybrid
+    "CHIP_ID":        0xC412,   # Paired VLIW with four independent symbol SRAM banks
     "NUM_THREADS":    4,
     "CODE_DEPTH":     512,      # 512 x 32-bit instructions (128 per thread)
     "THREAD_CODE":    128,
@@ -73,6 +73,8 @@ GLOBAL_CSRS = {
     "PAIR_COUNT": 0x112,
     "PAIR_FIRST": 0x113,
     "PAIR_SECOND": 0x114,
+    "SYMBOL_CMD": 0x17F,
+    "SYMBOL_BASE": 0x180,
 
     # Global Control & ID (v0.1 compatible offsets)
     "G_CTRL":       0x080,  # W: [3:0] start, [7:4] stop, [8] be_start, [9] be_stop, [10] be_rst, [11] tmr_rst

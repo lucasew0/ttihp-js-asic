@@ -4,6 +4,27 @@ The experimental paired VLIW build with chip ID `0xC412` adds four 512 x 16 sing
 
 Each input bit selects one of two programmable symbols. A symbol has one or two phases. Each phase specifies two output levels and a duration. The fractional timing accumulator advances at 60 MHz and carries the remainder forward, including across SRAM word boundaries. The output timing resolution is one system clock. Examples include NRZ with one level per bit, Manchester with two opposite levels and PWM with a data-dependent mark and space. The payload stays in its ordinary packed bit form for all three.
 
+## Data paths
+
+```mermaid
+flowchart LR
+    host["Host SPI"] --> bus["16-bit configuration and load bus"]
+    cpu["Byte CPU"] --> bus
+    bus --> code["Instruction SRAM ×2"]
+    code --> core["Four VLIW threads<br/>one shared issue wheel"]
+    bus --> bank["Symbol SRAM ×4<br/>512 × 16 bits per bank"]
+    bank --> tx["Four independent players<br/>level and duration per phase"]
+    core --> mux["Per-lane output selection"]
+    tx --> mux
+    mux --> pins["Pin crossbar and digital pads"]
+    pins --> rx["Input synchronizers and DPLLs"]
+    rx --> core
+    core --> pair["Paired receive checker"]
+    pair --> bus
+```
+
+The common launch register starts any subset of the four players and four threads in one host write. Each player can claim two output lanes of its corresponding thread. Other threads and unclaimed lanes continue executing their programs. The byte-engine data SRAM and logic-analyzer capture SRAM bring the macro count to eight.
+
 ## Programming
 
 Stop the bank before configuring it. Bank *b* claims either or both of thread *b*’s first two output lanes. Use the ordinary pin crossbar to route them. A claimed lane drives push-pull even when the player is idle. Configure pins for this mode only when a push-pull transmitter is appropriate. Reset releases all claims. Writes to a busy bank’s configuration or SRAM are ignored.

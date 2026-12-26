@@ -151,6 +151,9 @@ a_shdr: out  r1, TX
         b    loop
 a_shir: out  r4, TX
         b    loop
+a_exit: ldi  r6, 1                  ; TDO is silent outside SHIFT; an open-drain pin lets go
+        out  r6, TX
+        b    loop
 a_updr: ld   r6, [r0+ISUSER]
         beq  loop
         st   r1, [r0+USER]
@@ -193,7 +196,7 @@ def tap_image(idcode, user):
                                                   "S_SHDR": at["SHIFT-DR"]})
     edge = {"CAPTURE-IR": "e_capir", "SHIFT-IR": "e_shir", "CAPTURE-DR": "e_capid", "SHIFT-DR": "e_sh32"}
     arrive = {"SHIFT-DR": "a_shdr", "SHIFT-IR": "a_shir", "UPDATE-DR": "a_updr", "UPDATE-IR": "a_upir",
-              "RESET": "a_reset"}
+              "RESET": "a_reset", "EXIT1-DR": "a_exit", "EXIT1-IR": "a_exit"}
     rows = []
     for s in jtag.STATES:
         n0, n1 = jtag.NEXT[s]

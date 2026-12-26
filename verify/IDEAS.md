@@ -125,7 +125,7 @@ what was sent. Chip: v0.1-merged (baf694d), unchanged. RTL simulation.
 - The lost pulses that nobody noticed were checked for five runs: handshake lines that the decoder ignores, or moments when it does not look.
 - Limits: the author of the firmware also worked on the chip. The host supplies parity bits. The SWIM target and the MCS-48 memory follow a
   script. The Z80 has no address lines and one cycle length. Not run on the gates or on an FPGA.
-- Next: 33 protocols are left, in the order `python draw.py` prints.
+- Next: round 2 is below.
 
 ## Made-up protocols on the outside-clock version (Dec 26 2026)
 
@@ -143,3 +143,35 @@ The two it gains are clocked receives with 20 to 22 ns pulses. Too few to change
 Codex pointed out that `braavos_halfedge` can come out of reset inverted if reset is high at one rising edge and gone before the next
 falling edge. True for the block alone (reproduced). It cannot happen in the chip: its reset comes from a flop, so it always lasts over
 a falling edge. 191,189 half-clock checks with one-clock resets from a flop: none wrong. Anyone who reuses the block must keep that.
+
+### Round 2 (Dec 26 2026): twelve more, 24 of 45 done
+
+| Protocol | What runs | Instructions |
+|---|---|---|
+| Qi | what a phone tells the charger, 2 kbit/s, four kinds of packet with checksum | 6 |
+| DSI | light levels and a dimmer that receives them | 18 |
+| Gray code | rotary encoder with four tracks, both ways round | 6 |
+| AUD | trace port at 3.5 MHz: only the digits of an address that changed | 9 |
+| DMX512 | start code and 479 lamps at 250 kbit/s, from the chip's memory | 14 |
+| ST7735 | display commands and pixels, 10 MHz | 11 |
+| Morse | words of letters and digits | 19 |
+| Modified Miller | ISO 14443 A reader to card, 106 kbit/s | 22 |
+| EM4100 | RFID tag with row and column parity | 2 |
+| Seven segments | eight lines from two engines | 16 |
+| Stepper motor | step and direction, each step with its own delay | 13 |
+| RC-6 | infrared remote, mode 0, without the carrier | 27 |
+
+| Runs | Result |
+|---|---|
+| Merged v0.1, fresh random data, normal host | 72 of 72 |
+| Merged v0.1, a host that pauses up to 400 us before every word | 22 of 22 |
+| The outside-clock version (patch 8) | 12 of 12 |
+| Control: one random pulse removed from the recording | 54 of 54 noticed |
+
+- Two real lessons. The Miller program takes an empty queue as the end of a frame, so a pausing host broke every frame (0 of 3); fed from
+  the chip's memory by the byte-engine it does not care. And clock recovery's half mode cannot run ticks slower than 0.73 ms (DSI needs 0.83),
+  so the dimmer uses twice the tick rate instead.
+- No fault in the chip. Several expectations about sigrok's habits were wrong at first and were corrected (idle level, small letters,
+  RC-6 header said twice).
+- Limits: Qi's bits are handed over with start, parity, stop and inverted. The seven segments change over a few clocks, not in the same
+  one. DMX has 479 lamps and not 512, because one word holds one slot. EM4100 is fed 64 bits with the parity worked out by the host.

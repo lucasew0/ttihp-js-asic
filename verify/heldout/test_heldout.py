@@ -9,9 +9,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run  # noqa: E402
 
 
+SLOW = ("cec dali ook wiegand qi dsi seven_segment stepper_motor morse em4100 ir_rc6").split()      # 10 to 40 s each
+
+
 @pytest.mark.parametrize("name", run.HAVE)
 def test_heldout(name):
-    seeds = (1, 2) if name not in ("cec", "dali", "ook", "wiegand") else (1,)       # those take 10 to 40 s each
+    seeds = (1, 2) if name not in SLOW else (1,)
     for seed in seeds:
         *_, bad = run.one((name, seed, False, 0))
         assert not bad, bad

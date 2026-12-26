@@ -89,7 +89,7 @@ class Bench(Board):
             self.write(R.glob(R.G_PINSEL) + p, R.pinsel(e, i))
 
     def go(self, *engines, pump=False):
-        self.write(R.glob(R.G_CTRL), sum(1 << e for e in engines) | (0x100 if pump else 0))
+        self.write(R.glob(R.G_CTRL), sum(1 << e for e in engines) | (0x500 if pump else 0))
 
     def record(self):
         """Forget what the wires did so far."""

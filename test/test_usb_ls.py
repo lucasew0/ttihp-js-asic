@@ -43,12 +43,17 @@ bit:    in l0 dec crc [2]
         jmp bit
 """
 
-# Reports SE0 as a word in this engine's RX FIFO.
+# Reports SE0 as a word in this engine's RX FIFO, and a bus reset (SE0 for more than 3 us) with an interrupt and a second word.
 USB_EOP = """
 .wrap_target
 low:    wait low l0 [3]
         jmp pin l1 low              ; D+ high: K
         jmp pin l0 low              ; D- high again: J
+        push
+        ld x 30
+wait:   jmp pin l0 low [0]
+        jmp x-- wait
+        irq
         push
         wait high l0
 .wrap
@@ -348,16 +353,17 @@ RX_FIFO  = 0x0D
 RX_CTRL  = 0x00
 RX_STAT  = 0x0B
 EOP_FIFO = 0x2D
+EOP_FLAG = 0x2E
 TX_SHIFT = 0x45
 TX_STAT  = 0x4B
 TX_FIFO  = 0x4C
 CRC16    = 0x95                     ; CRC unit 0: data packets
 CRC5     = 0xA5                     ; CRC unit 1: tokens
-; r3 = what the last token to us was: 0 none, 1 IN, 2 OUT, 3 SETUP    r4 = receive buffer pointer
+; r3 = what the last token to us was: 0 none, 1 IN, 2 OUT, 3 SETUP, -1 IN for endpoint 1    r4 = receive buffer pointer
         ldi  r3, 0
 packet: call getb                   ; SYNC
         cmpi r2, 0
-        beq  packet
+        beq  quiet
         ld   r6, [r0+ONES]
         ldi  r5, 0x1F
         waitev 0x01                 ; PID
@@ -407,7 +413,7 @@ token:  call getb
         bne  other
         ld   r2, [r0+ADDR]
         sub  r2, r5
-        bne  other
+        bne  first
         cmpi r3, 1
         bne  packet                 ; OUT and SETUP: data follows
         ld   r5, [r0+LIST]          ; IN: send the packet the list points to
@@ -419,11 +425,51 @@ answer: jal  r6, send
         b    skip                   ; our own packet comes back through the receiver: ignore it
 other:  ldi  r3, 0                  ; damaged or for another device
         b    packet
+first:  ldi  r5, 0x80               ; endpoint 1: a report, if our host port has left one
+        add  r2, r5
+        bne  other
+        cmpi r3, 1
+        bne  other
+        ldi  r3, 0
+        addi r3, r3, -1
+        ld   r5, [r0+REPORT]
+        cmpi r5, 0
+        bne  answer
+        li   r5, NAK
+        b    answer
+
+; ---- the end of a packet that was not for us, or a bus reset: everything as after power-up
+quiet:  in   r1, EOP_FLAG
+        andi r1, 8
+        beq  packet
+        ldi  r1, 15
+        out  r1, EOP_FLAG
+        st   r0, [r0+ADDR]
+        st   r0, [r0+NEWADDR]
+        st   r0, [r0+TOGGLE]
+        ldi  r3, 0
+        ldi  r2, 0
+        jal  r6, configure
+        li   r1, EMPTY
+        st   r1, [r0+LIST]
+        b    packet
+
+; r2 = the configuration: what GET_CONFIGURATION answers from now on
+configure: li r1, CONFIG0
+        cmpi r2, 0
+        beq  c1
+        li   r1, CONFIG1
+c1:     li   r2, CONFIG
+        st   r1, [r2]
+        st   r0, [r0+TOGGLE]
+        jr   r6
 long:   ldi  r3, 0
         b    skip
 
 ; ---- the host has our data: move on
-acked:  cmpi r3, 1
+acked:  cmpi r3, 0
+        bmi  taken
+        cmpi r3, 1
         bne  skip
         call getb                   ; make the receiver ready first: the next packet may follow at once
         ldi  r3, 0
@@ -439,6 +485,14 @@ acked:  cmpi r3, 1
         st   r2, [r0+ADDR]
         st   r0, [r0+NEWADDR]
         b    packet
+taken:  call getb                   ; the report has arrived; the next one goes with the other toggle
+        ldi  r3, 0
+        st   r0, [r0+REPORT]
+        ld   r2, [r0+TOGGLE]
+        ldi  r1, 1
+        xor  r2, r1
+        st   r2, [r0+TOGGLE]
+gone:   jal  r1, packet             ; too far for a branch
 
 ; ---- data packets
 data:   cmpi r3, 2
@@ -456,20 +510,30 @@ d1:     call getb
         b    d1
 d2:     ld   r2, [r0+CRC16_OK]
         sub  r5, r2
-        bne  packet                 ; damaged: no answer
+        bne  gone                   ; damaged: no answer
         li   r5, ACK
         jal  r6, send
 
-request: cmpi r3, 3
+request: li  r5, EMPTY              ; whatever was left of the transfer before is over
+        st   r5, [r0+LIST]
+        cmpi r3, 3
         ldi  r3, 0
-        bne  skip                   ; OUT data is acknowledged and dropped
-        li   r4, BUF                ; look the request up: bRequest, wValue high, wLength low
-        ld   r1, [r4+1]
+        bne  over                   ; OUT data is acknowledged and dropped
+        li   r4, BUF                ; look the request up: direction and type with bRequest, wValue high, wLength
+        ld   r1, [r4]
+        andi r1, 0xE0
+        ld   r2, [r4+1]
+        xor  r1, r2
         ld   r2, [r4+3]
         shli r2, 8
         or   r1, r2
-        ld   r2, [r4+6]
-        li   r5, TABLE
+        ld   r2, [r4+7]
+        cmpi r2, 0
+        beq  small
+        ldi  r2, 0xFF               ; longer than anything we have
+        b    large
+small:  ld   r2, [r4+6]
+large:  li   r5, TABLE              ; for each request the longest answer comes first
 find:   ld   r6, [r5]
         cmpi r6, 0
         beq  found                  ; end of the table: its last list is STALL
@@ -478,15 +542,20 @@ find:   ld   r6, [r5]
         ld   r6, [r5+1]
         sub  r6, r2
         beq  found
+        bmi  found                  ; the host asks for more than there is
 next:   addi r5, r5, 3
         b    find
 found:  ld   r6, [r5+2]
         st   r6, [r0+LIST]
-        cmpi r1, 5                  ; SET_ADDRESS
-        bne  skip
         ld   r2, [r4+2]
+        cmpi r1, 9                  ; SET_CONFIGURATION
+        bne  f1
+        jal  r6, configure
+        b    over
+f1:     cmpi r1, 5                  ; SET_ADDRESS
+        bne  over
         st   r2, [r0+NEWADDR]
-        b    skip
+over:   jal  r1, skip               ; too far for a branch
 
 ; ---- send the packet at r5 (word count, first SHIFT value, words), then jump to r6
 send:   ld   r2, [r5]
@@ -549,16 +618,17 @@ def packet_image(packet):
 
 
 def device_image(requests):
-    """SRAM image of a device. requests: {(bRequest, wValue high, wLength): response bytes, or None}.
+    """SRAM image of a device. requests: {(bRequest, wValue high, wLength): response bytes, or None}, or with bmRequestType as a
+    fourth number where it is not a standard request to the device.
 
-    The response is cut into DATA1, DATA0, ... packets of 8 bytes. None is a request without a data
-    stage, answered by an empty DATA1."""
-    # Words 1 to 3 are constants and 4 to 6 variables, where [r0+n] reaches them. Word 0 jumps over them.
+    A host gets the longest answer that is listed and not longer than it asks for, and STALL if there is none: list the short ones that
+    hosts ask for. The response is cut into DATA1, DATA0, ... packets of 8 bytes. None is a request without a data stage, answered by an empty DATA1."""
+    # Words 1 to 3 are constants and 4 to 8 variables, where [r0+n] reaches them. Word 0 jumps over them.
     # The CRCs of an undamaged packet with its own CRC end in a fixed value (USB 2.0, 8.3.5).
-    consts = dict(ONES=1, SHIFT16=2, CRC16_OK=3, ADDR=4, LIST=5, NEWADDR=6,
+    consts = dict(ONES=1, SHIFT16=2, CRC16_OK=3, ADDR=4, LIST=5, NEWADDR=6, REPORT=REPORT, TOGGLE=TOGGLE,
                   CRC5_OK=int(f"{0b01100:05b}"[::-1], 2))
-    addresses = ("BUF", "BUF_LAST", "TABLE", "NAK", "ACK")
-    base = 7
+    addresses = ("BUF", "BUF_LAST", "TABLE", "NAK", "ACK", "EMPTY", "CONFIG", "CONFIG0", "CONFIG1")
+    base = 9
     n_code = len(basm(DEVICE, origin=base, consts={**consts, **dict.fromkeys(addresses, 0)})[0])
     mem = {}
     at = base + n_code
@@ -578,24 +648,43 @@ def device_image(requests):
         return packets[p]
     nak, ack = packet(usb.handshake("NAK")), packet(usb.handshake("ACK"))
     stall = put([packet(usb.handshake("STALL"))] * 2)
-    table = []
-    for (req, value_hi, length), response in requests.items():
-        parts = [b""] if response is None else \
-            [response[i:i + 8] for i in range(0, len(response), 8)]
-        # A short transfer ends with a short packet
-        if response is not None and len(response) % 8 == 0 and len(response) < length:
-            parts.append(b"")
-        ptrs = [packet(usb.data("DATA0" if i % 2 else "DATA1", p)) for i, p in enumerate(parts)]
-        table += [req | (value_hi << 8), length & 0xFF, put(ptrs + [0])]
-    table = put(table + [0, 0, stall])
+    config = [packet(usb.data("DATA1", bytes([n]))) for n in (0, 1)]
+    config_list = put([config[0], 0])
+    table, answers = [], {}
+
+    def answer(parts):
+        ptrs = tuple(packet(usb.data("DATA0" if i % 2 else "DATA1", p)) for i, p in enumerate(parts))
+        if ptrs not in answers:
+            answers[ptrs] = put(ptrs + (0,))
+        return answers[ptrs]
+    entries = [(k[0] ^ ((k[3] if len(k) > 3 else 0 if v is None else 0x80) & 0xE0) | k[1] << 8, k[2], v) for k, v in requests.items()]
+    for key, length, response in sorted(entries, key=lambda e: -e[1]):
+        # A transfer that is shorter than the host wants ends with a short packet; a host that wants no more doesn't fetch it
+        table += [key, length, answer([b""] if response is None else [response[i:i + 8] for i in range(0, len(response) + 1, 8)])]
+    table = put(table + [0x88, 1, config_list, 0, 0, stall])
     buf = put([0] * 12)
     empty = put([0])
-    consts.update(BUF=buf, BUF_LAST=buf + 11, TABLE=table, NAK=nak, ACK=ack)
+    consts.update(BUF=buf, BUF_LAST=buf + 11, TABLE=table, NAK=nak, ACK=ack, EMPTY=empty, CONFIG=config_list, CONFIG0=config[0],
+                  CONFIG1=config[1])
     code, _ = basm(DEVICE, origin=base, consts=consts)
-    assert len(code) == n_code and at <= 512, at
+    assert len(code) == n_code and at <= SPARE, at
     residue16 = int(f"{0x800D:016b}"[::-1], 2)
-    image = [0x8000 | (base - 1), 0xFFFF, tx_shift(16), residue16, 0, empty, 0] + code
+    image = [0x8000 | (base - 1), 0xFFFF, tx_shift(16), residue16, 0, empty, 0, 0, 0] + code
     return image + [mem[a] for a in range(base + n_code, at)]
+
+
+REPORT, TOGGLE = 7, 8                                          # variables of the program
+SPARE = 500                                                    # the rest of the SRAM holds the report
+
+
+async def send_report(h, payload):
+    """Leave a report for endpoint 1. Returns False if the last one has not been fetched yet."""
+    if await h.read(R.SRAM_BASE + REPORT):
+        return False
+    toggle = await h.read(R.SRAM_BASE + TOGGLE)
+    await h.write(R.SRAM_BASE + SPARE, packet_image(usb.data(f"DATA{toggle & 1}", payload)))
+    await h.write(R.SRAM_BASE + REPORT, SPARE)
+    return True
 
 
 class UsbHost:
@@ -658,7 +747,10 @@ GET_CONFIG = bytes.fromhex("8006000200002200")
 SET_ADDRESS_5 = bytes.fromhex("0005050000000000")
 SET_CONFIG_1 = bytes.fromhex("0009010000000000")
 GET_STRING = bytes.fromhex("800601030904ff00")
-MOUSE = {(6, 1, 8): DEVICE_DESC[:8], (6, 1, 18): DEVICE_DESC, (6, 2, 34): CONFIG_DESC, (5, 0, 0): None, (9, 0, 0): None}
+# Three buttons, x, y and wheel: a byte each in a report
+REPORT_DESC = bytes.fromhex("05010902a1010901a1000509190129031500250195037501810295017505810305010930093109381581257f750895038106c0c0")
+MOUSE = {(6, 1, 8): DEVICE_DESC[:8], (6, 1, 18): DEVICE_DESC, (6, 2, 9): CONFIG_DESC[:9], (6, 2, 34): CONFIG_DESC, (5, 0, 0): None,
+         (9, 0, 0): None, (0, 0, 2): bytes(2), (6, 0x22, 52): REPORT_DESC, (0x0A, 0, 0, 0x21): None}
 
 
 async def start_device(dut, **wave):
@@ -714,7 +806,7 @@ async def test_usb_device_error_handling(dut):
     bad[2] ^= 0x80
     assert await silent(bytes(bad)), "answered a bad CRC5"
     assert await silent(usb.token("IN", 1, 0)), "answered another address"
-    assert await silent(usb.token("IN", 0, 1)), "answered another endpoint"
+    assert await silent(usb.token("IN", 0, 2)), "answered another endpoint"
     assert await silent(usb.token("SETUP", 9, 0), setup), "took another device's data"
     assert (await host.in_()).name == "NAK"
 

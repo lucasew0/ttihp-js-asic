@@ -88,6 +88,8 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 8 | BYTE_RUN | rc | write 1 to run the byte-engine; reads show whether it runs |
 |  |  |  | 9 | BYTE_STOP | wo |  |
 |  |  |  | 10 | BYTE_RESET | wo | back to address 0 |
+|  |  |  | 11 | BYTE_FAST | wo | the byte-engine fetches ahead, about twice as fast |
+|  |  |  | 12 | BYTE_SLOW | wo | one instruction at a time, as after reset |
 | 0x01 | ID | 0xc401 | 15:0 | ID | ro |  |
 | 0x02 (+1 each, 14) | PINSEL | 0x0 | 1:0 | LANE | rw | lane that drives this pin (0-7 uio, 8-13 uo[0-5]) |
 |  |  |  | 3:2 | ENGINE | rw |  |

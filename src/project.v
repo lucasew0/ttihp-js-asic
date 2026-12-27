@@ -60,14 +60,17 @@ module tt_um_lucasew0_braavos (
   wire [15:0] be_addr, be_wdata;
   wire        be_gnt = be_req & ~h_req;           // host wins
   wire [7:0]  be_events;
-  reg         be_run, be_rst_req;
+  reg         be_run, be_rst_req, be_fast;
   wire        be_halted;
   wire [8:0]  be_pc;
+  reg         sram_men, sram_wen, sram_by_be;
+  reg  [8:0]  sram_addr;
 
   braavos_byte_engine u_be (
-      .clk(clk), .rst(rst | be_rst_req), .run(be_run),
+      .clk(clk), .rst(rst | be_rst_req), .run(be_run), .fast(be_fast),
       .bus_req(be_req), .bus_we(be_we), .bus_addr(be_addr), .bus_wdata(be_wdata),
       .bus_gnt(be_gnt), .bus_rvalid(bus_rvalid & rd_by_be2), .bus_rdata(bus_rdata),
+      .host_we(sram_wen & ~sram_by_be), .host_wa(sram_addr),
       .events(be_events), .halted(be_halted), .pc_o(be_pc)
   );
 
@@ -94,17 +97,16 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // SRAM (inputs registered, as the macro requires)
   // ------------------------------------------------------------------
-  reg         sram_men, sram_wen;
-  reg  [8:0]  sram_addr;
   reg  [15:0] sram_din;
   wire [15:0] sram_dout;
 
   always @(posedge clk) begin
     if (rst) begin
-      sram_men <= 1'b0; sram_wen <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
+      sram_men <= 1'b0; sram_wen <= 1'b0; sram_by_be <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
     end else begin
       sram_men  <= b_req & sel_sram;
       sram_wen  <= b_req & sel_sram & b_we;
+      sram_by_be <= b_by_be;
       sram_addr <= b_addr[8:0];
       sram_din  <= b_wdata;
     end
@@ -284,6 +286,7 @@ module tt_um_lucasew0_braavos (
     if (rst) begin
       for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
       be_run   <= 1'b0;
+      be_fast  <= 1'b0;
       host_irq <= 1'b0;
       timer    <= 16'd0;
     end else begin
@@ -296,6 +299,8 @@ module tt_um_lucasew0_braavos (
           if (b_wdata[8])  be_run <= 1'b1;
           if (b_wdata[9])  be_run <= 1'b0;
           be_rst_req <= b_wdata[10];
+          if (b_wdata[11]) be_fast <= 1'b1;
+          if (b_wdata[12]) be_fast <= 1'b0;
         end
         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
         if (ca == 8'hB2) host_irq <= b_wdata[0];

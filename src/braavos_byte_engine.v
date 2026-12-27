@@ -2,15 +2,21 @@
  * SPDX-License-Identifier: Apache-2.0
  * BRAAVOS byte-engine: 16-bit load/store machine, 8 registers (r0 = 0), flags Z C N.
  * Code and data share the SRAM (bus addresses 0x0000-0x01FF); IN/OUT reach the CSR
- * bus (0x8000 | port). Multi-cycle: fetch, then execute, then an optional bus access.
+ * bus (0x8000 | port). Fetches ahead: up to DEPTH instructions wait in a queue, an instruction runs in one
+ * clock, a load, store, IN or OUT takes the bus next. A taken jump, or a write by anyone to a word that may
+ * already have been fetched, empties the queue, so programs see memory exactly as if nothing were fetched early.
+ * With `fast` off, as after reset, it fetches only when all else is done: clock for clock the timing of v0.1.
  * See docs/architecture.md section 6 for the ISA.
  */
 `default_nettype none
 
-module braavos_byte_engine (
+module braavos_byte_engine #(
+    parameter DEPTH = 3
+) (
     input  wire        clk,
     input  wire        rst,
     input  wire        run,
+    input  wire        fast,        // 0: fetch one instruction at a time, as slowly as v0.1 did
 
     output reg         bus_req,
     output reg         bus_we,
@@ -20,21 +26,29 @@ module braavos_byte_engine (
     input  wire        bus_rvalid,
     input  wire [15:0] bus_rdata,
 
+    input  wire        host_we,     // the host wrote SRAM on the last clock, at host_wa
+    input  wire [8:0]  host_wa,
     input  wire [7:0]  events,
     output reg         halted,      // one-cycle pulse when HALT executes
     output wire [8:0]  pc_o
 );
-  localparam S_FETCH = 3'd0, S_FWAIT = 3'd1, S_EXEC = 3'd2, S_MEM = 3'd3, S_MWAIT = 3'd4, S_WAITEV = 3'd5;
-
-  reg [2:0]  state;
-  reg [8:0]  pc;
-  reg [15:0] ir;
+  reg [8:0]  pc;            // address of q[0], the next instruction to run
+  reg [15:0] q [0:DEPTH-1];
+  reg [1:0]  have;          // words in q
+  reg        f1, f2;        // a fetch granted one, two clocks ago that is still wanted (reads take two clocks)
+  reg        d1, d2;        // the same for a load or IN
+  reg        data;          // the request on the bus is a load, store, IN or OUT, not a fetch
+  reg        loading;       // a load or IN waits for its value
   reg [15:0] r [1:7];
   reg        fz, fc, fn;
   reg [2:0]  ld_rd;
   reg        hlt;           // set by HALT, cleared once run drops
+  reg        slept;         // slow only: the WAITEV in q[0] has stood there for a clock
 
-  assign pc_o = pc;
+  wire [15:0] ir = q[0];
+
+  wire [8:0] pc1 = pc + 9'd1;
+  assign pc_o = (~fast & have != 2'd0) ? pc1 : pc;       // slow: counted on when the word arrives, as in v0.1
 
   wire [3:0] op  = ir[15:12];
   wire [2:0] rd  = ir[11:9];
@@ -69,7 +83,7 @@ module braavos_byte_engine (
       4'd1:  begin alu = {1'b0, vs} + {1'b0, s6}; wr_en = 1'b1; wr_val = alu[15:0]; set_flags = 1'b1; set_c = 1'b1; end
       4'd2:  begin wr_en = 1'b1; wr_val = {8'd0, i8}; end
       4'd3:  begin wr_en = 1'b1; wr_val = {i8, vd[7:0]}; end
-      4'd9:  begin wr_en = 1'b1; wr_val = {7'd0, pc}; end                        // JAL link (pc already +1)
+      4'd9:  begin wr_en = 1'b1; wr_val = {7'd0, pc1}; end                // JAL link
       4'd12: begin alu = {1'b0, vd} - {9'd0, i8}; set_flags = 1'b1; set_c = 1'b1; end
       4'd13: begin alu = {1'b0, vd & {8'd0, i8}}; wr_en = 1'b1; wr_val = alu[15:0]; set_flags = 1'b1; end
       4'd14: begin
@@ -94,77 +108,88 @@ module braavos_byte_engine (
     endcase
   end
 
+  wire       on      = run & ~hlt;
+  wire       goes_on = on | ~fast;                 // slow: an instruction already asked for still runs after a stop
+  wire       granted = bus_req & bus_gnt;
+  wire       mem_op  = (op[3:2] == 2'b01);
+  wire       go      = goes_on & (have != 2'd0) & ~(bus_req & data) & ~loading & ~(op == 4'd11 && ((events & i8) == 8'd0 || !(fast | slept)));
+  wire       jump    = go & ((op == 4'd8 && br_taken) || op == 4'd9 || op == 4'd10);
+
+  // a write to a word that may have been fetched already
+  wire [8:0] own_gap  = bus_addr[8:0] - pc;
+  wire [8:0] host_gap = host_wa - pc;
+  wire       own_hit  = granted & bus_we & (bus_addr[15:14] == 2'b00) & (own_gap < DEPTH);
+  wire       host_hit = host_we & (host_gap < DEPTH);
+  wire       flush    = jump | own_hit | host_hit | ~goes_on;
+
+  wire [8:0] pc_n = !go ? pc :
+                    !jump ? pc1 :
+                    op == 4'd8 ? pc1 + {i8[7], i8} :
+                    op == 4'd9 ? ir[8:0] : vs[8:0];
+
+  wire       fetched = granted & ~data;
+  wire [1:0] have_n  = flush ? 2'd0 : have + {1'b0, f2} - {1'b0, go};
+  wire [2:0] ahead   = flush ? 3'd0 : {1'b0, have_n} + {2'd0, f1} + {2'd0, fetched};   // words from pc_n on, had or coming
+  wire [1:0] slot    = have - {1'b0, go};                                  // where the arriving word goes
+
+  wire _unused = &{bus_rvalid, 1'b0};       // reads take two clocks, always
+
+  // slow: nothing in the queue, on its way or on the bus, so the last instruction is over and done with
+  wire       quiet   = (have == 2'd0) & ~f1 & ~f2 & ~loading & ~(bus_req & bus_gnt) & ~(bus_req & data);
+
   integer i;
   always @(posedge clk) begin
     if (rst) begin
-      state <= S_FETCH; pc <= 9'd0; ir <= 16'd0;
+      pc <= 9'd0; have <= 2'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
       fz <= 1'b0; fc <= 1'b0; fn <= 1'b0; ld_rd <= 3'd0;
       bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
-      halted <= 1'b0; hlt <= 1'b0;
+      halted <= 1'b0; hlt <= 1'b0; slept <= 1'b0;
+      for (i = 0; i < DEPTH; i = i + 1) q[i] <= 16'd0;
       for (i = 1; i < 8; i = i + 1) r[i] <= 16'd0;
     end else begin
       halted <= 1'b0;
       if (!run) hlt <= 1'b0;
-      case (state)
-        S_FETCH: begin
-          if (bus_req && bus_gnt) begin
-            bus_req <= 1'b0;
-            state   <= S_FWAIT;
-          end else if (run && !hlt) begin
-            bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {7'd0, pc};
-          end else begin
-            bus_req <= 1'b0;
-          end
+
+      slept <= (have != 2'd0) & (op == 4'd11) & ~go;
+
+      // queue
+      pc   <= pc_n;
+      have <= have_n;
+      f1   <= fetched & ~flush;
+      f2   <= f1 & ~flush;
+      d1   <= granted & data & ~bus_we;
+      d2   <= d1;
+      for (i = 0; i < DEPTH; i = i + 1)
+        if (f2 && slot == i[1:0]) q[i] <= bus_rdata;
+        else if (go && i < DEPTH - 1) q[i] <= q[(i + 1) % DEPTH];
+
+      // bus: the program's own access first, then the next fetch
+      if (go && mem_op) begin
+        bus_req <= 1'b1; bus_we <= op[0]; data <= 1'b1;
+        bus_addr <= op[1] ? {8'h80, i8} : vs + s6;
+        bus_wdata <= vd; ld_rd <= rd; loading <= ~op[0];
+      end else if (!(bus_req && data && !bus_gnt)) begin
+        bus_req <= on & (fast ? ahead < DEPTH : quiet);
+        bus_we <= 1'b0; data <= 1'b0;
+        bus_addr <= {7'd0, pc_n + {6'd0, ahead}};
+      end
+
+      // run one instruction
+      if (go) begin
+        if (wr_en && rd != 3'd0) r[rd] <= wr_val;
+        if (set_flags) begin
+          fz <= (alu[15:0] == 16'd0);
+          fn <= alu[15];
+          if (set_c) fc <= alu[16];
         end
-        S_FWAIT: begin
-          if (bus_rvalid) begin
-            ir    <= bus_rdata;
-            pc    <= pc + 9'd1;
-            state <= S_EXEC;
-          end
-        end
-        S_EXEC: begin
-          state <= S_FETCH;
-          if (wr_en && rd != 3'd0 && op != 4'd9) r[rd] <= wr_val;
-          if (set_flags) begin
-            fz <= (alu[15:0] == 16'd0);
-            fn <= alu[15];
-            if (set_c) fc <= alu[16];
-          end
-          case (op)
-            4'd4: begin bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= vs + s6; ld_rd <= rd; state <= S_MEM; end
-            4'd5: begin bus_req <= 1'b1; bus_we <= 1'b1; bus_addr <= vs + s6; bus_wdata <= vd; state <= S_MEM; end
-            4'd6: begin bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {8'h80, i8}; ld_rd <= rd; state <= S_MEM; end
-            4'd7: begin bus_req <= 1'b1; bus_we <= 1'b1; bus_addr <= {8'h80, i8}; bus_wdata <= vd; state <= S_MEM; end
-            4'd8: if (br_taken) pc <= pc + {i8[7], i8};
-            4'd9: begin
-              if (rd != 3'd0) r[rd] <= {7'd0, pc};
-              pc <= ir[8:0];
-            end
-            4'd10: pc <= vs[8:0];
-            4'd11: state <= S_WAITEV;
-            4'd15: if (ir[0]) begin halted <= 1'b1; hlt <= 1'b1; end
-            default: ;
-          endcase
-        end
-        S_MEM: begin
-          if (bus_gnt) begin
-            bus_req <= 1'b0;
-            state   <= bus_we ? S_FETCH : S_MWAIT;
-          end
-        end
-        S_MWAIT: begin
-          if (bus_rvalid) begin
-            if (ld_rd != 3'd0) r[ld_rd] <= bus_rdata;
-            fz <= (bus_rdata == 16'd0);
-            fn <= bus_rdata[15];
-            state <= S_FETCH;
-          end
-        end
-        default: begin // S_WAITEV
-          if ((events & i8) != 8'd0) state <= S_FETCH;
-        end
-      endcase
+        if (op == 4'd15 && ir[0]) begin halted <= 1'b1; hlt <= 1'b1; end
+      end
+      if (d2) begin
+        if (ld_rd != 3'd0) r[ld_rd] <= bus_rdata;
+        fz <= (bus_rdata == 16'd0);
+        fn <= bus_rdata[15];
+        loading <= 1'b0;
+      end
     end
   end
 endmodule

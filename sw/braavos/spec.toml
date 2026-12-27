@@ -169,7 +169,8 @@ name = "GCTRL"
 at = 0x00
 reset = 0
 fields = [["ENGINES", 3, 0, "rc", "write 1 to start these engines on the same clock; reads show which run"], ["STOP", 7, 4, "wo", "stop these engines"],
-  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"]]
+  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"],
+  ["BYTE_FAST", 11, 11, "wo", "the byte-engine fetches ahead, about twice as fast"], ["BYTE_SLOW", 12, 12, "wo", "one instruction at a time, as after reset"]]
 
 [[blocks.global.regs]]
 name = "ID"

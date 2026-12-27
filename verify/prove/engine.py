@@ -4,12 +4,11 @@ One clock from an arbitrary state is enough: if both agree after one clock from 
 agree after any number of clocks. No bound on time, no assumption about reachable states."""
 
 import copy
-import os
 
 import z3
 
+from lib import pins
 from lib.prove import check_paths, run_jobs, valid
-from lib.rtl import Rtl
 from lib.sym import Sym
 from model import engine as M
 
@@ -33,8 +32,7 @@ _cache = {}
 
 def load(src):
     if src not in _cache:
-        _cache[src] = Rtl([os.path.join(src, f) for f in ("braavos_bit_engine.v", "braavos_fifo.v")],
-                          "braavos_bit_engine", cut=["braavos_fifo"])
+        _cache[src] = pins.engine(src, cut=["braavos_fifo"])
     return _cache[src]
 
 

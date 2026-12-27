@@ -20,6 +20,7 @@ project:
     - "project.v"
     - "braavos_host_spi.v"
     - "braavos_bit_engine.v"
+    - "braavos_halfedge.v"
     - "braavos_fifo.v"
     - "braavos_crc.v"
     - "braavos_byte_engine.v"

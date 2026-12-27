@@ -133,6 +133,12 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
   tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
+- Half-clock pins (DIV_FRAC bits 13:8, all 0 after reset, which leaves the engine as it was): HALF_OUT
+  lets a lane change on the falling clock edge when the tick's fraction is a half or more, LATE holds
+  lanes back by half a clock always, and HALF_IN also reads the pins on the falling edge, so that an
+  edge restarts the tick, and IN samples, to half a clock. The sample is then one clock old. This
+  counts on a clock that is high for half its period. The chip's own inputs from its output-only pins keep
+  whole clocks.
 
 ## 5. Mid-plane
 

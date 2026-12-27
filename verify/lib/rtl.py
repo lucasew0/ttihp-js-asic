@@ -88,6 +88,14 @@ class Rtl:
             e = z3.simplify(t.arg(1))
             (self.outputs if k == "O" else self.next)[clean(n) if k == "N" else n] = e
 
+    def fix(self, values):
+        """The same module with these inputs/state always at `values`; what is fixed is no longer listed."""
+        self.outputs = {n: z3.simplify(self.subst(t, values)) for n, t in self.outputs.items()}
+        self.next = {n: z3.simplify(self.subst(t, values)) for n, t in self.next.items() if n not in values}
+        self.state = {n: v for n, v in self.state.items() if n not in values}
+        self.inputs = {n: v for n, v in self.inputs.items() if n not in values}
+        return self
+
     def subst(self, term, values):
         """`term` with inputs/state (given by name) replaced; values are z3 terms or ints."""
         pairs = []

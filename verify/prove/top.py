@@ -4,6 +4,7 @@ import os
 
 import z3
 
+from lib import pins
 from lib.prove import check_paths, valid
 from lib.rtl import Rtl
 from lib.sym import Sym, pick
@@ -27,7 +28,11 @@ _cache = {}
 
 def load(src, cut):
     if (src, len(cut)) not in _cache:
-        _cache[src, len(cut)] = Rtl([os.path.join(src, f) for f in FILES], TOP, cut=cut)
+        if "braavos_bit_engine" in cut:
+            _cache[src, len(cut)] = pins.chip(src, FILES, TOP, cut)
+        else:                                                   # whole chip: half-clock pins in any setting
+            files = [os.path.join(src, f) for f in FILES + [pins.PIN]]
+            _cache[src, len(cut)] = Rtl([f for f in files if os.path.exists(f)], TOP, cut=cut)
     return _cache[src, len(cut)]
 
 

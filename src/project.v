@@ -158,20 +158,34 @@ module tt_um_lucasew0_braavos (
   wire [15:0] e_rdata [0:3];
   wire [3:0]  e_out   [0:3];
   wire [3:0]  e_oe    [0:3];
+  wire [3:0]  e_lout  [0:3];
+  wire [3:0]  e_loe   [0:3];
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
   reg  [3:0]  g_start, g_stop;
 
+  // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
+  reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
+  always @(negedge clk) begin ui_n <= ui_in; uio_n <= uio_in; end
+  always @(posedge clk) begin
+    ui_h1  <= ui_n;  ui_h2  <= ui_h1;
+    uio_h1 <= uio_n; uio_h2 <= uio_h1;
+  end
+
   // Input sources for the lane crossbar
-  wire [5:0]  uo_proto;
-  wire [31:0] src_vec = {11'd0, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
+  wire [5:0]  uo_proto, uo_loop;      // the output-only pins, and the same as heard inside the chip
+  wire [31:0] src_vec = {11'd0, ui_s2[4:0], 2'd0, uo_loop, uio_s2};
+  wire [31:0] src_vec_h = {11'd0, ui_h2[4:0], 2'd0, uo_loop, uio_h2};
+  wire [3:0]  e_lin_h [0:3];
 
   genvar ge;
   generate
     for (ge = 0; ge < 4; ge = ge + 1) begin : g_eng
       assign e_lin[ge] = { src_vec[e_isel[ge][19:15]], src_vec[e_isel[ge][14:10]],
                            src_vec[e_isel[ge][9:5]],   src_vec[e_isel[ge][4:0]] };
+      assign e_lin_h[ge] = { src_vec_h[e_isel[ge][19:15]], src_vec_h[e_isel[ge][14:10]],
+                             src_vec_h[e_isel[ge][9:5]],   src_vec_h[e_isel[ge][4:0]] };
       braavos_bit_engine u_eng (
           .clk(clk), .rst(rst),
           .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
@@ -179,7 +193,7 @@ module tt_um_lucasew0_braavos (
           .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata(e_rdata[ge]),
           .g_start(g_start[ge]), .g_stop(g_stop[ge]),
           .pc_o(e_pc[ge]), .running(e_running[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
@@ -206,6 +220,11 @@ module tt_um_lucasew0_braavos (
   assign uio_out  = p_out[7:0];
   assign uio_oe   = p_oe[7:0];
   // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+  generate
+    for (gp = 8; gp < 14; gp = gp + 1) begin : g_loop
+      assign uo_loop[gp-8] = pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_lout[pinsel[gp][3:2]][pinsel[gp][1:0]]);
+    end
+  endgenerate
   assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
                      pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
 

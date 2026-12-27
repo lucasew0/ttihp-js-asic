@@ -224,7 +224,10 @@ async def test_eth_hardware_manchester(dut):
     wave = await run_sender(dut, h, bits, eth.BIT_NS)
     (r,) = eth.decode(wave + [(wave[-1][0] + 500, 1), (wave[-1][0] + 1000, 0)])
     assert r.raw == f and r.jitter_ns < 1, r.errors
-    assert {v for _, v in pair.wave} == {0b01, 0b10}
+    # Finished gates switch the two pins one after the other at the same instant: only levels that last count
+    same = [end - start for (start, v), (end, _) in zip(pair.wave, pair.wave[1:]) if v in (0b00, 0b11)]
+    dut._log.info(f"both wires alike {len(same)} times, for at most {max(same, default=0)} ns")
+    assert max(same, default=0) == 0 and pair.wave[-1][1] in (0b01, 0b10)
 
 
 # ---------------------------------------------------------------------------------------------

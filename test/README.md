@@ -12,6 +12,7 @@ host SPI port.
 | `test_can.py` | CAN 2.0 A/B at 500 kbit/s and 1 Mbit/s: listen, send, arbitrate, act as a node (acknowledges, answers an OBD-II request) |
 | `test_jtag.py` | JTAG: listen at 1 and 5 MHz, act as a target (TAP with IDCODE, BYPASS and a user register), act as the probe |
 | `test_swd.py` | Serial Wire Debug: listen at 1 and 5 MHz, act as a target (a debug port that a probe identifies and powers up), act as the probe |
+| `test_half.py`, `test_half_in.py` | Pin edges and samples on half clocks |
 | `test_ps2.py` | PS/2: listen both ways, act as a keyboard, act as the host |
 | `test_models.py` | the line models below, with pytest and no simulator |
 

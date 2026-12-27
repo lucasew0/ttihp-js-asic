@@ -20,6 +20,9 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 13:8 | TARGET | rw |  |
 | 0x03 | DIV_INT | 0x1 | 15:0 | CLOCKS | rw | clocks per tick |
 | 0x04 | DIV_FRAC | 0x0 | 7:0 | FRACTION | rw | 1/256 clocks per tick on top |
+|  |  |  | 8 | HALF_OUT | rw | lanes change on half clocks, following the fraction of the tick |
+|  |  |  | 12:9 | LATE | rw | these lanes always change half a clock late |
+|  |  |  | 13 | HALF_IN | rw | inputs on half clocks: an edge restarts the tick, and IN samples, to half a clock |
 | 0x05 | SHIFT | 0x0 | 3:0 | TX_BITS | rw | bits per word from the TX FIFO, 0 for 16 |
 |  |  |  | 7:4 | RX_BITS | rw | bits per word to the RX FIFO, 0 for 16 |
 |  |  |  | 8 | TX_LSB | rw | send the least significant bit first |

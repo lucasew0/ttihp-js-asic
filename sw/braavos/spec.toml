@@ -51,7 +51,8 @@ fields = [["CLOCKS", 15, 0, "rw", "clocks per tick"]]
 name = "DIV_FRAC"
 at = 0x04
 reset = 0
-fields = [["FRACTION", 7, 0, "rw", "1/256 clocks per tick on top"]]
+fields = [["FRACTION", 7, 0, "rw", "1/256 clocks per tick on top"], ["HALF_OUT", 8, 8, "rw", "lanes change on half clocks, following the fraction of the tick"],
+  ["LATE", 12, 9, "rw", "these lanes always change half a clock late"], ["HALF_IN", 13, 13, "rw", "inputs on half clocks: an edge restarts the tick, and IN samples, to half a clock"]]
 
 [[blocks.engine.regs]]
 name = "SHIFT"

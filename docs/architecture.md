@@ -156,6 +156,10 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
 `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
 
+The feeder (`src/braavos_feeder.v`, CSR 0xC0) moves words between the SRAM and the engines' queues on its own: four channels, each
+with an engine, a direction, an address and a count, or an endless ring. A word takes 5 clocks. It uses the bus only when neither the host nor the
+byte-engine wants it, so it never delays them. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
+
 | op[15:12] | name | fields |
 |---|---|---|
 | 0 | ALU rd, rs | [11:9] rd, [8:6] rs, [2:0] fn: add sub and or xor shl shr mov |
@@ -189,7 +193,8 @@ Host accesses win arbitration; the byte-engine waits a cycle.
 CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
 LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
 Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
+select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8,
+feeder at 0xC0.
 Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
 
 ## 8. Area estimate

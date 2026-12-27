@@ -9,6 +9,7 @@ from lib.sym import choose, pick
 from model import engine as E
 from model.byte_engine import ByteEngine
 from model.engine import bit, field_
+from model.feeder import Feeder
 from model.host import HostPort
 from model.parts import Crc, Fifo
 
@@ -16,7 +17,7 @@ CHIP_ID = 0xC401
 SRAM, PROGRAMS, REGISTERS = 0, 1, 2         # top two address bits
 # Registers outside the engines
 G_CTRL, G_ID, PINSEL, CRC0, CRC1 = 0x80, 0x81, 0x82, 0x90, 0xA0
-MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
+MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TIMER, FEEDER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8, 0xC0
 PINS = 14                                   # uio[7:0], then uo[5:0]
 
 
@@ -47,6 +48,8 @@ class Glue:
     from_ram2: int = 0
     by_byte1: int = 0
     by_byte2: int = 0
+    by_feeder1: int = 0
+    by_feeder2: int = 0
     value1: int = 0
     value2: int = 0
 
@@ -70,11 +73,13 @@ class Glue:
         return sum(bit(source, field_(select, 5 * k, 5)) << k for k in range(4))
 
     # -- bus -----------------------------------------------------------------------------------
-    def bus(self, host, byte):
-        """The access of this clock; the host goes first."""
-        h = host.req
-        return Access(h | byte.req, pick(h, host.we, byte.we), pick(h, host.addr, byte.addr),
-                      pick(h, host.data, byte.data), h, h & host.spec)
+    def bus(self, host, byte, feeder):
+        """The access of this clock: the host goes first, then the byte-engine. `feeder`: (req, we, addr, data)"""
+        h, e = host.req, byte.req
+        req, *third = feeder
+        we, addr, data = (pick(h, a, pick(e, b, c)) for a, b, c in
+                          zip((host.we, host.addr, host.data), (byte.we, byte.addr, byte.data), third))
+        return Access(h | e | req, we, addr, data, h, h & host.spec, req & ((h | e) ^ 1))
 
     def read_register(self, b, blocks):
         a = b.addr & 255
@@ -92,7 +97,7 @@ class Glue:
         if a >> 3 == CRC1 >> 3:
             return blocks.crc_read(1, a & 7)
         if a == MAILBOX:
-            return blocks.mailbox_head(b.by_host)
+            return blocks.mailbox_head(b.by_host | b.by_feeder)      # the feeder only gets here with a memory address
         if a == MAILBOX_STATUS:
             to_byte, to_host = blocks.mailbox_levels()
             return (to_byte | (to_host << 3) | (pick(to_byte != 0, 1, 0) << 6) | (pick(to_host != 0, 1, 0) << 7))
@@ -102,6 +107,8 @@ class Glue:
             return blocks.byte_pc() | (self.byte_run << 9)
         if a == TIMER:
             return self.timer
+        if a >> 4 == FEEDER >> 4:
+            return blocks.feeder_read(a & 15)
         return 0
 
     def read_data(self, ram_out):
@@ -116,7 +123,8 @@ class Glue:
         self.value1 = value
         self.read1, self.read2 = b.valid & (b.we ^ 1), self.read1
         self.from_ram1, self.from_ram2 = pick(area == SRAM, 1, 0), self.from_ram1
-        self.by_byte1, self.by_byte2 = b.by_host ^ 1, self.by_byte1
+        self.by_byte1, self.by_byte2 = (b.by_host | b.by_feeder) ^ 1, self.by_byte1
+        self.by_feeder1, self.by_feeder2 = b.by_feeder, self.by_feeder1
         self.store_addr, self.from_store = b.addr & 127, pick(area == PROGRAMS, 1, 0)
         self.ram_on = b.valid & pick(area == SRAM, 1, 0)
         self.ram_write = self.ram_on & b.we
@@ -142,6 +150,7 @@ class Access:
     data: int
     by_host: int
     spec: int
+    by_feeder: int
 
     def writes_register(self):
         return self.valid & self.we & pick(self.addr >> 14 == REGISTERS, 1, 0)
@@ -176,7 +185,7 @@ class Chip:
         self.tx, self.rx = [Fifo() for _ in range(4)], [Fifo() for _ in range(4)]
         self.crcs = [Crc(), Crc()]
         self.to_byte, self.to_host = Fifo(), Fifo()
-        self.host, self.byte = HostPort(), ByteEngine()
+        self.host, self.byte, self.feeder = HostPort(), ByteEngine(), Feeder()
 
     # what Glue.read_register asks for
     def engine_read(self, k, a):
@@ -194,6 +203,9 @@ class Chip:
     def mailbox_levels(self):
         return self.to_byte.level, self.to_host.level
 
+    def feeder_read(self, a):
+        return self.feeder.read(a)
+
     def byte_pc(self):
         return self.byte.pc
 
@@ -210,15 +222,20 @@ class Chip:
     def step(self, ui, uio, rst_n=1):
         g = self.glue
         uo = self.outputs()[0] & 63
-        b = g.bus(self.host, self.byte)
+        space = sum(int(f.level < 4) << k for k, f in enumerate(self.tx))
+        avail = sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
+        free = (self.host.req | self.byte.req) ^ 1
+        b = g.bus(self.host, self.byte, self.feeder.access(free, space, avail))
         value = self.read_register(b)
-        returned, by_byte, data = g.read2, g.by_byte2, g.read_data(self.ram_out)
+        returned, by_byte, by_feeder, data = g.read2, g.by_byte2, g.by_feeder2, g.read_data(self.ram_out)
         word = [p[e.s.pc & 31 if e.s.run else g.store_addr & 31] for p, e in zip(self.programs, self.engines)]
         store_word = word[g.store_addr >> 5]
         events = (sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
                   | (int(any(f.level < 4 for f in self.tx)) << 4) | (int(self.to_byte.level > 0) << 5)
-                  | (int(any(e.s.irq for e in self.engines)) << 6) | (int(g.timer == 0xFFFF) << 7))
+                  | (int(any(e.s.irq for e in self.engines) or any(self.feeder.done)) << 6) | (int(g.timer == 0xFFFF) << 7))
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+
+        self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, returned & by_feeder, data)
 
         # engines and their FIFOs
         taps = []
@@ -256,7 +273,7 @@ class Chip:
         halted, byte_reset, run = self.byte.halted, g.byte_reset, g.byte_run
         sck, csn, mosi = bit(g.ui2, 7), bit(g.ui2, 6), bit(g.ui2, 5)
         grant = self.byte.req & (b.by_host ^ 1)
-        self.host.step(sck, csn, mosi, returned & (by_byte ^ 1), data)
+        self.host.step(sck, csn, mosi, returned & ((by_byte | by_feeder) ^ 1), data)
         if byte_reset:
             self.byte = ByteEngine()
         else:

@@ -8,6 +8,7 @@ from lib.prove import check_paths, valid
 from lib.rtl import Rtl
 from lib.sym import Sym
 from model.byte_engine import ByteEngine
+from model.feeder import CHANNELS, Feeder
 from model.host import HostPort
 from model.parts import Crc, Fifo
 
@@ -107,8 +108,44 @@ def host(src):
 OPS = "ALU ADDI LDI LUI LD ST IN OUT B JAL JR WAITEV CMPI ANDI SHI HALT/NOP".split()
 
 
+FEEDER = dict(run="run", done="fin", endless="endless", dir="dir", eng="eng", ring="ring", addr="addr", left="left")
+
+
+def feeder(src, phase):
+    """It does what the model does on every clock, and what the top level counts on: it asks only for a free bus, and only
+    for memory or a queue that is ready; with every channel off it asks for nothing and stays off until it is started."""
+    r = load(src, "braavos_feeder")
+    i, s, o = named(r), r.state, r.outputs
+    bits = lambda at, v, k: z3.Extract(k, k, at[v]) if v in at else at[f"{v}_{k}_"]
+    cells = lambda at: {f: [bits(at, v, k) for k in range(CHANNELS)] for f, v in FEEDER.items()}
+    quiet = z3.Implies(r.inputs["csr_we"] == 1, o["bus_req"] == 0)       # one access a clock
+
+    def run():
+        m = Feeder(**{f: [Sym(x) for x in v] for f, v in cells(s).items()}, phase=phase, ch=Sym(s["ch"]), hold=Sym(s["hold"]))
+        req, we, addr, data = m.access(i["bus_free"], i["tx_space"], i["rx_avail"])
+        out = [("req", req, o["bus_req"]), ("we", we, o["bus_we"]), ("data", data, o["bus_wdata"]),
+               ("done", m.done[0] | m.done[1] | m.done[2] | m.done[3], o["done"]), ("read", m.read(i["csr_addr"]), o["csr_rdata"])]
+        if phase in (1, 3):
+            out.append(("addr", addr, o["bus_addr"]))
+        m.step(i["csr_we"], i["csr_addr"], i["csr_wdata"], i["bus_free"], i["tx_space"], i["rx_avail"], i["bus_rvalid"], i["bus_rdata"])
+        out += [("phase", m.phase, r.next["state"]), ("ch", m.ch, r.next["ch"]), ("hold", m.hold, r.next["hold"])]
+        return out + [(f"{f}{k}", getattr(m, f)[k], x) for f, v in cells(r.next).items() for k, x in enumerate(v)]
+    n = check_paths(run, [r.inputs["rst"] == 0, s["state"] == phase, quiet])
+    valid(z3.Implies(o["bus_req"] == 1, r.inputs["bus_free"] == 1))
+    e, a = z3.Extract(6, 5, o["bus_addr"]), o["bus_addr"]
+    flag = lambda v: z3.Extract(0, 0, z3.LShR(v, z3.ZeroExt(2, e))) == 1
+    valid(z3.Or(z3.ULE(a, 511), z3.And(a & 0xFF9F == 0x800C, o["bus_we"] == 1, flag(r.inputs["tx_space"])),
+                z3.And(a & 0xFF9F == 0x800D, o["bus_we"] == 0, flag(r.inputs["rx_avail"]))), [o["bus_req"] == 1])
+    off = lambda at: z3.And(at["run"] == 0, at["fin"] == 0, at["state"] == 0)
+    started = z3.And(r.inputs["csr_we"] == 1, r.inputs["csr_addr"] & 3 == 0, z3.Extract(7, 7, r.inputs["csr_wdata"]) == 1)
+    valid(z3.And(o["bus_req"] == 0, o["done"] == 0, z3.Or(started, off(r.next))), [off(s), r.inputs["rst"] == 0])
+    valid(z3.substitute(off(r.next), (r.inputs["rst"], z3.BitVecVal(1, 1))))
+    return n
+
+
 def jobs(src):
     out = [("FIFO", fifo, (src,)), ("CRC unit", crc, (src,)), ("host port", host, (src,))]
+    out += [(f"feeder: {n}", feeder, (src, k)) for k, n in enumerate(("pick", "read", "wait", "write"))]
     out += [(f"byte-engine: {n}", byte_engine, (src, 2, k)) for k, n in enumerate(OPS)]
     return out + [(f"byte-engine: {n} phase", byte_engine, (src, k, None)) for k, n in
                   ((0, "fetch"), (1, "fetch wait"), (3, "bus"), (4, "bus wait"), (5, "sleep"))]

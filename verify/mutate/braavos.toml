@@ -2,7 +2,7 @@
 
 src = "../../src"
 copy = ["src", "sw", "test"]
-files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v"]
+files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v", "braavos_store.v"]
 oracle = "proofs"                # a change that this layer accepts is no change, unless another layer objects
 
 [layers.first8]
@@ -52,5 +52,13 @@ only."braavos_fifo.v" = ["FIFO"]
 only."braavos_byte_engine.v" = ["byte-engine"]
 only."braavos_crc.v" = ["CRC"]
 only."braavos_host_spi.v" = ["'host port'"]
+only."braavos_feeder.v" = ["feeder"]
 failed = '^FAILED|rror'
 limit = 1500
+
+[layers.feeder]
+title = "The feeder's own tests"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider feeder"]
+failed = '^FAILED|^ERROR'
+limit = 300

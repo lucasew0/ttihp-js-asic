@@ -187,7 +187,7 @@ def byte_program(draw):
         if op in (4, 5):
             w = w & 0xE00 | draw(st.integers(0, 63))                        # [r0 + imm]
         elif op in (6, 7):
-            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8]))
+            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8] + list(range(0xC0, 0xD0))))
             w = w & 0xE00 | port
         elif op == 8:
             w = draw(st.integers(0, 6)) << 8 | draw(st.integers(0, 2))      # short, forwards
@@ -202,7 +202,9 @@ def board(draw):
     engines = draw(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings(),
                                       st.lists(st.integers(0, 20), min_size=4, max_size=4)), min_size=1, max_size=2))
     return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
-                byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xBF), min_size=6, max_size=6)),
+                byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xCF), min_size=6, max_size=6)),
+                feeder=draw(st.dictionaries(st.integers(0, 3), st.tuples(st.sampled_from([0x80, 0x88]) | st.just(0), st.integers(0, 0x7F),
+                                                                         st.integers(0, 511), st.integers(0, 40)), max_size=4)),
                 crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
                 after=draw(st.lists(st.tuples(st.integers(1, 60), st.integers(0, 31), st.integers(0, 255), st.none() | word), max_size=12)))
 
@@ -225,6 +227,9 @@ def test_chip(b):
         p.write(R.glob(R.CRC0), [c[0], c[1], c[2], c[3], c[4]])
     if b["byte"]:
         p.write(R.SRAM_BASE, b["byte"])
+    for ch, (run, how, at, n) in b["feeder"].items():
+        p.write(R.glob(0xC1 + 4 * ch), [at, n])
+        p.write(R.glob(0xC0 + 4 * ch), [run | how])
     p.write(R.glob(R.G_CTRL), [(0x100 if b["byte"] else 0) | sum(1 << (b["first"] + k) % 4 for k in range(len(b["engines"])))])
     e = b["first"]
     for clocks, ui, low, send in b["after"]:

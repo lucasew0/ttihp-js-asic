@@ -102,6 +102,20 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 9 | RUN | ro |  |
 | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
 
+## Feeder channel: 0x80c0 + 0x4 each, 4 of them
+
+| Offset | Register | Reset | Bits | Field | Access | Meaning |
+|---|---|---|---|---|---|---|
+| 0x00 | CTRL | 0x0 | 1:0 | ENGINE | rc | whose queue; this and the next three change only when RUN is written as 1 |
+|  |  |  | 2 | TO_MEMORY | rc | 0: memory to the TX queue, 1: RX queue to memory |
+|  |  |  | 3 | ENDLESS | rc | LEFT does not count |
+|  |  |  | 6:4 | RING | rc | n > 0: ADDR goes round inside 2^(n+1) words |
+|  |  |  | 7 | RUN | rc | goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are |
+|  |  |  | 8 | BUSY | ro | a word is on its way; after a stop wait for 0 |
+|  |  |  | 9 | DONE | ro | last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ |
+| 0x01 | ADDR | 0x0 | 8:0 | ADDR | rc | next word of memory; write it only while the channel is stopped |
+| 0x02 | LEFT | 0x0 | 8:0 | WORDS | rc | words still to move, 0 for 512 |
+
 ## CRC unit: 0x8090 + 0x10 each, 2 of them
 
 | Offset | Register | Reset | Bits | Field | Access | Meaning |

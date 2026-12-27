@@ -15,6 +15,7 @@ set_global_assignment -name VERILOG_FILE ../../src/braavos_host_spi.v
 set_global_assignment -name VERILOG_FILE ../../src/braavos_bit_engine.v
 set_global_assignment -name VERILOG_FILE ../../src/braavos_fifo.v
 set_global_assignment -name VERILOG_FILE ../../src/braavos_crc.v
+set_global_assignment -name VERILOG_FILE ../../src/braavos_feeder.v
 set_global_assignment -name VERILOG_FILE ../../src/braavos_byte_engine.v
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED WITH WEAK PULL-UP"
 

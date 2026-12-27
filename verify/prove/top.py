@@ -11,17 +11,17 @@ from lib.sym import Sym, pick
 from model import chip as C
 from model.engine import bit
 
-FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v",
+FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v",
          "braavos_host_spi.v", "braavos_store.v", "sram_bb.v"]
 MEMORIES = ["braavos_store", "RM_IHPSG13_1P_512x16_c2_bm_bist"]
-BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi"]
+BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi", "braavos_feeder"]
 TOP = "tt_um_lucasew0_braavos"
 
 REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be_run", byte_reset="be_rst_req",
             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
-            by_byte1="rd_by_be1", by_byte2="rd_by_be2", value1="rd_q1", value2="rd_q2")
+            by_byte1="rd_by_be1", by_byte2="rd_by_be2", by_feeder1="rd_by_f1", by_feeder2="rd_by_f2", value1="rd_q1", value2="rd_q2")
 
 _cache = {}
 
@@ -47,8 +47,11 @@ def glue(src, lo, hi):
     i, o = {n: Sym(v) for n, v in r.inputs.items()}, r.outputs
     eng = lambda k, p: i[f"g_eng_{k}_.u_eng.{p}"]
     ca = lambda n: z3.Extract(7, 0, r.inputs[n])
-    addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), ca("u_be.bus_addr"))
-    assume = [r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
+    addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), z3.If(r.inputs["u_be.bus_req"] == 1, ca("u_be.bus_addr"), ca("u_feed.bus_addr")))
+    fed = r.inputs["u_feed.bus_addr"]           # what the feeder promises (feeder: only clocks nobody wants, prove/feeder.py)
+    queue = z3.And(fed & 0xFF9E == 0x800C)
+    assume = [z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
+              r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
 
     class Blocks:
         engine_read = staticmethod(lambda k, a: C.choose([eng(x, "csr_rdata") for x in range(4)], k))
@@ -56,6 +59,7 @@ def glue(src, lo, hi):
         crc_read = staticmethod(lambda k, a: i[f"u_crc{k}.csr_rdata"])
         mailbox_head = staticmethod(lambda by_host: pick(by_host, i["u_b2h.rdata"], i["u_h2b.rdata"]))
         mailbox_levels = staticmethod(lambda: (i["u_h2b.level"], i["u_b2h.level"]))
+        feeder_read = staticmethod(lambda a: i["u_feed.csr_rdata"])
         byte_pc = staticmethod(lambda: i["u_be.pc_o"])
     for f in ("u_h2b", "u_b2h"):
         assume.append((r.inputs[f + ".empty"] == 1) == (r.inputs[f + ".level"] == 0))
@@ -69,21 +73,27 @@ def glue(src, lo, hi):
             setattr(byte, f, i["u_be." + v])
         host.spec = i["u_host.bus_spec"]
         out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") for k in range(4)])
-        b = g.bus(host, byte)
+        b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata")])
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
         is_ = lambda x, y: pick(x == y, 1, 0)
         data = g.read_data(i["sram.A_DOUT"])
         any_ = lambda name: pick(sum(eng(k, name) << k for k in range(4)) != 0, 1, 0)
         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
-                  | ((i["u_h2b.empty"] ^ 1) << 5) | (any_("irq") << 6) | (is_(g.timer, 0xFFFF) << 7))
+                  | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"]) << 6) | (is_(g.timer, 0xFFFF) << 7))
         box = is_(a, C.MAILBOX)
         out_pairs = [
             ("uo_out", uo | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
             ("uio_out", out, o["uio_out"]), ("uio_oe", oe, o["uio_oe"]),
             ("host sck", bit(g.ui2, 7), o["u_host.sck"]), ("host csn", bit(g.ui2, 6), o["u_host.csn"]),
             ("host mosi", bit(g.ui2, 5), o["u_host.mosi"]),
-            ("host valid", g.read2 & (g.by_byte2 ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
+            ("host valid", g.read2 & ((g.by_byte2 | g.by_feeder2) ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
             ("byte valid", g.read2 & g.by_byte2, o["u_be.bus_rvalid"]), ("byte data", data, o["u_be.bus_rdata"]),
+            ("feeder valid", g.read2 & g.by_feeder2, o["u_feed.bus_rvalid"]), ("feeder data", data, o["u_feed.bus_rdata"]),
+            ("feeder free", (host.req | byte.req) ^ 1, o["u_feed.bus_free"]),
+            ("feeder space", sum(eng(k, "tx_space") << k for k in range(4)), o["u_feed.tx_space"]),
+            ("feeder avail", sum(eng(k, "rx_avail") << k for k in range(4)), o["u_feed.rx_avail"]),
+            ("feeder we", wr & is_(a >> 4, C.FEEDER >> 4), o["u_feed.csr_we"]), ("feeder reg", a & 15, o["u_feed.csr_addr"]),
+            ("feeder wdata", b.data, o["u_feed.csr_wdata"]),
             ("byte grant", byte.req & (host.req ^ 1), o["u_be.bus_gnt"]), ("byte run", g.byte_run, o["u_be.run"]),
             ("byte reset", g.byte_reset, o["u_be.rst"]), ("events", events, o["u_be.events"]),
             ("to_byte push", wr & box & b.by_host, o["u_h2b.push"]), ("to_byte pop", rd & box & (b.by_host ^ 1), o["u_h2b.pop"]),
@@ -128,7 +138,7 @@ def reset(src):
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
-                    ["u_be", "u_host", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+                    ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
     return 0
 
 

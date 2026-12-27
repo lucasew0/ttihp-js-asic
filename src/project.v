@@ -44,12 +44,13 @@ module tt_um_lucasew0_braavos (
   wire        bus_rvalid;
   wire [15:0] bus_rdata;
   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
+  reg         rd_by_f1, rd_by_f2;     // the same for the feeder
 
   braavos_host_spi u_host (
       .clk(clk), .rst(rst),
       .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
-      .bus_rvalid(bus_rvalid & ~rd_by_be2), .bus_rdata(bus_rdata)
+      .bus_rvalid(bus_rvalid & ~rd_by_be2 & ~rd_by_f2), .bus_rdata(bus_rdata)
   );
 
   // ------------------------------------------------------------------
@@ -73,11 +74,13 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // Shared bus (one access per cycle, fixed 2-cycle read latency)
   // ------------------------------------------------------------------
-  wire        b_req   = h_req | be_gnt;
-  wire        b_we    = h_req ? h_we    : be_we;
-  wire [15:0] b_addr  = h_req ? h_addr  : be_addr;
-  wire [15:0] b_wdata = h_req ? h_wdata : be_wdata;
-  wire        b_by_be = ~h_req;
+  wire        f_req, f_we, f_done;                // the feeder takes only clocks that nobody else wants
+  wire [15:0] f_addr, f_wdata, f_rdata;
+  wire        b_req   = h_req | be_gnt | f_req;
+  wire        b_we    = h_req ? h_we    : be_req ? be_we    : f_we;
+  wire [15:0] b_addr  = h_req ? h_addr  : be_req ? be_addr  : f_addr;
+  wire [15:0] b_wdata = h_req ? h_wdata : be_req ? be_wdata : f_wdata;
+  wire        b_by_be = ~h_req & ~f_req;
 
   wire sel_sram = (b_addr[15:14] == 2'b00);
   wire sel_bank = (b_addr[15:14] == 2'b01);
@@ -242,6 +245,17 @@ module tt_um_lucasew0_braavos (
                       .init_tx(ini_tx), .init_rx(ini_rx));
 
   // ------------------------------------------------------------------
+  // Feeder: SRAM to and from the engines' queues, CSR 0xC0 to 0xCF
+  // ------------------------------------------------------------------
+  braavos_feeder u_feed (
+      .clk(clk), .rst(rst),
+      .csr_we(csr_we & (ca[7:4] == 4'hC)), .csr_addr(ca[3:0]), .csr_wdata(b_wdata), .csr_rdata(f_rdata),
+      .tx_space(e_txs), .rx_avail(e_rxa),
+      .bus_req(f_req), .bus_we(f_we), .bus_addr(f_addr), .bus_wdata(f_wdata),
+      .bus_free(~h_req & ~be_req), .bus_rvalid(bus_rvalid & rd_by_f2), .bus_rdata(bus_rdata), .done(f_done)
+  );
+
+  // ------------------------------------------------------------------
   // Mailbox: host <-> byte-engine
   // ------------------------------------------------------------------
   wire        mb_acc  = (ca == 8'hB0);
@@ -306,6 +320,7 @@ module tt_um_lucasew0_braavos (
     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
     else if (ca == 8'hB8) csr_rd = timer;
+    else if (ca[7:4] == 4'hC) csr_rd = f_rdata;
   end
 
   // Read pipeline: data returns two cycles after the request
@@ -314,11 +329,12 @@ module tt_um_lucasew0_braavos (
   always @(posedge clk) begin
     if (rst) begin
       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
-      rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
+      rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_by_f1 <= 1'b0; rd_by_f2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
     end else begin
       rd1 <= b_req & ~b_we; rd2 <= rd1;
       rd_sram1 <= sel_sram; rd_sram2 <= rd_sram1;
       rd_by_be1 <= b_by_be; rd_by_be2 <= rd_by_be1;
+      rd_by_f1 <= f_req; rd_by_f2 <= rd_by_f1;
       rd_q1 <= csr_rd;
       rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_q1;
     end
@@ -328,9 +344,9 @@ module tt_um_lucasew0_braavos (
 
   // ------------------------------------------------------------------
   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,
-  // [5] mailbox from host, [6] any bit-engine IRQ, [7] timer wrap
+  // [5] mailbox from host, [6] any bit-engine IRQ or a feeder channel done, [7] timer wrap
   // ------------------------------------------------------------------
-  assign be_events = {timer == 16'hFFFF, |e_irq, ~h2b_empty, |e_txs, e_rxa};
+  assign be_events = {timer == 16'hFFFF, (|e_irq) | f_done, ~h2b_empty, |e_txs, e_rxa};
 
   // ------------------------------------------------------------------
   // Outputs

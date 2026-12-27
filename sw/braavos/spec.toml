@@ -213,6 +213,33 @@ name = "TIMER"
 at = 0x38
 fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
 
+[blocks.feeder]
+base = 0xC0
+count = 4
+stride = 4
+doc = "Feeder channel"
+
+[[blocks.feeder.regs]]
+name = "CTRL"
+at = 0x00
+reset = 0
+fields = [["ENGINE", 1, 0, "rc", "whose queue; this and the next three change only when RUN is written as 1"], ["TO_MEMORY", 2, 2, "rc", "0: memory to the TX queue, 1: RX queue to memory"],
+  ["ENDLESS", 3, 3, "rc", "LEFT does not count"], ["RING", 6, 4, "rc", "n > 0: ADDR goes round inside 2^(n+1) words"],
+  ["RUN", 7, 7, "rc", "goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are"],
+  ["BUSY", 8, 8, "ro", "a word is on its way; after a stop wait for 0"], ["DONE", 9, 9, "ro", "last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ"]]
+
+[[blocks.feeder.regs]]
+name = "ADDR"
+at = 0x01
+reset = 0
+fields = [["ADDR", 8, 0, "rc", "next word of memory; write it only while the channel is stopped"]]
+
+[[blocks.feeder.regs]]
+name = "LEFT"
+at = 0x02
+reset = 0
+fields = [["WORDS", 8, 0, "rc", "words still to move, 0 for 512"]]
+
 [blocks.crc]
 base = 0x90
 count = 2

@@ -428,7 +428,7 @@ async def test_can_arbitration(dut):
         t = now()
         other.queue = [theirs]
         assert await send(h, mine, 500_000) == result, theirs
-        await until(t + 300_000)                              # the winner's frame is over
+        await until(t + 320_000)                              # the winner's frame is over
         (r,) = can.decode(bus.net.since(t), 500_000)
         winner = theirs if result == LOST else mine
         assert (r.frame, r.acked, r.errors) == (winner, True, []), (r, theirs)
@@ -474,8 +474,18 @@ arm:    ldi  r1, 0
         ldi  r6, 0
         lui  r6, 1                  ; doorbell on
         mov  r7, r4                 ; start of this record
+        ld   r1, [r0+PENDING]
+        beq  hear
+        li   r5, ANSWER1            ; our own frame is about to begin: three more words for it
+        ldi  r3, 3
+s0:     ld   r1, [r5]
+        out  r1, TX_FIFO
+        addi r5, r5, 1
+        addi r3, r3, -1
+        bne  s0
+        ld   r5, [r0+S1]
 ; ---- header: SOF and 10 identifier bits; then the last one, RTR, IDE, r0, DLC
-        waitev 0x01
+hear:   waitev 0x01
         in   r1, RX_FIFO
         st   r1, [r4]
         ld   r2, [r0+S8]
@@ -500,7 +510,12 @@ arm:    ldi  r1, 0
         addi r4, r4, 2
         ld   r2, [r0+S8]
         out  r2, RX_SHIFT
-std:    mov  r3, r1
+std:    ld   r2, [r0+PENDING]
+        beq  theirs
+        in   r2, TX_STAT            ; by now it is decided whose frame this is
+        andi r2, 0x02
+        beq  ours
+theirs: mov  r3, r1                 ; also if it has beaten ours: then we are a receiver like any other
         andi r3, 15
         cmpi r3, 8
         bmi  len
@@ -545,32 +560,37 @@ match:  ldi  r1, 1
         st   r1, [r0+PENDING]
         b    idle
 bad:    mov  r4, r7                 ; forget it, and stay silent in the ACK slot
-idle:   waitev 0x40                 ; end of frame
+idle:   waitev 0x40                 ; end of frame: seven recessive bits. Ours begins with at least five more
         ldi  r1, 15
         out  r1, IDL_FLAG
         out  r1, TX_FLAG
         ld   r1, [r0+PENDING]
         beq  arm
-; ---- send the answer; if it does not get through, try again after the next frame
+; ---- send the answer; if it does not get through, try again after the next frame. The receiver listens to it too
         ldi  r1, 3
         out  r1, TX_CTRL
-        li   r5, ANSWER
-        ld   r3, [r5]
-s1:     addi r5, r5, 1
+        ld   r1, [r0+FIRST]
+        out  r1, TX_FIFO
+        b    arm
+ours:   mov  r4, r7                 ; our own frame does not go into the log
+        li   r5, ANSWER4
+        ldi  r3, LEFT
+        cmpi r3, 0
+        beq  s3
 s2:     in   r1, TX_STAT
-        mov  r2, r1
-        andi r2, 0x02
-        bne  s3                     ; lost arbitration
         andi r1, 0x40
         bne  s2
         ld   r1, [r5]
         out  r1, TX_FIFO
+        addi r5, r5, 1
         addi r3, r3, -1
-        bne  s1
+        bne  s2
 s3:     in   r1, TX_STAT
         andi r1, 0x10
         bne  s3
         in   r1, TX_STAT
+        ldi  r2, 15                 ; the sender's interrupt wakes us like the one at the end of the frame, for which we still have to wait
+        out  r2, TX_FLAG
         andi r1, 0x0A
         cmpi r1, 0x0A               ; sent and acknowledged
         bne  idle
@@ -584,23 +604,25 @@ def rx_shift(bits):
 
 
 def node_image(request, answer):
-    """SRAM image. Words 1 to 8 are constants and variables, where [r0+n] reaches them."""
+    """SRAM image. Words 1 to 9 are constants and variables, where [r0+n] reaches them."""
     def record(f):                                            # as the receiver stores it: non-zero words
         b = f.header_and_data()
         return [can.to_int(b[:11]), can.to_int(b[11:19])] + list(f.data)
-    base = 9
-    names = dict(S11=1, S8=2, S4=3, S16=4, S15=5, S1=6, LOGEND=7, PENDING=8, LOG=LOG)
-    n = len(basm(NODE, origin=base, consts={**names, "REQUEST": 0, "ANSWER": 0})[0])
+    base = 10
+    names = dict(S11=1, S8=2, S4=3, S16=4, S15=5, S1=6, LOGEND=7, PENDING=8, FIRST=9, LOG=LOG)
+    n = len(basm(NODE, origin=base, consts={**names, "REQUEST": 0, "ANSWER1": 0, "ANSWER4": 0, "LEFT": 0})[0])
     data = record(request)
     assert all(data), "a zero ends the list"
     names["REQUEST"] = base + n
     data += [0]
-    names["ANSWER"] = base + n + len(data)
     words = tx_words(answer)
-    data += [len(words)] + words
+    words += [0xFFFF] * (4 - len(words))                      # the first four are sent without looking
+    at = base + n + len(data)
+    names.update(ANSWER1=at + 1, ANSWER4=at + 4, LEFT=len(words) - 4)
+    data += words
     code, _ = basm(NODE, origin=base, consts=names)
     assert base + n + len(data) <= LOG
-    return [0x8000 | (base - 1)] + [rx_shift(b) for b in (11, 8, 4, 16, 15, 1)] + [LOG, 0] + code + data
+    return [0x8000 | (base - 1)] + [rx_shift(b) for b in (11, 8, 4, 16, 15, 1)] + [LOG, 0, words[0]] + code + data
 
 
 def parse_log(log):
@@ -677,26 +699,53 @@ async def test_can_node_acknowledges(dut, bitrate):
     assert max(offsets) < 0.25
 
 
+def gaps(bus, bitrate):
+    """Bit times between the end of each frame and the start of the next."""
+    frames = can.decode(bus.net.wave[1:], bitrate)
+    return [(b.start_ns - a.start_ns) * bitrate / 1e9 - len(a.frame.wire()) for a, b in zip(frames, frames[1:])]
+
+
 @cocotb.test()
-async def test_can_node_emulates_an_ecu(dut):
+@cocotb.parametrize(bitrate=[500_000, 1_000_000])
+async def test_can_answer_waits_for_the_bus(dut, bitrate):
+    """Three recessive bits belong between two frames. An answer that comes too soon is an overload condition to other nodes."""
+    h, bus = await start_node(dut, bitrate)
+    tester = CanNode(bus, bitrate, "tester")
+    for _ in range(4):
+        tester.queue += [OBD_REQUEST]
+        await drain(tester, bitrate)
+        await until(now() + 200e9 / bitrate)
+    assert fields(tester.received) == [(OBD_REQUEST, True, 0), (OBD_ANSWER, True, 0)] * 4
+    after = gaps(bus, bitrate)
+    dut._log.info(f"bits between frames: {[round(g, 2) for g in after]}")
+    assert min(after) > 2.95
+
+
+@cocotb.test()
+@cocotb.parametrize(bitrate=[500_000, 1_000_000])
+async def test_can_node_emulates_an_ecu(dut, bitrate):
     """The chip plays a car's engine controller: request in, answer out, resent if it lost the bus."""
-    h, bus = await start_node(dut, 500_000)
-    tester = CanNode(bus, 500_000, "tester")
-    noise = CanNode(bus, 500_000, "noise", join=True)
+    h, bus = await start_node(dut, bitrate)
+    tester = CanNode(bus, bitrate, "tester")
+    noise = CanNode(bus, bitrate, "noise", join=True)
     tester.queue += [can.Frame(0x7DF, bytes([2, 1, 0x0D]) + b"\xAA" * 5)]     # vehicle speed: not ours
-    await drain(tester, 500_000)
+    await drain(tester, bitrate)
     await until(now() + 300_000)
     assert len(tester.received) == 1 and tester.received[0][1], "answered the wrong request"
 
     tester.queue += [OBD_REQUEST]
-    await drain(tester, 500_000)
+    await drain(tester, bitrate)
     await until(now() + 300_000)
     assert fields(tester.received[1:]) == [(OBD_REQUEST, True, 0), (OBD_ANSWER, True, 0)]
 
     tester.queue += [OBD_REQUEST]
     while tester.queue:
         await until(now() + 1000)
+    tester.ack = False                                         # whoever loses has to receive: the chip's is the only acknowledge
     urgent = can.Frame(0x001, b"\x55")
     noise.queue += [urgent]                                    # starts together with the answer, and wins
     await until(now() + 700_000)
-    assert fields(tester.received[3:]) == [(OBD_REQUEST, True, 0), (urgent, True, 0), (OBD_ANSWER, True, 0)]
+    assert fields(tester.received[3:5]) == [(OBD_REQUEST, True, 0), (urgent, True, 0)]
+    assert tester.received[5][0] == OBD_ANSWER and not tester.received[5][2]
+    end = await h.read(R.SRAM_BASE + 7)
+    assert parse_log(await h.read(R.SRAM_BASE + LOG, end - LOG))[-1] == urgent

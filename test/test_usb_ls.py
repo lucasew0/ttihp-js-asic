@@ -111,7 +111,8 @@ class UsbBus:
                 break
         else:
             return None
-        while not (wave[-1][1] == usb.J and len(wave) > 1 and wave[-2][1] == usb.SE0):
+        # D+ and D- never switch at the same instant: an SE0 counts only if it lasts, as in usb.decode
+        while not (wave[-1][1] == usb.J and len(wave) > 1 and wave[-2][1] == usb.SE0 and wave[-1][0] - wave[-2][0] >= 30):
             assert now() < limit + 200 * BIT, "endless reply"
             await until(now() + BIT)
             wave = [e for e in self.net.wave if e[0] > since]

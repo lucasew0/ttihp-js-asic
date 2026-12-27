@@ -9,16 +9,17 @@ import draw
 import round1
 import round2
 import round3
+import round4
 from bench import Bench
 
-HAVE = {n: getattr(r, n) for i, r in enumerate((round1, round2, round3)) for n in draw.ORDER[12 * i:12 * i + 12]}
+HAVE = {n: getattr(r, n) for i, r in enumerate((round1, round2, round3, round4)) for n in draw.ORDER[12 * i:12 * i + 12]}
 
 
 def lose_a_pulse(name, seed):
     """One level change of one wire, picked at random, never happens: the wire keeps its level until the next change."""
-    rng = random.Random(f"spoil {name} {seed}")
 
     def spoil(pins, wires):
+        rng = random.Random(f"spoil {name} {seed}")             # the same pulse for every look at a recording
         moves = [(i, p) for i in range(1, len(pins)) for p in set(wires.values()) if (pins[i][1] ^ pins[i - 1][1]) >> p & 1]
         i, p = rng.choice(moves)
         out = [list(x) for x in pins]

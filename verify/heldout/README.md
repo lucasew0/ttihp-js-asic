@@ -9,11 +9,21 @@ real protocols, where neither the choice nor the verdict is ours.
 - **What the host gives.** The words of the message, including the parity or check bits it needs, split between engines where a bus
   is wider than one engine. Never a picture of the wire. TDM audio comes from the chip's own memory.
 - **Who judges.** sigrok's decoder must read exactly what was sent: nothing missing, nothing extra. Where an engine plays the
-  other end of the wire (CEC, DALI, Commodore serial, SWIM), what arrived there is compared too.
+  other end of the wire (CEC, DALI, Commodore serial, SWIM, SDA 2506, AM2302), what arrived there is compared too.
 - **Control.** `--spoil` removes one randomly chosen pulse from the recording before sigrok sees it.
 
 Using sigrok's list as a held-out set is conboy's idea ([Vernier](https://github.com/conboy/vernier), 45 of 45, also on an FPGA);
 the programs and this harness are our own. New here: the random draw, and the control.
+
+All 45 are done (rounds 1 to 4). Every one works with firmware only, in RTL simulation. Notes on the last nine:
+
+- **LPC runs at 3 MHz, the standard has 33.** An engine sets four data wires one after another, so 33 MHz is out of reach at 60 MHz.
+  Only reads are tried, because sigrok's decoder reads a write in the order of a read. It also wants START one clock longer than LFRAME#.
+- **AC'97** has its real 12.288 MHz, with 1.2 chip clocks per tick, so edges move by up to one clock. The chip makes the clock, which
+  is the codec's part, and only the controller's data line is there.
+- **FlexRay, I2S, PWM and AC'97** are fed from the chip's memory: a frame of these cannot wait for a host.
+- **The control finds what sigrok does not look at.** FlexRay's marks before each byte were not judged at first, and are now compared
+  separately. Lost pulses that rightly pass: a cycle of the T55xx's carrier, clocks of an idle LPC bus, unused bits of the SDA 2506.
 
     python run.py                          # one set of random data each
     python run.py z80 swim --seeds 10

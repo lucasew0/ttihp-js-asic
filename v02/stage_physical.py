@@ -8,6 +8,10 @@ import yaml
 src = Path("src")
 config_path = src / "config.json"
 config = json.loads(config_path.read_text())
+# The four-SRAM 7 ns repair margin drove the eight-SRAM trial to 80.5%
+# placement utilization before routing. Keep the 60 MHz clock and corner
+# signoff intact while reserving wiring space during pre-route resizing.
+config["PL_RESIZER_SETUP_SLACK_MARGIN"] = 3.5
 # Spread the two rows across the 1724.16 x 710.64 um tile. Each x coordinate
 # preserves both the 0.48 um placement grid and 44.96 um power stripe pitch.
 macros = {"u_core.u_code_sram_lo": 138.24, "u_core.u_code_sram_hi": 542.88,

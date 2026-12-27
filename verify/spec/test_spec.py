@@ -152,6 +152,7 @@ def test_writable_fields(chip):
             chip.write(R.CSR_BASE + r.port, v)
         for r in rng.sample(plain, len(plain)):                 # only now, so that a write to the wrong place shows
             got, v = chip.read(R.CSR_BASE + r.port), wrote[r.port]
+            got &= ~sum((2 << f.hi) - (1 << f.lo) for f in r.fields if f.access == "ro")     # these follow the pins
             want = sum(bits(v, f) << f.lo for f in r.fields if f.access == "rw")
             if not FIXES:
                 want &= {"SSCFG": 7}.get(r.name, 0xFFFF)

@@ -215,6 +215,49 @@ name = "TIMER"
 at = 0x38
 fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
 
+[[blocks.global.regs]]
+name = "GUARD"
+at = 0x34
+count = 4
+stride = 1
+reset = 0
+fields = [["PIN", 4, 0, "rw", "input to watch, numbered as in LANEIN0; one register per engine"], ["LEVEL", 5, 5, "rw", "level that means let go"], ["ON", 6, 6, "rw", ""],
+  ["STAY", 7, 7, "rw", "stay let go until this register is written"], ["RESTART", 8, 8, "rw", "start the engine again when it happens, if it runs"],
+  ["ACTIVE", 9, 9, "ro", "the lanes are let go now"], ["LANES", 15, 12, "rw", "lanes of this engine that let go, 1.5 to 2.5 clocks from pin to pin"]]
+
+[[blocks.global.regs]]
+name = "LEARN_MODE"
+at = 0x28
+fields = [["LEARN", 0, 0, "wo", "write every heard word into the trace; reads give 0"], ["SPEAK", 1, 1, "wo", "say what followed last time; switching it on starts a fresh context"], ["STRICT", 2, 2, "wo", "say nothing when two equally good places disagree"],
+  ["MIN_MATCH", 7, 4, "wo", "words that must agree, 2 after reset"], ["HALF", 8, 8, "wo", "trace in memory words 256 to 511, else in all of it"], ["TAP", 15, 12, "wo", "engines whose received words go to the learner instead of to software"]]
+
+[[blocks.global.regs]]
+name = "LEARN_SELF"
+at = 0x29
+fields = [["MARK", 2, 0, "wo", "say only words with this mark (bits 10:8 of a received word)"], ["VOICE", 4, 3, "wo", "the voice we stand in for"], ["ENGINE", 6, 5, "wo", "engine that sends the answers"], ["ANY_MARK", 7, 7, "wo", ""]]
+
+[[blocks.global.regs]]
+name = "LEARN_LENGTH"
+at = 0x2A
+reset = 0
+fields = [["WORDS", 9, 0, "rc", "words in the trace"]]
+
+[[blocks.global.regs]]
+name = "LEARN_WORD"
+at = 0x2B
+fields = [["WORD", 12, 0, "rc", "write: a word heard by software; read: the prediction {voice, mark, byte}"], ["VALID", 15, 15, "ro", ""]]
+
+[[blocks.global.regs]]
+name = "LEARN_STATUS"
+at = 0x2C
+reset = 0
+fields = [["MISSES", 7, 0, "ro", "own words that the wires contradicted"], ["MATCH", 11, 8, "ro", ""], ["AMBIGUOUS", 12, 12, "ro", ""], ["LOST", 13, 13, "rc", "a software word came too soon; any write clears it"], ["BUSY", 14, 14, "ro", ""]]
+
+[[blocks.global.regs]]
+name = "LEARN_VOICES"
+at = 0x2D
+fields = [["VOICES", 7, 0, "wo", "voice of engine n in bits 2n+1:2n"]]
+
 [blocks.feeder]
 base = 0xC0
 count = 4

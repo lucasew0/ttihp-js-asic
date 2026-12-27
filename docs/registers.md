@@ -105,6 +105,32 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
 |  |  |  | 9 | RUN | ro |  |
 | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+| 0x34 (+1 each, 4) | GUARD | 0x0 | 4:0 | PIN | rw | input to watch, numbered as in LANEIN0; one register per engine |
+|  |  |  | 5 | LEVEL | rw | level that means let go |
+|  |  |  | 6 | ON | rw |  |
+|  |  |  | 7 | STAY | rw | stay let go until this register is written |
+|  |  |  | 8 | RESTART | rw | start the engine again when it happens, if it runs |
+|  |  |  | 9 | ACTIVE | ro | the lanes are let go now |
+|  |  |  | 15:12 | LANES | rw | lanes of this engine that let go, 1.5 to 2.5 clocks from pin to pin |
+| 0x28 | LEARN_MODE |  | 0 | LEARN | wo | write every heard word into the trace; reads give 0 |
+|  |  |  | 1 | SPEAK | wo | say what followed last time; switching it on starts a fresh context |
+|  |  |  | 2 | STRICT | wo | say nothing when two equally good places disagree |
+|  |  |  | 7:4 | MIN_MATCH | wo | words that must agree, 2 after reset |
+|  |  |  | 8 | HALF | wo | trace in memory words 256 to 511, else in all of it |
+|  |  |  | 15:12 | TAP | wo | engines whose received words go to the learner instead of to software |
+| 0x29 | LEARN_SELF |  | 2:0 | MARK | wo | say only words with this mark (bits 10:8 of a received word) |
+|  |  |  | 4:3 | VOICE | wo | the voice we stand in for |
+|  |  |  | 6:5 | ENGINE | wo | engine that sends the answers |
+|  |  |  | 7 | ANY_MARK | wo |  |
+| 0x2a | LEARN_LENGTH | 0x0 | 9:0 | WORDS | rc | words in the trace |
+| 0x2b | LEARN_WORD |  | 12:0 | WORD | rc | write: a word heard by software; read: the prediction {voice, mark, byte} |
+|  |  |  | 15 | VALID | ro |  |
+| 0x2c | LEARN_STATUS | 0x0 | 7:0 | MISSES | ro | own words that the wires contradicted |
+|  |  |  | 11:8 | MATCH | ro |  |
+|  |  |  | 12 | AMBIGUOUS | ro |  |
+|  |  |  | 13 | LOST | rc | a software word came too soon; any write clears it |
+|  |  |  | 14 | BUSY | ro |  |
+| 0x2d | LEARN_VOICES |  | 7:0 | VOICES | wo | voice of engine n in bits 2n+1:2n |
 
 ## Feeder channel: 0x80c0 + 0x4 each, 4 of them
 

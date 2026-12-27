@@ -84,7 +84,7 @@ module braavos_feeder #(parameter CH = 4) (
         S_PICK:  if (want[pick]) begin ch <= pick; state <= S_READ; end
         S_READ:  if (bus_req) state <= S_DATA; else if (queue & ~ready) state <= S_PICK;
         S_DATA:  if (bus_rvalid) begin hold <= bus_rdata; state <= S_WRITE; end
-        default: if (bus_req) state <= S_PICK;
+        default: if (bus_req | (queue & ~ready)) state <= S_PICK;   // someone else filled the queue: read the word again later
       endcase
       if (moved) begin
         addr[ch] <= next;

@@ -31,7 +31,9 @@ def fifo(src):
     i, mem = named(r), [r.state[f"mem{k}"] for k in range(4)]
     for rp in range(4):
         for count in range(5):
-            at = [r.state["rp"] == rp, r.state["cnt"] == count, r.state["wp"] == (rp + count) % 4, r.inputs["rst"] == 0]
+            at = [r.state["rp"] == rp, r.state["cnt"] == count, r.inputs["rst"] == 0]
+            if "wp" in r.state:                 # a queue may also work it out from the other two
+                at.append(r.state["wp"] == (rp + count) % 4)
 
             def run():
                 q = Fifo(Sym(mem[(rp + k) % 4]) for k in range(count))
@@ -42,10 +44,11 @@ def fifo(src):
                 pop = bool(i["pop"])
                 q.step(i["push"], i["wdata"], pop)
                 rp2 = (rp + 1) % 4 if pop and count else rp
-                out += [("count", q.level, r.next["cnt"]), ("rp", rp2, r.next["rp"]), ("wp", (rp2 + q.level) % 4, r.next["wp"])]
+                out += [("count", q.level, r.next["cnt"]), ("rp", rp2, r.next["rp"])]
+                out += [("wp", (rp2 + q.level) % 4, r.next["wp"])] if "wp" in r.next else []
                 return out + [(f"word {k}", w, r.next[f"mem{(rp2 + k) % 4}"]) for k, w in enumerate(q.words)]
             n += check_paths(run, at)
-    valid(z3.And([r.subst(r.next[x], {"rst": 1}) == 0 for x in ("cnt", "rp", "wp")]))
+    valid(z3.And([r.subst(r.next[x], {"rst": 1}) == 0 for x in ("cnt", "rp", "wp") if x in r.next]))
     return n
 
 

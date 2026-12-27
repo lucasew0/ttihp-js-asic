@@ -8,14 +8,16 @@ import yaml
 src = Path("src")
 config_path = src / "config.json"
 config = json.loads(config_path.read_text())
-macros = {"u_core.u_code_sram_lo": 3.36, "u_core.u_code_sram_hi": 273.12,
-          "u_be_sram": 542.88, "u_la_fuzz.u_la_sram": 812.64}
+# Spread the two rows across the 1724.16 x 710.64 um tile. Each x coordinate
+# preserves both the 0.48 um placement grid and 44.96 um power stripe pitch.
+macros = {"u_core.u_code_sram_lo": 138.24, "u_core.u_code_sram_hi": 542.88,
+          "u_be_sram": 947.52, "u_la_fuzz.u_la_sram": 1352.16}
 macro = next(iter(config["MACROS"].values()))
 macro["instances"] = {name: {"location": [x, 3.78], "orientation": "FS"}
                       for name, x in macros.items()}
 for bank, x in enumerate(macros.values()):
     macro["instances"][f"u_symbols{bank}.ram"] = {
-        "location": [x, 396.90], "orientation": "N"
+        "location": [x, 510.30], "orientation": "N"
     }
 config["PDN_MACRO_CONNECTIONS"] = [
     f"{name} VPWR VGND {rail} VSS!" for name in macro["instances"]

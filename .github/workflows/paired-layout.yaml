@@ -16,8 +16,19 @@ jobs:
           /tmp/stage/bin/pip install PyYAML
           /tmp/stage/bin/python v02/stage_physical.py
       - uses: TinyTapeout/tt-gds-action@ttihp27a
+        timeout-minutes: 310
         with:
           pdk: ihp-sg13cmos5l
+      - name: Preserve diagnostic reports if layout fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: layout-diagnostics
+          path: |
+            runs/**/*.log
+            runs/**/metrics.json
+            runs/**/*.rpt
+          if-no-files-found: warn
   precheck:
     needs: layout
     runs-on: ubuntu-26.04

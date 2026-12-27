@@ -160,6 +160,26 @@ say:    ld   r2, [r6]
 """
 
 
+# The busy line's words worked out on the way: add, key, turn
+COMPUTE = """
+        li   r3, {}
+        li   r4, {}
+        li   r5, {}
+loop:   add  r3, r4
+        mov  r2, r3
+        xor  r2, r5
+        mov  r6, r2
+        shri r6, 13
+        shli r2, 3
+        or   r2, r6
+wait:   in   r6, 0x6B
+        andi r6, 0x40
+        bne  wait
+        out  r2, 0x6C
+        b    loop
+"""
+
+
 # Only what the byte-engine still has to do beside the learner
 def helper(guard, feeder, back):
     if guard:
@@ -264,7 +284,7 @@ class Bus:
         return [sum(x << 7 - i for i, x in enumerate(bits[8 * j:8 * j + 8])) for j in range(n)] if stop is None else None, free
 
 
-def play(d, half, mix, back, seed, detail=None, bit=B_BIT):
+def play(d, half, mix, back, seed, detail=None, bit=B_BIT, after=None, compute=False):
     L, F, G, D = (c in mix for c in "LFGD")
     assert G or not back
     b, rng = Bench(1), random.Random(f"play {seed}")
@@ -289,6 +309,10 @@ def play(d, half, mix, back, seed, detail=None, bit=B_BIT):
         b.setup_engine(3, assemble(" wait txavail\n set l0=0\n.wrap_target\n out l0 tsr\n.wrap"), div=bit, shift=R.shift_cfg(0, 0, True, True, True, False), lanecfg=R.lane_cfg({0: {"oe"}}))
         b.write(R.glob(R.G_PINSEL) + 1, R.pinsel(3, 0))
     text = helper(G, D, back) if L else firmware(G, D, back)
+    if compute:
+        assert L and G and back
+        first, add, key = d["ring"][0], d["ring"][1] | 1, d["ring"][2]
+        text, D = COMPUTE.format(first, add, key), False
     if text:
         code, _ = basm(text)
         assert len(code) <= CTX, len(code)
@@ -326,6 +350,8 @@ def play(d, half, mix, back, seed, detail=None, bit=B_BIT):
         right += r == d["table"][c]
         if detail is not None:
             detail.append((c, d["table"][c], r, free))
+        if after is not None:
+            after(b, r == d["table"][c])
         bus.clock(rng.randint(300, 2500))
     line = True
     if back:                                    # every bit in its place, the ring over and over
@@ -333,7 +359,14 @@ def play(d, half, mix, back, seed, detail=None, bit=B_BIT):
         want, lev, at, k = [], 1, t0, 0
         moves = [t for t, v in bus.line if t >= t0]
         n = (b.n - t0) // bit - 2
-        seq = [0] + [d["ring"][i // 16 % 32] >> i % 16 & 1 for i in range(n)]
+        words = d["ring"]
+        if compute:
+            words, v = [], first
+            for _ in range(n // 16 + 1):
+                v = v + add & 0xFFFF
+                w = v ^ key
+                words.append((w << 3 | w >> 13) & 0xFFFF)
+        seq = [0] + [words[i // 16 % len(words)] >> i % 16 & 1 for i in range(n)]
         edges = [t0] + [t0 + bit * i for i in range(1, n + 1) if seq[i] != seq[i - 1]]
         line = moves[:len(edges)] == edges
     return right, line, max((f for f in frees if f), default=None) if None not in frees else None
@@ -357,11 +390,11 @@ def one(a):
 
 def busy(a):
     """SCK stays at STEADY; how fast may the busy line be?"""
-    seed, mix, _, name = a
+    seed, mix, compute, name = a
     d = draw(random.Random(f"{name} {seed}"))
     ok = []
     for bit in BUSY:
-        right, line, f = play(d, STEADY, mix, True, seed, bit=bit)
+        right, line, f = play(d, STEADY, mix, True, seed, bit=bit, compute=compute)
         if right == 24 and line and f:
             ok.append(bit)
     return dict(seed=seed, mix=mix, dummy=d["dummy"], ok=ok, answers=[], free=None)
@@ -372,11 +405,12 @@ if __name__ == "__main__":
     p.add_argument("--mix", default="")
     p.add_argument("--back", action="store_true")
     p.add_argument("--busy", action="store_true", help="shrink the busy line's bit time instead, with SCK slow")
+    p.add_argument("--compute", action="store_true", help="with --busy: the byte-engine works out the words, they are not in memory")
     p.add_argument("--seeds", type=int, default=20)
     p.add_argument("--first", type=int, default=1)
     p.add_argument("--name", default="practice")
     p.add_argument("--jobs", type=int, default=2)
     a = p.parse_args()
     with multiprocessing.Pool(a.jobs) as pool:
-        for row in pool.imap(busy if a.busy else one, [(s, a.mix, a.back, a.name) for s in range(a.first, a.first + a.seeds)]):
+        for row in pool.imap(busy if a.busy else one, [(s, a.mix, a.compute if a.busy else a.back, a.name) for s in range(a.first, a.first + a.seeds)]):
             print(json.dumps(row), flush=True)

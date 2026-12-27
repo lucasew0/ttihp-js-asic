@@ -163,7 +163,7 @@ module tt_um_lucasew0_braavos (
   // fetch port, so only while that engine is halted. The read address is registered, which keeps
   // the shared bus off the fetch and execute path; the data joins the read pipeline in its second stage.
   // ------------------------------------------------------------------
-  wire [3:0]  e_running;
+  wire [3:0]  e_running, e_run_s;
   wire [5:0]  e_pc    [0:3];
   wire [15:0] e_instr [0:3];
   reg  [6:0]  bank_raddr;
@@ -178,7 +178,7 @@ module tt_um_lucasew0_braavos (
       braavos_store u_store (
           .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
           .waddr(b_addr[4:0]), .wdata(b_wdata),
-          .raddr(e_running[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
+          .raddr(e_run_s[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
       );
     end
   endgenerate
@@ -191,7 +191,8 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_oe    [0:3];
   wire [3:0]  e_lout  [0:3];
   wire [3:0]  e_loe   [0:3];
-  wire [3:0]  e_oe0   [0:3];
+  wire [3:0]  e_out_b [0:3];
+  wire [3:0]  e_oe_b  [0:3];
   wire [3:0]  e_loe0  [0:3];
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
@@ -207,8 +208,8 @@ module tt_um_lucasew0_braavos (
 `endif
 `ifdef GUARD
   reg  [3:0]  grd_on, grd_go;
-  wire [3:0]  grd_m [0:3];
 `endif
+  wire [3:0]  grd_m [0:3];           // lanes that have to let go
 
   // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
   reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
@@ -233,12 +234,10 @@ module tt_um_lucasew0_braavos (
                              src_vec_h[e_isel[ge][9:5]],   src_vec_h[e_isel[ge][4:0]] };
 `ifdef GUARD
       assign grd_m[ge] = {4{grd_on[ge]}} & grd_l[ge];
-      assign e_oe[ge]  = e_oe0[ge] & ~grd_m[ge];
-      assign e_loe[ge] = e_loe0[ge] & ~grd_m[ge];
 `else
-      assign e_oe[ge]  = e_oe0[ge];
-      assign e_loe[ge] = e_loe0[ge];
+      assign grd_m[ge] = 4'd0;
 `endif
+      assign e_loe[ge] = e_loe0[ge] & ~grd_m[ge];
       braavos_bit_engine u_eng (
           .clk(clk), .rst(rst),
           .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
@@ -249,8 +248,8 @@ module tt_um_lucasew0_braavos (
                    | grd_go[ge]
 `endif
                    ), .g_stop(g_stop[ge]),
-          .pc_o(e_pc[ge]), .running(e_running[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe0[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
+          .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_out_b(e_out_b[ge]), .lane_oe_b(e_oe_b[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
 `ifdef LEARN
@@ -273,8 +272,14 @@ module tt_um_lucasew0_braavos (
       wire [1:0] pe = pinsel[gp][3:2];
       wire [1:0] pl = pinsel[gp][1:0];
       wire       en = pinsel[gp][4];
-      assign p_out[gp] = en & e_out[pe][pl];
-      assign p_oe[gp]  = en & e_oe[pe][pl];
+      wire       eg = en & ~grd_m[pe][pl];             // the guard joins the still part of the path
+      if (gp < 8) begin : g_io
+        assign p_out[gp] = en & e_out[pe][pl];
+        assign p_oe[gp]  = eg & e_oe[pe][pl];
+      end else begin : g_o
+        assign p_out[gp] = en & e_out_b[pe][pl];
+        assign p_oe[gp]  = eg & e_oe_b[pe][pl];
+      end
     end
   endgenerate
 

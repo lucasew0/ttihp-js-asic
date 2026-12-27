@@ -24,6 +24,7 @@ module braavos_bit_engine (
     // Program fetch from this engine's store
     output wire [5:0]  pc_o,
     output wire        running,
+    output wire        run_store,   // the same, only for choosing the store's read address
     input  wire [15:0] instr,
 
     // Lanes (lane_in is synchronised, before per-lane inversion)
@@ -31,6 +32,8 @@ module braavos_bit_engine (
     input  wire [3:0]  lane_in_h,   // the same pins half a clock earlier
     output wire [3:0]  lane_out,
     output wire [3:0]  lane_oe,
+    output wire [3:0]  lane_out_b,  // the same two for the output-only pins, from flops of their own:
+    output wire [3:0]  lane_oe_b,   // half a clock is short for reaching all 14 pins from one pair
     output wire [3:0]  loop_out,    // lane_out and lane_oe without half-clock delays: the chip's own
     output wire [3:0]  loop_oe,     // inputs listen to these, so that they keep a whole clock
     output wire [19:0] lane_in_sel,
@@ -134,13 +137,15 @@ module braavos_bit_engine (
 
   assign pc_o = pc;
   assign running = run;
+  reg        halt_s;                // always the opposite of run (so that synthesis keeps both): the slowest path starts
+  assign run_store = ~halt_s;       // here and should not share run's load
 
   // ------------------------------------------------------------------
   // Lanes
   // ------------------------------------------------------------------
   wire [3:0] l_od, l_invo, l_invi, l_oe;
   reg  [3:0] lane_n;
-  wire [3:0] lane_pin;      // lane_val as the pin shows it, up to half a clock later
+  wire [3:0] lane_pin, lane_pin_e, lane_pin_b;      // lane_val as the pin shows it, up to half a clock later (three copies)
   wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_n;
   genvar gi;
   generate
@@ -149,12 +154,16 @@ module braavos_bit_engine (
       assign l_invo[gi]   = cfg_lane[4*gi + 1];
       assign l_invi[gi]   = cfg_lane[4*gi + 2];
       assign l_oe[gi]     = cfg_lane[4*gi + 3];
-      assign lane_oe[gi]  = l_od[gi] ? ~lane_pin[gi] : l_oe[gi];
+      assign lane_oe[gi]  = l_od[gi] ? ~lane_pin_e[gi] : l_oe[gi];
       assign lane_out[gi] = l_od[gi] ? 1'b0 : (lane_pin[gi] ^ l_invo[gi]);
+      assign lane_oe_b[gi]  = l_od[gi] ? ~lane_pin_b[gi] : l_oe[gi];
+      assign lane_out_b[gi] = l_od[gi] ? 1'b0 : (lane_pin_b[gi] ^ l_invo[gi]);
       assign loop_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
       assign loop_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
-      braavos_halfedge u_half (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]),
-                               .late(cfg_late[gi] | (cfg_half & frac_acc[7])), .pin(lane_pin[gi]));
+      wire late_n1 = cfg_late[gi] | (cfg_half & frac_acc[7]);
+      braavos_halfedge u_half   (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .pin(lane_pin[gi]));
+      braavos_halfedge u_half_e (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .pin(lane_pin_e[gi]));
+      braavos_halfedge u_half_b (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .pin(lane_pin_b[gi]));
     end
   endgenerate
   wire [3:0] lin   = lane_in ^ l_invi;
@@ -598,7 +607,7 @@ module braavos_bit_engine (
 
   always @(posedge clk) begin
     if (rst) begin
-      run <= 1'b0;
+      run <= 1'b0; halt_s <= 1'b1;
       cfg_start <= 6'd0; cfg_wrap_top <= 6'd63; cfg_wrap_bot <= 6'd0;
       cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0; cfg_half <= 1'b0; cfg_late <= 4'd0; cfg_hin <= 1'b0;
       cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
@@ -626,7 +635,7 @@ module braavos_bit_engine (
       tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
-      err <= err_n; irq_f <= irq_n; run <= run_n; starved <= starved_n; late <= late_n;
+      err <= err_n; irq_f <= irq_n; run <= run_n; halt_s <= ~run_n; starved <= starved_n; late <= late_n;
       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
 
       // ---------------- divider
@@ -645,12 +654,12 @@ module braavos_bit_engine (
 
       // ---------------- start / stop (override execution)
       if (do_start) begin
-        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
+        run <= 1'b1; halt_s <= 1'b0; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
         div_cnt <= 16'd1; frac_acc <= 8'd0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       end else if (do_stop) begin
-        run <= 1'b0;
+        run <= 1'b0; halt_s <= 1'b1;
       end
 
       // ---------------- CSR writes

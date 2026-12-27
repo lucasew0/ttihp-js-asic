@@ -6,6 +6,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 |---|---|---|---|
 | `model/` | The whole chip as plain Python, block by block: a readable, executable specification | | |
 | `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 2 min |
+| `steal/` | Takes the byte-engine's turns on the bus away until the programs of `test/` break: how much room each has, and which instructions are tight | `make` in `test/`, then `python steal/slack.py` or `--host` | 15 min |
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 2.5 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |

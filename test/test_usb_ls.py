@@ -404,19 +404,18 @@ token:  call getb
         bne  long
         cmpi r4, CRC5_OK
         bne  other
-        li   r1, VARS
-        ld   r2, [r1+ADDR]
+        ld   r2, [r0+ADDR]
         sub  r2, r5
         bne  other
         cmpi r3, 1
         bne  packet                 ; OUT and SETUP: data follows
-        ld   r5, [r1+LIST]          ; IN: send the packet the list points to
+        ld   r5, [r0+LIST]          ; IN: send the packet the list points to
         ld   r5, [r5]
         cmpi r5, 0
         bne  answer
         li   r5, NAK
-answer: li   r6, skip               ; our own packet comes back through the receiver: ignore it
-        b    send
+answer: jal  r6, send
+        b    skip                   ; our own packet comes back through the receiver: ignore it
 other:  ldi  r3, 0                  ; damaged or for another device
         b    packet
 long:   ldi  r3, 0
@@ -425,20 +424,20 @@ long:   ldi  r3, 0
 ; ---- the host has our data: move on
 acked:  cmpi r3, 1
         bne  skip
+        call getb                   ; make the receiver ready first: the next packet may follow at once
         ldi  r3, 0
-        li   r1, VARS
-        ld   r5, [r1+LIST]
+        ld   r5, [r0+LIST]
         ld   r2, [r5]
         cmpi r2, 0
-        beq  skip
+        beq  packet
         addi r5, r5, 1
-        st   r5, [r1+LIST]
-        ld   r2, [r1+NEWADDR]       ; SET_ADDRESS takes effect after its status stage
+        st   r5, [r0+LIST]
+        ld   r2, [r0+NEWADDR]       ; SET_ADDRESS takes effect after its status stage
         cmpi r2, 0
-        beq  skip
-        st   r2, [r1+ADDR]
-        st   r0, [r1+NEWADDR]
-        b    skip
+        beq  packet
+        st   r2, [r0+ADDR]
+        st   r0, [r0+NEWADDR]
+        b    packet
 
 ; ---- data packets
 data:   cmpi r3, 2
@@ -458,8 +457,7 @@ d2:     ld   r2, [r0+CRC16_OK]
         sub  r5, r2
         bne  packet                 ; damaged: no answer
         li   r5, ACK
-        li   r6, request
-        b    send
+        jal  r6, send
 
 request: cmpi r3, 3
         ldi  r3, 0
@@ -482,12 +480,11 @@ find:   ld   r6, [r5]
 next:   addi r5, r5, 3
         b    find
 found:  ld   r6, [r5+2]
-        li   r5, VARS
-        st   r6, [r5+LIST]
+        st   r6, [r0+LIST]
         cmpi r1, 5                  ; SET_ADDRESS
         bne  skip
         ld   r2, [r4+2]
-        st   r2, [r5+NEWADDR]
+        st   r2, [r0+NEWADDR]
         b    skip
 
 ; ---- send the packet at r5 (word count, first SHIFT value, words), then jump to r6
@@ -496,13 +493,17 @@ send:   ld   r2, [r5]
         out  r1, TX_SHIFT
         ld   r1, [r5+2]
         out  r1, TX_FIFO
-        addi r5, r5, 3
-s1:     in   r1, TX_STAT            ; the first word may be short: wait until it is loaded
+        addi r2, r2, -1
+        beq  s4
+        ld   r1, [r5+3]             ; the second word waits in the queue already: the first may last only two bits
+        out  r1, TX_FIFO
+        addi r5, r5, 4
+        ld   r4, [r0+SHIFT16]
+s1:     in   r1, TX_STAT            ; wait until the first word is loaded, then the others are 16 bits long
         shri r1, 8
-        andi r1, 7
+        andi r1, 6
         bne  s1
-        ld   r1, [r0+SHIFT16]
-        out  r1, TX_SHIFT
+        out  r4, TX_SHIFT
 s2:     addi r2, r2, -1
         beq  s4
         ld   r1, [r5]
@@ -551,12 +552,12 @@ def device_image(requests):
 
     The response is cut into DATA1, DATA0, ... packets of 8 bytes. None is a request without a data
     stage, answered by an empty DATA1."""
-    # Words 1 to 3 are constants, where [r0+n] reaches them. Word 0 jumps over them.
+    # Words 1 to 3 are constants and 4 to 6 variables, where [r0+n] reaches them. Word 0 jumps over them.
     # The CRCs of an undamaged packet with its own CRC end in a fixed value (USB 2.0, 8.3.5).
-    consts = dict(ONES=1, SHIFT16=2, CRC16_OK=3, ADDR=0, LIST=1, NEWADDR=2,
+    consts = dict(ONES=1, SHIFT16=2, CRC16_OK=3, ADDR=4, LIST=5, NEWADDR=6,
                   CRC5_OK=int(f"{0b01100:05b}"[::-1], 2))
-    addresses = ("VARS", "BUF", "BUF_LAST", "TABLE", "NAK", "ACK")
-    base = 4
+    addresses = ("BUF", "BUF_LAST", "TABLE", "NAK", "ACK")
+    base = 7
     n_code = len(basm(DEVICE, origin=base, consts={**consts, **dict.fromkeys(addresses, 0)})[0])
     mem = {}
     at = base + n_code
@@ -588,12 +589,11 @@ def device_image(requests):
     table = put(table + [0, 0, stall])
     buf = put([0] * 12)
     empty = put([0])
-    variables = put([0, empty, 0])
-    consts.update(VARS=variables, BUF=buf, BUF_LAST=buf + 11, TABLE=table, NAK=nak, ACK=ack)
+    consts.update(BUF=buf, BUF_LAST=buf + 11, TABLE=table, NAK=nak, ACK=ack)
     code, _ = basm(DEVICE, origin=base, consts=consts)
     assert len(code) == n_code and at <= 512, at
     residue16 = int(f"{0x800D:016b}"[::-1], 2)
-    image = [0x8000 | (base - 1), 0xFFFF, tx_shift(16), residue16] + code
+    image = [0x8000 | (base - 1), 0xFFFF, tx_shift(16), residue16, 0, empty, 0] + code
     return image + [mem[a] for a in range(base + n_code, at)]
 
 

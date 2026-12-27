@@ -459,6 +459,9 @@ def ir_nec(b):
         n:  jmp x-- k
             set l0=1 [7]            ; stop bit
             set l0=0
+            ld y 71                 ; 40 ms of rest, also when the next message already waits
+        z:  nop [6]
+            jmp y-- z
         .wrap""", tick=562500 / 8, out={0: UO, 1: UO + 1}, start={0: 0}, lsb=True)
     b.record()
     b.go(0)
@@ -466,9 +469,9 @@ def ir_nec(b):
     for _ in range(3):
         a, c = b.rng.randrange(256), b.rng.randrange(256)
         b.send((0, [a | (a ^ 255) << 8, c | (c ^ 255) << 8]))
-        b.drained(0)
-        b.wait(60000)
         want += ["Leader code", f"Address: 0x{a:02X}", f"Address#: 0x{a ^ 255:02X}", f"Command: 0x{c:02X}", f"Command#: 0x{c ^ 255:02X}"]
+    b.drained(0, limit_us=1e6)
+    b.wait(120000)
     b.expect("ir_nec:polarity=active-high", dict(ir=UO), "ir_nec=leader-code:repeat-code:addr:addr-inv:cmd:cmd-inv:warnings", 10000, want)
 
 

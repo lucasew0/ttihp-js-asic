@@ -196,3 +196,35 @@ a falling edge. 191,189 half-clock checks with one-clock resets from a flop: non
 - Limits: the end of a frame is not part of it (idle pulse, SE0). A signal caught by the input flip-flops just as it changes may be
   seen a clock later; that is not added, so take a clock off for real pins. USB and UART edges move in whole clocks. Not claimed as
   a first: the method is old, we have only not seen it used on the programs of a protocol chip (two web searches).
+
+### Round 3 of the random real protocols (Dec 27 2026): twelve more, 36 of 45 done, 13-heldout-round3.patch
+
+| Protocol | What runs | Instructions |
+|---|---|---|
+| DCF77 | the German time signal: two whole minutes with date and parity, a thousand times faster than real time | 12 |
+| Microwire | reads and writes of a serial EEPROM, both ends | 13 |
+| Parallel bus | eight data lines and a clock from three engines, 2 to 3 MHz | 15 |
+| EM4305 | a reader writes an RFID tag by switching its 125 kHz field | 21 |
+| USB Power Delivery | source capabilities, request, accept, vendor message, 300 kbit/s biphase mark with 4b5b and CRC-32 | 11 |
+| Signature analysis | test points for an HP 5004A, 256 clocks each | 13 |
+| SD card | start-up commands and the card's answers on the same wire, 400 kHz | 22 |
+| AVR PDI | programmer and ATxmega on the same wire, seven kinds of instruction | 11 |
+| PT2262 | radio remote with three kinds of digit | 12 |
+| NEC infrared | address, command and their inverses, without the carrier | 20 |
+| MDIO | a controller reads and writes a PHY's registers, both ends, 2.5 MHz | 18 |
+| Maple bus | Dreamcast frames, two lines that take turns as the clock, about 2 Mbit/s | 23 |
+
+| Runs | Result |
+|---|---|
+| Merged v0.1, fresh random data | 97 of 97 |
+| Merged v0.1, a host that pauses up to 400 us before every word | 20 of 20 |
+| The outside-clock version (patch 8) | 12 of 12 |
+| Control: one random pulse removed from the recording | 60 of 68 noticed |
+
+- The eight that went unnoticed were looked at: a clock pulse while nothing is being sent (SD card, PDI), an edge in the preamble (USB
+  Power Delivery, 3) and, for EM4305, most likely one of the many cycles of the field. A real receiver would not mind those either.
+- No fault in the chip. Nine programs were right the first time; the other corrections were in the test (bit order, a name in sigrok's
+  list, words collected too late, and a data pattern that sigrok takes for the end of an EM4305 command).
+- Limits: DCF77 runs the program for real time with its divider set 1,000 times lower, and sigrok is told that time passes 1,000 times
+  slower. USB PD symbols, checksums and parities are worked out by the host. PDI's and Microwire's far ends are a second engine whose
+  answers the host hands over; for PDI also when to answer.

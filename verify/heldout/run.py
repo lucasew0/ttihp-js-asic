@@ -8,9 +8,10 @@ import time
 import draw
 import round1
 import round2
+import round3
 from bench import Bench
 
-HAVE = {n: getattr(r, n) for i, r in enumerate((round1, round2)) for n in draw.ORDER[12 * i:12 * i + 12]}
+HAVE = {n: getattr(r, n) for i, r in enumerate((round1, round2, round3)) for n in draw.ORDER[12 * i:12 * i + 12]}
 
 
 def lose_a_pulse(name, seed):

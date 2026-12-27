@@ -45,8 +45,8 @@ class Bench(Board):
         self.pins = []
         super().__init__(CHIP, TOP, uio_in=0xFF, ena=1)
 
-    def expect(self, decoder, wires, show, unit, want):
-        self.results.append((self.sigrok(decoder, wires, show, unit), want))
+    def expect(self, decoder, wires, show, unit, want, **kw):
+        self.results.append((self.sigrok(decoder, wires, show, unit, **kw), want))
 
     def levels(self):
         s = self.sim
@@ -115,6 +115,7 @@ class Bench(Board):
                     if self.slow:
                         self.wait(self.pauses.uniform(0, self.slow))
                     self.write(R.eng(e, R.E_TXFIFO), w[k])
+            self.idle(0)
 
     def drained(self, *engines, limit_us=2e5):
         end = self.n + limit_us * 60
@@ -133,8 +134,9 @@ class Bench(Board):
             out.append(self.read(R.eng(e, R.E_RXFIFO)))
         return out
 
-    def sigrok(self, decoder, wires, show, unit):
-        """What a decoder says about the recorded wires. `unit`: ns per sample."""
+    def sigrok(self, decoder, wires, show, unit, stretch=1):
+        """What a decoder says about the recorded wires. `unit`: ns per sample.
+        `stretch`: sigrok is told that a clock lasts so many times longer, for a protocol too slow to simulate."""
         pins = self.spoil(self.pins, wires) if self.spoil else self.pins
         t0 = pins[0][0]
         with tempfile.TemporaryDirectory() as d:
@@ -147,9 +149,9 @@ class Bench(Board):
                 for t, v in pins:
                     lv = [v >> p & 1 for p in wires.values()]
                     if lv != last:
-                        f.write(f"#{round((t - t0) * CLOCK_NS)}\n" + "".join(f"{b}{chr(40 + i)}\n" for i, b in enumerate(lv)))
+                        f.write(f"#{round((t - t0) * CLOCK_NS * stretch)}\n" + "".join(f"{b}{chr(40 + i)}\n" for i, b in enumerate(lv)))
                         last = lv
-                f.write(f"#{round((self.n - t0) * CLOCK_NS)}\n")
+                f.write(f"#{round((self.n - t0) * CLOCK_NS * stretch)}\n")
             name, *options = decoder.split(":")
             stack = ":".join([name] + options + [f"{n}={n}" for n in wires])
             def cli(*a):

@@ -43,6 +43,15 @@ module braavos_bit_engine (
     output reg         crc_init_tx,
     output reg         crc_init_rx,
 
+`ifdef LEARN
+    // Learner: takes received words, queues words to send
+    input  wire        lrn_pop,
+    output wire [10:0] lrn_word,
+    input  wire        lrn_push,
+    input  wire        lrn_flush,
+    input  wire [10:0] lrn_wdata,
+`endif
+
     // Events for the byte-engine
     output wire        irq,
     output wire        rx_avail,
@@ -157,15 +166,26 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   // FIFOs (mid-plane)
   // ------------------------------------------------------------------
+`ifdef LEARN
+  wire        txf_csr  = csr_we && (csr_addr == 5'd12);
+  wire        txf_push = txf_csr | lrn_push;
+  wire        rxf_pop  = (csr_re && (csr_addr == 5'd13)) | lrn_pop;
+  wire        txf_rst  = rst | lrn_flush;
+  wire [15:0] txf_in   = txf_csr ? csr_wdata : {5'd0, lrn_wdata};
+  assign      lrn_word = rxf_head[10:0];
+`else
   wire        txf_push = csr_we && (csr_addr == 5'd12);
   wire        rxf_pop  = csr_re && (csr_addr == 5'd13);
+  wire        txf_rst  = rst;
+  wire [15:0] txf_in   = csr_wdata;
+`endif
   reg         txf_pop, rxf_push;
   reg  [15:0] rxf_wdata;
   wire [15:0] txf_head, rxf_head;
   wire        txf_empty, txf_full, rxf_empty, rxf_full;
   wire [2:0]  txf_level, rxf_level;
 
-  braavos_fifo u_txf (.clk(clk), .rst(rst), .push(txf_push), .wdata(csr_wdata), .pop(txf_pop),
+  braavos_fifo u_txf (.clk(clk), .rst(txf_rst), .push(txf_push), .wdata(txf_in), .pop(txf_pop),
                       .rdata(txf_head), .empty(txf_empty), .full(txf_full), .level(txf_level));
   braavos_fifo u_rxf (.clk(clk), .rst(rst), .push(rxf_push), .wdata(rxf_wdata), .pop(rxf_pop),
                       .rdata(rxf_head), .empty(rxf_empty), .full(rxf_full), .level(rxf_level));

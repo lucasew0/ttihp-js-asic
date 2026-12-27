@@ -191,8 +191,7 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_oe    [0:3];
   wire [3:0]  e_lout  [0:3];
   wire [3:0]  e_loe   [0:3];
-  wire [3:0]  e_out_b [0:3];
-  wire [3:0]  e_oe_b  [0:3];
+  wire [3:0]  e_low   [0:3];
   wire [3:0]  e_loe0  [0:3];
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
@@ -249,7 +248,7 @@ module tt_um_lucasew0_braavos (
 `endif
                    ), .g_stop(g_stop[ge]),
           .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_out_b(e_out_b[ge]), .lane_oe_b(e_oe_b[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_low(e_low[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
 `ifdef LEARN
@@ -265,34 +264,34 @@ module tt_um_lucasew0_braavos (
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
   reg  [4:0]  pinsel [0:13];
-  wire [13:0] p_out, p_oe;
+  wire [15:0] all_out  = {e_out[3], e_out[2], e_out[1], e_out[0]};
+  wire [15:0] all_oe   = {e_oe[3],  e_oe[2],  e_oe[1],  e_oe[0]};
+  wire [15:0] all_low  = {e_low[3], e_low[2], e_low[1], e_low[0]};
+  wire [15:0] all_held = ~{grd_m[3], grd_m[2], grd_m[1], grd_m[0]};  // lanes no guard has taken off
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
-      wire [1:0] pe = pinsel[gp][3:2];
-      wire [1:0] pl = pinsel[gp][1:0];
-      wire       en = pinsel[gp][4];
-      wire       eg = en & ~grd_m[pe][pl];             // the guard joins the still part of the path
+      // Everything that stands still during a transfer comes first (which lane, enabled, guard), so
+      // that a lane has only braavos_pick between its half-clock flops and the pin.
+      wire [15:0] sel = {15'd0, pinsel[gp][4]} << pinsel[gp][3:0];
       if (gp < 8) begin : g_io
-        assign p_out[gp] = en & e_out[pe][pl];
-        assign p_oe[gp]  = eg & e_oe[pe][pl];
+        braavos_pick u_out (.sel(sel),            .in(all_out), .y(uio_out[gp]));
+        braavos_pick u_oe  (.sel(sel & all_held), .in(all_oe),  .y(uio_oe[gp]));
       end else begin : g_o
-        assign p_out[gp] = en & e_out_b[pe][pl];
-        assign p_oe[gp]  = eg & e_oe_b[pe][pl];
+        // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+        wire low;
+        braavos_pick u_low (.sel(sel & all_held), .in(all_low), .y(low));
+        assign uo_proto[gp-8] = pinsel[gp][4] & ~low;
       end
     end
   endgenerate
 
-  assign uio_out  = p_out[7:0];
-  assign uio_oe   = p_oe[7:0];
-  // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+  // The output-only pins as heard inside the chip
   generate
     for (gp = 8; gp < 14; gp = gp + 1) begin : g_loop
       assign uo_loop[gp-8] = pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_lout[pinsel[gp][3:2]][pinsel[gp][1:0]]);
     end
   endgenerate
-  assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
-                     pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
 
   // ------------------------------------------------------------------
   // CRC units

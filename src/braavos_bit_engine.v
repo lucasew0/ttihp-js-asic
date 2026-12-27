@@ -32,8 +32,8 @@ module braavos_bit_engine (
     input  wire [3:0]  lane_in_h,   // the same pins half a clock earlier
     output wire [3:0]  lane_out,
     output wire [3:0]  lane_oe,
-    output wire [3:0]  lane_out_b,  // the same two for the output-only pins, from flops of their own:
-    output wire [3:0]  lane_oe_b,   // half a clock is short for reaching all 14 pins from one pair
+    output wire [3:0]  lane_low,    // lane is driven low: all the output-only pins need, from flops of their own,
+                                    // since half a clock is short for reaching 14 pins from one pair
     output wire [3:0]  loop_out,    // lane_out and lane_oe without half-clock delays: the chip's own
     output wire [3:0]  loop_oe,     // inputs listen to these, so that they keep a whole clock
     output wire [19:0] lane_in_sel,
@@ -156,8 +156,7 @@ module braavos_bit_engine (
       assign l_oe[gi]     = cfg_lane[4*gi + 3];
       assign lane_oe[gi]  = l_od[gi] ? ~lane_pin_e[gi] : l_oe[gi];
       assign lane_out[gi] = l_od[gi] ? 1'b0 : (lane_pin[gi] ^ l_invo[gi]);
-      assign lane_oe_b[gi]  = l_od[gi] ? ~lane_pin_b[gi] : l_oe[gi];
-      assign lane_out_b[gi] = l_od[gi] ? 1'b0 : (lane_pin_b[gi] ^ l_invo[gi]);
+      assign lane_low[gi] = (l_od[gi] | l_oe[gi]) & ~(lane_pin_b[gi] ^ (l_invo[gi] & ~l_od[gi]));
       assign loop_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
       assign loop_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
       wire late_n1 = cfg_late[gi] | (cfg_half & frac_acc[7]);

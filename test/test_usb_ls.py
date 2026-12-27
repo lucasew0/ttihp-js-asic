@@ -739,8 +739,9 @@ class UsbHost:
         assert (r.name, r.payload) == ("DATA1", b""), r
 
 
-DEVICE_DESC = bytes.fromhex("12011001000000085e0439000001010200 01".replace(" ", ""))
-CONFIG_DESC = bytes.fromhex("0902220001010 0a032".replace(" ", "") + "090400000103010200" + "092111010001223400" + "0705810304000a")
+# 1209:0001 is for tests (pid.codes). No texts, no waking up the computer: what is promised here, the computer asks for.
+DEVICE_DESC = bytes.fromhex("12011001000000080912010000010000 0001")
+CONFIG_DESC = bytes.fromhex("090222000101008032" + "090400000103010200" + "092111010001223400" + "0705810304000a")
 GET_DEVICE_8 = bytes.fromhex("8006000100000800")
 GET_DEVICE = bytes.fromhex("8006000100001200")
 GET_CONFIG = bytes.fromhex("8006000200002200")

@@ -12,6 +12,12 @@ config = json.loads(config_path.read_text())
 # placement utilization before routing. Keep the 60 MHz clock and corner
 # signoff intact while reserving wiring space during pre-route resizing.
 config["PL_RESIZER_SETUP_SLACK_MARGIN"] = 3.5
+# With a 0.20 ns hold margin the spread trial inserted 8153 hold buffers
+# before the router had wire estimates. Repair again after global routing.
+config["PL_RESIZER_HOLD_SLACK_MARGIN"] = 0.04
+config["RUN_POST_GRT_RESIZER_TIMING"] = True
+config["GRT_RESIZER_SETUP_SLACK_MARGIN"] = 0.5
+config["GRT_RESIZER_HOLD_SLACK_MARGIN"] = 0.05
 # Spread the two rows across the 1724.16 x 710.64 um tile. Each x coordinate
 # preserves both the 0.48 um placement grid and 44.96 um power stripe pitch.
 macros = {"u_core.u_code_sram_lo": 138.24, "u_core.u_code_sram_hi": 542.88,

@@ -59,12 +59,14 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 7 | DOORBELL | ro |  |
 |  |  |  | 10:8 | TX_LEVEL | ro | words in the TX FIFO |
 |  |  |  | 13:11 | RX_LEVEL | ro | words in the RX FIFO |
+|  |  |  | 14 | LATE | ro | data came for an OUT that had been waiting for it, so a bit on the wire lasted too long |
 | 0x0c | TXFIFO |  | 15:0 | DATA | fifo | write a word to send; reads give the number of words waiting |
 | 0x0d | RXFIFO |  | 15:0 | DATA | fifo | read a received word |
 | 0x0e | FLAGS | 0x0 | 0 | REFLEX | w1c |  |
 |  |  |  | 1 | COLLISION | w1c |  |
 |  |  |  | 2 | ERROR | w1c |  |
 |  |  |  | 3 | IRQ | w1c |  |
+|  |  |  | 4 | LATE | w1c | also cleared by jmp late |
 |  |  |  | 8 | RING | wo | ring the doorbell |
 |  |  |  | 9 | UNRING | wo | take the ring back; reads give the doorbell |
 | 0x0f | PC |  | 5:0 | PC | ro | current instruction; a write to bits 3:0 sets the four lane levels instead |
@@ -147,7 +149,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
 | `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
 
-Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell.  
+Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell, late.  
 Side-set s, from 0: none, side 0, side 1, side ~.  
 
 ## Byte-engine instructions

@@ -116,6 +116,9 @@ module braavos_bit_engine (
   reg        tx_seen, rx_seen;     // counting since a coded bit, and nothing has stalled
   reg        tx_timed, rx_timed;   // tx_wait, rx_wait hold a gap
   reg        rflx_hit, rflx_val, coll, err, irq_f, doorbell;
+  // An OUT that found no data waits, and what is on the wire lasts too long. When the data then comes,
+  // LATE tells: a wait that ends with new data was in front of a word, not after the last one.
+  reg        starved, late;
   reg [15:0] div_cnt;
   reg [7:0]  frac_acc;
   reg [3:0]  lane_d;
@@ -250,6 +253,7 @@ module braavos_bit_engine (
       4'd8:    cond_raw = err;
       4'd9:    cond_raw = (tx_cnt == 5'd0);
       4'd10:   cond_raw = doorbell;
+      4'd11:   cond_raw = late;
       default: cond_raw = 1'b0;
     endcase
   end
@@ -304,7 +308,7 @@ module braavos_bit_engine (
   reg        tx_last_n, rx_last_n, rx_prev_n;
   reg [4:0]  tx_gap_n, rx_gap_n, tx_wait_n, rx_wait_n;
   reg        tx_seen_n, rx_seen_n, tx_timed_n, rx_timed_n;
-  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n;
+  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n, starved_n, late_n;
   reg        resync;
   reg        stuff_en_tx_n, stuff_en_rx_n;
 
@@ -332,6 +336,8 @@ module braavos_bit_engine (
     coll_n     = coll     & ~(flags_w & csr_wdata[1]);
     err_n      = err      & ~(flags_w & csr_wdata[2]);
     irq_n      = irq_f    & ~(flags_w & csr_wdata[3]);
+    late_n     = late     & ~(flags_w & csr_wdata[4]);
+    starved_n  = starved;
     run_n = run; resync = 1'b0;
     stuff_en_tx_n = tx_stuff; stuff_en_rx_n = rx_dstuf;
     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
@@ -365,6 +371,7 @@ module braavos_bit_engine (
         OP_JMP: begin
           if (instr[11:8] == 4'd1 && x_reg != 8'd0) x_n = x_reg - 8'd1;
           if (instr[11:8] == 4'd2 && y_reg != 8'd0) y_n = y_reg - 8'd1;
+          if (instr[11:8] == 4'd11) late_n = 1'b0;     // asking clears it
           pc_n = jmp_taken ? instr[5:0] : next_pc_seq;
         end
 
@@ -386,9 +393,11 @@ module braavos_bit_engine (
               need_load = (tx_cnt == 5'd0) && autopull && (phase == 1'b0);
               if (need_load && txf_empty) begin
                 // stall: retry on the next tick
-                tx_seen_n = 1'b0; rx_seen_n = 1'b0;
+                tx_seen_n = 1'b0; rx_seen_n = 1'b0; starved_n = 1'b1;
               end else begin
                 if (need_load) begin
+                  if (starved) late_n = 1'b1;
+                  starved_n = 1'b0;
                   txf_pop = 1'b1;
                   eff_tsr = tx_align(txf_head, tx_thr, tx_lsb);
                   eff_cnt = tx_thr;
@@ -584,6 +593,7 @@ module braavos_bit_engine (
       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
+      starved <= 1'b0; late <= 1'b0;
       div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
     end else begin
       lane_d <= lin;
@@ -596,7 +606,7 @@ module braavos_bit_engine (
       tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
-      err <= err_n; irq_f <= irq_n; run <= run_n;
+      err <= err_n; irq_f <= irq_n; run <= run_n; starved <= starved_n; late <= late_n;
       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
 
       // ---------------- divider
@@ -615,7 +625,7 @@ module braavos_bit_engine (
 
       // ---------------- start / stop (override execution)
       if (do_start) begin
-        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0;
+        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
         div_cnt <= 16'd1; frac_acc <= 8'd0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
@@ -672,10 +682,10 @@ module braavos_bit_engine (
       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};
       5'd10: csr_rdata = {12'd0, cfg_ss};
-      5'd11: csr_rdata = {2'd0, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
+      5'd11: csr_rdata = {1'b0, late, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
       5'd12: csr_rdata = {13'd0, txf_level};
       5'd13: csr_rdata = rxf_head;
-      5'd14: csr_rdata = {6'd0, doorbell, 5'd0, irq_f, err, coll, rflx_hit};
+      5'd14: csr_rdata = {6'd0, doorbell, 4'd0, late, irq_f, err, coll, rflx_hit};
       5'd15: csr_rdata = {x_reg, 2'd0, pc};
       5'd24: csr_rdata = {y_reg, 3'd0, rx_cnt};
       5'd25: csr_rdata = {12'd0, lane_val};

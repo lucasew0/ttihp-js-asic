@@ -76,7 +76,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
 
 | op | name | arg | meaning |
 |---|---|---|---|
-| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
+| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 late (data came for an OUT that had been waiting; asking clears it) | branch |
 | 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
 | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |

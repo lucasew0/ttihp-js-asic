@@ -103,7 +103,8 @@ name = "STATUS"
 at = 0x0B
 fields = [["REFLEX", 0, 0, "ro", "a reflex slot has matched"], ["COLLISION", 1, 1, "ro", "a released or high lane read 0"], ["ERROR", 2, 2, "ro", "stuffing or Manchester error, or a full RX FIFO"],
   ["IRQ", 3, 3, "ro", "the program ran IRQ"], ["RUN", 4, 4, "ro", ""], ["RX_READY", 5, 5, "ro", "a received word is waiting"], ["TX_FULL", 6, 6, "ro", ""],
-  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"]]
+  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"],
+  ["LATE", 14, 14, "ro", "data came for an OUT that had been waiting for it, so a bit on the wire lasted too long"]]
 
 [[blocks.engine.regs]]
 name = "TXFIFO"
@@ -119,7 +120,7 @@ fields = [["DATA", 15, 0, "fifo", "read a received word"]]
 name = "FLAGS"
 at = 0x0E
 reset = 0
-fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""],
+fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""], ["LATE", 4, 4, "w1c", "also cleared by jmp late"],
   ["RING", 8, 8, "wo", "ring the doorbell"], ["UNRING", 9, 9, "wo", "take the ring back; reads give the doorbell"]]
 
 [[blocks.engine.regs]]
@@ -291,7 +292,7 @@ fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock"]]
 
 [bit_engine]
 side = ["", "side 0", "side 1", "side ~"]
-cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell"]
+cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell", "late"]
 delay = "ticks on top of the first"
 
 [[bit_engine.ops]]

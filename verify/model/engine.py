@@ -64,6 +64,8 @@ class State:
     error: int = 0
     irq: int = 0
     doorbell: int = 0
+    starved: int = 0        # an OUT waits for data
+    late: int = 0           # data came for an OUT that had been waiting
     div: int = 1            # clocks to the next tick
     frac: int = 0
     lin_d: int = 0          # lanes one clock ago
@@ -264,6 +266,8 @@ class Engine:
             true = pick(s.tx_cnt == 0, 1, 0)
         elif cond == 10:
             true = s.doorbell
+        elif cond == 11:
+            true, s.late = s.late, 0            # asking clears it
         else:
             true = 0
         s.pc = pick(true ^ bit(instr, 12), instr & 63, self.next_pc())
@@ -310,9 +314,12 @@ class Engine:
             if bit(cfg.shift, 10) and s.tx_cnt == 0:
                 if fifo.tx_empty:
                     self.stalled()
+                    s.starved = 1
                     s.delay = 0             # starved: the same instruction again at the next tick
                     return
                 act.tx_pop = 1
+                act.events = act.events | (s.starved << 4)
+                s.late, s.starved = s.late | s.starved, 0
                 s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
             if self.fixes:
                 s.tx_wait, s.tx_timed = pick(s.tx_seen, self.gaps[0], s.tx_wait), s.tx_timed | s.tx_seen
@@ -487,7 +494,7 @@ class Engine:
         s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
         s.div, s.frac = 1, 0
         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
-        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = 0
+        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = s.starved = 0
 
     def write(self, addr, v, events):
         """A register write; it wins over what the program does to the same register in that clock, except
@@ -521,6 +528,7 @@ class Engine:
             s.collision = (s.collision & (bit(v, 1) ^ 1)) | bit(events, 1)
             s.error = (s.error & (bit(v, 2) ^ 1)) | bit(events, 2)
             s.irq = (s.irq & (bit(v, 3) ^ 1)) | bit(events, 3)
+            s.late = (s.late & (bit(v, 4) ^ 1)) | bit(events, 4)
             s.doorbell = (s.doorbell | bit(v, 8)) & (bit(v, 9) ^ 1)
         elif addr == 15:
             s.lanes = v & 15
@@ -567,13 +575,13 @@ class Engine:
         if addr == 11:
             return (flags | (s.run << 4) | (pick(rx_level != 0, 1, 0) << 5)
                     | (pick(tx_level == FIFO_DEPTH, 1, 0) << 6) | (s.doorbell << 7)
-                    | (tx_level << 8) | (rx_level << 11))
+                    | (tx_level << 8) | (rx_level << 11) | (s.late << 14))
         if addr == 12:
             return tx_level
         if addr == 13:
             return rx_head
         if addr == 14:
-            return flags | (s.doorbell << 9)
+            return flags | (s.late << 4) | (s.doorbell << 9)
         if addr == 15:
             return s.pc | (s.x << 8)
         for i in range(4):

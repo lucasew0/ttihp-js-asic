@@ -21,6 +21,7 @@ STATE = {"run": "run", "pc": "pc", "delay": "dly_cnt", "half": "phase", "held_bi
          "doorbell": "doorbell", "div": "div_cnt", "frac": "frac_acc", "lin_d": "lane_d"}
 # registers that a477263 does not have
 ADDED = {f"{d}_{n}": f"{d}_{n}" for d in ("tx", "rx") for n in ("gap", "wait", "seen", "timed")}
+ADDED.update(starved="starved", late="late")
 CONFIG = {"start": "cfg_start", "wrap_top": "cfg_wrap_top", "wrap_bot": "cfg_wrap_bot",
           "div_int": "cfg_div_int", "div_frac": "cfg_div_frac", "shift": "cfg_shift", "code": "cfg_code",
           "lane": "cfg_lane", "in0": "cfg_in0", "in1": "cfg_in1", "in2": "cfg_in2", "in3": "cfg_in3",
@@ -87,8 +88,8 @@ def execute(src, fixes, case):
 
 def raised(r):
     """The flags that the program raises in a clock: those set after it even when they were clear before."""
-    flags = ("rflx_hit", "coll", "err", "irq_f")
-    return z3.ZeroExt(12, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
+    flags = ("rflx_hit", "coll", "err", "irq_f", "late")
+    return z3.ZeroExt(11, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
 
 
 def writes(src, fixes, lo, hi):

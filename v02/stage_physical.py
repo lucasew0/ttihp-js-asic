@@ -17,7 +17,8 @@ macro["instances"] = {name: {"location": [x, 3.78], "orientation": "FS"}
                       for name, x in macros.items()}
 for bank, x in enumerate(macros.values()):
     macro["instances"][f"u_symbols{bank}.ram"] = {
-        "location": [x, 510.30], "orientation": "N"
+        # Leave 43.06 um below the top I/O boundary for pin escape.
+        "location": [x, 472.50], "orientation": "N"
     }
 config["PDN_MACRO_CONNECTIONS"] = [
     f"{name} VPWR VGND {rail} VSS!" for name in macro["instances"]

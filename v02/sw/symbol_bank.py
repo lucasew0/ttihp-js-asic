@@ -1,8 +1,8 @@
-"""Pack host writes for the four SRAM-backed symbol engines on chip ID 0xC412."""
-from v02_defs import SYMBOL_BASE, SYMBOL_CMD, csr_addr
+"""Pack host writes for the independent symbol engines on BRAAVOS C412/C413."""
+from v02_defs import CHIP_ID, SYMBOL_BASE, SYMBOL_CMD, csr_addr
 
 
-def load_symbols(bank, bits, phases, *, idle=0, pins=1):
+def load_symbols(bank, bits, phases, *, idle=0, pins=1, chip_id=CHIP_ID):
     """Return (bus address, words) pairs; configure the pin crossbar separately.
 
     phases[bit] holds one or two (pin levels, duration in clocks) entries.
@@ -12,8 +12,12 @@ def load_symbols(bank, bits, phases, *, idle=0, pins=1):
     if bank not in range(4) or pins not in (1, 2, 3) or idle not in range(4):
         raise ValueError("Invalid symbol bank, output claim or idle pin levels")
     bits = tuple(bits)
-    if not 1 <= len(bits) <= 8192 or any(bit not in (0, 1) for bit in bits):
-        raise ValueError("A bank needs 1 to 8192 binary symbols")
+    capacities = {0xC412: 8192, 0xC413: 4096}
+    if chip_id not in capacities:
+        raise ValueError("Unknown symbol-bank chip ID")
+    capacity = capacities[chip_id]
+    if not 1 <= len(bits) <= capacity or any(bit not in (0, 1) for bit in bits):
+        raise ValueError(f"A bank needs 1 to {capacity} binary symbols")
     if len(phases) != 2 or len(phases[0]) not in (1, 2) or len(phases[0]) != len(phases[1]):
         raise ValueError("Define one or two phases for each symbol")
     dual = len(phases[0]) == 2

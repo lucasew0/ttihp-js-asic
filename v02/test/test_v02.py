@@ -1386,3 +1386,37 @@ async def test_paired_four_symbol_banks(dut):
     await host.write(D.csr_addr(D.SYMBOL_CMD), 15)
     await peer
     assert await host.read(D.csr_addr(D.SYMBOL_CMD)) == 0
+
+
+@cocotb.test()
+async def test_paired_compact_bank_full_depth(dut):
+    """Play through both phases of bit 4095 and reject out-of-range writes."""
+    host = await reset_dut(dut)
+    assert await host.read(D.csr_addr(D.G_ID)) == 0xC413
+    base = D.csr_addr(D.SYMBOL_BASE)
+    words = [1] + [0] * 254 + [0x8000]
+    await host.write(0x5000, words)
+    await host.write(0x5100, 0)  # must not alias word 0
+    await host.write(base, [3 | (1 << 4), 4095, 0xE5])
+    await host.write(base + 1, 4096)  # invalid last bit must not replace 4095
+    for pin in range(2):
+        await host.write(D.csr_addr(D.PINSEL_BASE + pin), D.pinsel_val(1, 0, pin))
+
+    async def observe():
+        for _ in range(1600):
+            await FallingEdge(dut.clk)
+            if int(dut.uio_out.value) & 3:
+                break
+        else:
+            raise AssertionError("Bank did not start")
+        for bit in range(4096):
+            for level in ((2, 3) if bit in (0, 4095) else (1, 1)):
+                assert int(dut.uio_out.value) & 3 == level, (bit, level)
+                assert int(dut.uio_oe.value) & 3 == 3
+                await FallingEdge(dut.clk)
+        assert int(dut.uio_out.value) & 3 == 0
+
+    peer = cocotb.start_soon(observe())
+    await host.write(D.csr_addr(D.SYMBOL_CMD), 1)
+    await peer
+    assert await host.read(D.csr_addr(D.SYMBOL_CMD)) == 0

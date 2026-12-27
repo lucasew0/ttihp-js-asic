@@ -25,13 +25,22 @@ macros = {"u_core.u_code_sram_lo": 138.24, "u_core.u_code_sram_hi": 542.88,
 macro = next(iter(config["MACROS"].values()))
 macro["instances"] = {name: {"location": [x, 3.78], "orientation": "FS"}
                       for name, x in macros.items()}
-for bank, x in enumerate(macros.values()):
-    macro["instances"][f"u_symbols{bank}.ram"] = {
-        # Leave 43.06 um below the top I/O boundary for pin escape.
-        "location": [x, 472.50], "orientation": "N"
-    }
+compact = "RM_IHPSG13_1P_256x16_c2_bm_bist"
+def compact_views(views):
+    return [path.replace("512x16", "256x16") for path in views]
+
+config["MACROS"][compact] = {
+    "gds": compact_views(macro["gds"]),
+    "lef": compact_views(macro["lef"]),
+    "lib": {corner: compact_views(paths) for corner, paths in macro["lib"].items()},
+    "instances": {
+        f"u_symbols{bank}.ram": {"location": [x, 544.32], "orientation": "N"}
+        for bank, x in enumerate(macros.values())
+    },
+}
 config["PDN_MACRO_CONNECTIONS"] = [
-    f"{name} VPWR VGND {rail} VSS!" for name in macro["instances"]
+    f"{name} VPWR VGND {rail} VSS!" for master in config["MACROS"].values()
+    for name in master["instances"]
     for rail in ("VDD!", "VDDARRAY!")
 ]
 config_path.write_text(json.dumps(config, indent=2))

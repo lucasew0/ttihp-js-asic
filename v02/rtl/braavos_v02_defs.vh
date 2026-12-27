@@ -4,7 +4,7 @@
 // =============================================================================
 
 // Top-level parameters
-localparam [15:0] V02_CHIP_ID = 16'hC412;
+localparam [15:0] V02_CHIP_ID = 16'hC413;
 localparam integer V02_NUM_THREADS = 4;
 localparam integer V02_CODE_DEPTH = 512;
 localparam integer V02_THREAD_CODE = 128;

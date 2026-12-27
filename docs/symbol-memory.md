@@ -1,6 +1,13 @@
 # Independent symbol memories
 
-The experimental paired VLIW build with chip ID `0xC412` adds four 512 x 16 single-port IHP SRAMs. Each supplies one independent programmable transmitter. A host or the byte CPU fills them in advance. During playback a bank reads its own SRAM, leaving the VLIW issue slots available for receivers or other control tasks. The architecture has 8 KiB of SRAM in total, split equally between the original four macros and the new four. The existing program store remains 128 instructions per thread.
+Four independent symbol players each read their own single-port IHP SRAM. A host or the byte CPU fills the banks in advance. Playback leaves the VLIW issue slots available for receivers or other control tasks. All logic uses the system clock. The existing program store holds 128 instructions per thread.
+
+| Chip ID | Words per transmit bank | Maximum bits per stream | Total on-chip SRAM |
+| --- | ---: | ---: | ---: |
+| `0xC412` | 512 × 16 | 8192 | 8 KiB |
+| `0xC413` | 256 × 16 | 4096 | 6 KiB |
+
+The compact C413 build uses four smaller transmit macros and preserves the four original control, instruction and capture macros. The pin timing and simultaneous launch interface are the same.
 
 Each input bit selects one of two programmable symbols. A symbol has one or two phases. Each phase specifies two output levels and a duration. The fractional timing accumulator advances at 60 MHz and carries the remainder forward, including across SRAM word boundaries. The output timing resolution is one system clock. Examples include NRZ with one level per bit, Manchester with two opposite levels and PWM with a data-dependent mark and space. The payload stays in its ordinary packed bit form for all three.
 
@@ -12,7 +19,7 @@ flowchart LR
     cpu["Byte CPU"] --> bus
     bus --> code["Instruction SRAM ×2"]
     code --> core["Four VLIW threads<br/>one shared issue wheel"]
-    bus --> bank["Symbol SRAM ×4<br/>512 × 16 bits per bank"]
+    bus --> bank["Symbol SRAM ×4<br/>256 or 512 × 16 bits per bank"]
     bank --> tx["Four independent players<br/>level and duration per phase"]
     core --> mux["Per-lane output selection"]
     tx --> mux
@@ -31,9 +38,9 @@ Stop the bank before configuring it. Bank *b* claims either or both of thread *b
 
 | Host address | Access | Meaning |
 | --- | --- | --- |
-| `0x5000 + 512*b` through `+511` | Write | Packed payload, least-significant bit first. The bank owns this port during playback. |
+| `0x5000 + 512*b` | Write | Packed payload, least-significant bit first. C412 accepts offsets 0–511. C413 accepts 0–255 and ignores the upper half. The bank owns this port during playback. |
 | `B = 0x8180 + 8*b` | Write | Bits 1:0 claim output lanes, 3:2 set their idle levels and bit 4 enables a second phase. |
-| `B+1` | Write | Last payload bit index, inclusive, from 0 through 8191. |
+| `B+1` | Write | Last payload bit index, inclusive. C413 ignores indices above 4095. C412 uses the low 13 bits. |
 | `B+2` | Write | Four two-bit pin-level fields indexed by twice the payload bit plus the phase number. |
 | `B+4` through `B+7` | Write | Duration in the same order. Encode a duration *d* as `round(256*d) - 256`. The range is 1 through 256.996 clocks. |
 | `0x817F` | Write | Bits 3:0 start idle banks, bits 7:4 stop banks, bits 11:8 start VLIW threads. Stop takes precedence for a bank. |

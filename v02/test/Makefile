@@ -8,6 +8,7 @@ V02_RTL   = $(REPO_ROOT)/v02/rtl
 SRAM_DIR  = $(REPO_ROOT)/test/sram_model
 
 SRAM_MODEL = \
+	$(SRAM_DIR)/RM_IHPSG13_1P_256x16_c2_bm_bist.v \
 	$(SRAM_DIR)/RM_IHPSG13_1P_512x16_c2_bm_bist.v \
 	$(SRAM_DIR)/RM_IHPSG13_1P_core_behavioral_bm_bist.v
 

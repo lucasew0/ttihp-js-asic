@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// One private 512 x 16 SRAM supplies serial data for two programmable pin phases.
+// One private 256 x 16 SRAM supplies serial data for two programmable pin phases.
 // Host and byte-engine writes use the idle port. A word boundary never costs an issue slot.
 `default_nettype none
 module braavos_symbol_bank (
@@ -12,7 +12,7 @@ module braavos_symbol_bank (
     output reg [1:0] claim,
     output reg [1:0] level
 );
-    reg [12:0] last_bit, cursor;
+    reg [11:0] last_bit, cursor;
     reg two_phases, phase_b, saved_bit, ending;
     reg [1:0] idle_level;
     reg [7:0] levels, fraction;
@@ -22,19 +22,19 @@ module braavos_symbol_bank (
     wire issue = busy && !ending && wait_clocks == 0;
     wire advance_word = issue && !phase_b && (&cursor[3:0]) && cursor != last_bit;
     wire arm = start && !busy && (|claim) && !stop;
-    wire write_idle = data_write && !busy && !arm;
-    wire [8:0] addr = write_idle ? word_addr : arm ? 9'd0 : cursor[12:4] + 1'b1;
+    wire write_idle = data_write && !word_addr[8] && !busy && !arm;
+    wire [7:0] addr = write_idle ? word_addr[7:0] : arm ? 8'd0 : cursor[11:4] + 1'b1;
     wire symbol = phase_b ? saved_bit : word_data[cursor[3:0]];
     wire [1:0] entry = {symbol, phase_b};
     wire [15:0] duration = durations[entry];
     wire [8:0] frac_sum = {1'b0,fraction} + {1'b0,duration[7:0]};
 
-    RM_IHPSG13_1P_512x16_c2_bm_bist ram (
+    RM_IHPSG13_1P_256x16_c2_bm_bist ram (
         .A_CLK(clk), .A_MEN(write_idle || arm || advance_word),
         .A_WEN(write_idle), .A_REN(!write_idle), .A_ADDR(addr), .A_DIN(wdata),
         .A_DLY(1'b1), .A_DOUT(word_data), .A_BM(16'hffff), .A_BIST_CLK(1'b0),
         .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
-        .A_BIST_ADDR(9'd0), .A_BIST_DIN(16'd0), .A_BIST_BM(16'd0)
+        .A_BIST_ADDR(8'd0), .A_BIST_DIN(16'd0), .A_BIST_BM(16'd0)
     );
 
     always @(posedge clk) begin
@@ -57,7 +57,7 @@ module braavos_symbol_bank (
                         level <= wdata[3:2];
                         two_phases <= wdata[4];
                     end
-                    3'd1: last_bit <= wdata[12:0];
+                    3'd1: if (wdata[15:12] == 0) last_bit <= wdata[11:0];
                     3'd2: levels <= wdata[7:0];
                     3'd4, 3'd5, 3'd6, 3'd7: durations[cfg_addr[1:0]] <= wdata;
                     default: ;
@@ -88,7 +88,7 @@ module braavos_symbol_bank (
                         cursor <= cursor + 1'b1;
                         ending <= (cursor == last_bit) && !two_phases;
                     end else
-                        ending <= cursor == last_bit + 13'd1;
+                        ending <= cursor == last_bit + 12'd1;
                     phase_b <= !phase_b && two_phases;
                 end
             end

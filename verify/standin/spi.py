@@ -284,7 +284,7 @@ class Bus:
         return [sum(x << 7 - i for i, x in enumerate(bits[8 * j:8 * j + 8])) for j in range(n)] if stop is None else None, free
 
 
-def play(d, half, mix, back, seed, detail=None, bit=B_BIT, after=None, compute=False):
+def play(d, half, mix, back, seed, detail=None, bit=B_BIT, after=None, compute=False, cuts=True):
     L, F, G, D = (c in mix for c in "LFGD")
     assert G or not back
     b, rng = Bench(1), random.Random(f"play {seed}")
@@ -325,10 +325,13 @@ def play(d, half, mix, back, seed, detail=None, bit=B_BIT, after=None, compute=F
         b.write(R.glob(0xC1), [RING, 0]); b.write(R.glob(0xC0), 0x80 | 8 | 4 << 4 | 3)
     b.write(R.glob(R.G_CTRL), (0x100 if text else 0) | 7 | 8 * (back or not G))
     bus.clock(400)
-    for c in d["order"]:                        # the lesson
-        r, _ = bus.transfer(c, len(d["table"][c]))
-        assert r == d["table"][c]
-        bus.clock(rng.randint(1500, 2500))
+    items = d.get("items") or [[(c, d["table"][c])] for c in d["order"]]
+    for item in items:                          # the lesson
+        for c, reply in item:
+            d["table"][c] = reply
+            r, _ = bus.transfer(c, len(reply))
+            assert r == reply
+            bus.clock(rng.randint(1500, 2500))
     if L:
         b.write(R.glob(0xA8), 3 << 12 | 0x100 | 1 << 4 | 2)
     if text and not (L and G):
@@ -338,20 +341,25 @@ def play(d, half, mix, back, seed, detail=None, bit=B_BIT, after=None, compute=F
     bus.device, frees, right = False, [], 0
     bus.clock(1500)
     for q in range(24):
-        c = rng.choice(d["order"])
-        n = len(d["table"][c])
-        if rng.random() < 0.25:
-            bus.transfer(c, n, stop=rng.randint(1, 8 + d["dummy"] + 8 * n - 1))
+        item = rng.choice(items)
+        c, reply = item[0]
+        if cuts and rng.random() < 0.25:
+            bus.transfer(c, len(reply), stop=rng.randint(1, 8 + d["dummy"] + 8 * len(reply) - 1))
             bus.clock(rng.randint(300, 2500))
-            c = rng.choice(d["order"])
-            n = len(d["table"][c])
-        r, free = bus.transfer(c, n)
+            item = rng.choice(items)
+        good = True
+        for c, reply in item[:-1]:
+            good &= bus.transfer(c, len(reply))[0] == reply
+            bus.clock(rng.randint(300, 2500))
+        c, reply = item[-1]
+        r, free = bus.transfer(c, len(reply))
+        good &= r == reply
         frees.append(free)
-        right += r == d["table"][c]
+        right += good
         if detail is not None:
-            detail.append((c, d["table"][c], r, free))
+            detail.append((c, reply, r, free))
         if after is not None:
-            after(b, r == d["table"][c])
+            after(b, good)
         bus.clock(rng.randint(300, 2500))
     line = True
     if back:                                    # every bit in its place, the ring over and over

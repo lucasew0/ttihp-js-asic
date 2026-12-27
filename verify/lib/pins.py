@@ -8,8 +8,8 @@ from lib.rtl import Rtl
 
 ENGINE = ["braavos_bit_engine.v", "braavos_fifo.v"]
 PIN = "braavos_halfedge.v"
-WIRE = ("module braavos_halfedge(input wire clk, rst, next, level, late, output wire pin); "
-        "assign pin = level; endmodule\n")
+WIRE = ("module braavos_halfedge(input wire clk, rst, next, level, late, inv, output wire pin); "
+        "assign pin = level ^ inv; endmodule\n")
 SWITCHES = ("cfg_half", "cfg_late", "cfg_hin")
 
 

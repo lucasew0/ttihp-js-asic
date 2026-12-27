@@ -7,7 +7,7 @@ module check;
   reg shown;
   wire pin;
   integer s, k, moves = 0, errors = 0, seen = 0;
-  braavos_halfedge dut (.clk(clk), .rst(rst), .next(next), .level(level), .late(late), .pin(pin));
+  braavos_halfedge dut (.clk(clk), .rst(rst), .next(next), .level(level), .late(late), .inv(1'b0), .pin(pin));
   always @(posedge clk) level <= rst ? 1'b1 : next;
   always @(pin) moves = moves + 1;
   task clock(input want_first);

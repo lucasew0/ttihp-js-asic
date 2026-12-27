@@ -145,7 +145,7 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   wire [3:0] l_od, l_invo, l_invi, l_oe;
   reg  [3:0] lane_n;
-  wire [3:0] lane_pin, lane_pin_e, lane_pin_b;      // lane_val as the pin shows it, up to half a clock later (three copies)
+  wire [3:0] lane_pin, lane_pin_e, lane_pin_b;      // lane_val as the pin shows it, up to half a clock later: three copies, the first and last turned over by l_invo
   wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_n;
   genvar gi;
   generate
@@ -155,14 +155,14 @@ module braavos_bit_engine (
       assign l_invi[gi]   = cfg_lane[4*gi + 2];
       assign l_oe[gi]     = cfg_lane[4*gi + 3];
       assign lane_oe[gi]  = l_od[gi] ? ~lane_pin_e[gi] : l_oe[gi];
-      assign lane_out[gi] = l_od[gi] ? 1'b0 : (lane_pin[gi] ^ l_invo[gi]);
-      assign lane_low[gi] = (l_od[gi] | l_oe[gi]) & ~(lane_pin_b[gi] ^ (l_invo[gi] & ~l_od[gi]));
+      assign lane_out[gi] = l_od[gi] ? 1'b0 : lane_pin[gi];
+      assign lane_low[gi] = (l_od[gi] | l_oe[gi]) & ~lane_pin_b[gi];
       assign loop_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
       assign loop_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
       wire late_n1 = cfg_late[gi] | (cfg_half & frac_acc[7]);
-      braavos_halfedge u_half   (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .pin(lane_pin[gi]));
-      braavos_halfedge u_half_e (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .pin(lane_pin_e[gi]));
-      braavos_halfedge u_half_b (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .pin(lane_pin_b[gi]));
+      braavos_halfedge u_half   (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(l_invo[gi]), .pin(lane_pin[gi]));
+      braavos_halfedge u_half_e (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(1'b0), .pin(lane_pin_e[gi]));
+      braavos_halfedge u_half_b (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(l_invo[gi] & ~l_od[gi]), .pin(lane_pin_b[gi]));
     end
   endgenerate
   wire [3:0] lin   = lane_in ^ l_invi;

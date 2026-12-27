@@ -13,6 +13,7 @@ module braavos_halfedge (
     input  wire next,
     input  wire level,
     input  wire late,
+    input  wire inv,    // turns the pin over; stands still during a transfer
     output wire pin
 );
   reg up, pend, down;
@@ -25,7 +26,14 @@ module braavos_halfedge (
     end
   end
   always @(negedge clk) down <= rst ? 1'b0 : down ^ pend;
-  assign pin = up ^ down;
+  // `inv` joins the flop that has a whole clock, so that one gate follows the flop that has half
+`ifdef SCL_sg13cmos5l_stdcell
+  wire x;
+  sg13cmos5l_xor2_1 u_x (.A(up ^ inv), .B(down), .X(x));
+  sg13cmos5l_buf_4  u_b (.A(x), .X(pin));
+`else
+  assign pin = (up ^ inv) ^ down;
+`endif
 endmodule
 
 /*

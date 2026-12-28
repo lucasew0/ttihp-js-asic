@@ -19,7 +19,7 @@ NOP = 0xF000                            # byte-engine
 BIT_NOP = 6 << 13 | 7 << 4              # bit-engine
 
 
-def run(seed, times, early=True, how_many=None, transactions=40, spoil=None):
+def run(seed, times, early=True, how_many=None, transactions=40, spoil=None, hasty=True):
     """What was wrong on one random bus, or None"""
     rng = random.Random(f"crowd{seed}")
     devices = draw(rng, how_many or rng.choice((1, 5, 20, 60, 112)))
@@ -38,7 +38,10 @@ def run(seed, times, early=True, how_many=None, transactions=40, spoil=None):
         for _ in range(rng.randrange(1, 30)):
             m.bit(rng.getrandbits(1))
         m.end()
-        return talk(m, model, rng, transactions, places) or memory(b, devices, model)
+        wrong = talk(m, model, rng, transactions, places, hasty)
+        m.begin()                           # a read that ends in its last acknowledge is only written down at the next START
+        m.end()
+        return wrong or memory(b, devices, model)
     except (Late, AssertionError) as e:
         return str(e)
 

@@ -873,7 +873,7 @@ The question is time. After the last bit of an I2C address the device has one lo
 From PROVE (Krishnakumar, Fischer, Sabnani, AT&T, IEEE Trans. Communications 1994): it loads the state of the addressed channel while the rest of the packet is still coming in. The I2C address has seven bits and then one for reading or writing. So: start with the seventh bit,
 load the device and its register while the eighth is on its way, and only let the answer go when it has come.
 
-**Built** (`verify/crowd/`). One engine listens (START and STOP at any data bit), one answers, the byte-engine keeps the devices: 74 words of program for all of them. A device is **one word** (where its current register is, and its size) plus one word for each register (value, and which bits
+**Built** (`verify/crowd/`). One engine listens (START and STOP at any bit after the address), one answers, the byte-engine keeps the devices: 74 words of program for all of them. A device is **one word** (where its current register is, and its size) plus one word for each register (value, and which bits
 the bus may write). Every device has its own pointer that moves on and wraps. Room for all 112 addresses that I2C allows and 256 registers. The clock line is never held. Two engines stay free, and the host can change registers while the bus runs.
 
 **Results** (RTL simulation at 60 MHz; the controller uses the shortest times of the standard and every shape of the clock that it allows, data moves at any allowed moment).
@@ -891,14 +891,15 @@ the bus may write). Every device has its own pointer that moves on and wraps. Ro
 - **Second opinion:** sigrok reads the same bytes at 1 MHz, and its decoder for the RTC-8564 clock chip takes one of 51 devices for that part and reads "31.12.26 23:59:30".
 - **Faults that harder traffic found** in our first versions, all fixed and with a test of their own. A controller that gives up in the middle of a read and begins anew was talked over; the first cure missed the case where that happens in the last bit of a byte (4 of 600 buses showed it).
   A byte that breaks off in its last bit got an acknowledge too many.
+- **And one that only real wires showed** (idea 51): a controller may send a STOP or START in the acknowledge's own clock. The first version then disturbed the next message; repaired, and part of the random buses since.
 - **And one in our own judge:** the first controller held the clock low for 740 ns at 1 MHz, the standard allows 500. The first program needed 550 ns to acknowledge a written byte, too long for that. Now the engine that answers does it alone, 117 ns after the clock falls.
 - **On a chip with fetch-ahead** (optional change 14, in the combined chip) it is right up to 1.4 MHz instead of 1.1 (100 of 100 buses each, run by another thread with its own seeds).
-- **Every instruction left out once:** 129 of 137 noticed. Of the other 8, one loads a value that is there already, and the rest do what a neighbour also does.
+- **Every instruction left out once:** 129 of 137 noticed (128 since the repair of idea 51). Of the other 8, one loads a value that is there already, and the rest do what a neighbour also does.
 
 **Not new, and what is.** Answering several addresses is common in microcontrollers: a second address register or a mask (STM32), a list in CircuitPython's I2CTarget; those that do it in software hold the clock meanwhile (CircuitPython says so; NXP's AN15087 plays three targets, one on each of three buses, and holds the clock too).
 Loading early is PROVE's. We have not found one that plays every address of a bus at 1 MHz without holding the clock, but the search was short and no first is claimed. In 380 saved READMEs of contest entries a keyword search found none.
 
-Limits: simulation, no real board; devices with registers of 8 bits and at most 32 of them; the whole bus shares 256 registers; no 10-bit addresses, no general call; a START inside the address or in an acknowledge is not noticed.
+Limits: simulation, no real board; devices with registers of 8 bits and at most 32 of them; the whole bus shares 256 registers; no 10-bit addresses, no general call; a START inside the address is not noticed.
 
 ### Are our test partners too kind? (Dec 28 2026) keep, 49-kind-partners.patch (after 48)
 
@@ -958,3 +959,38 @@ found one that does it with the ordinary digital inputs of a chip while the bus 
 
 Limits: the two instruments differ in load *and* in where they see a high level, so that recording shows that the wire looks different, not why. The made-up buses are our own model (a resistor, a capacitor, one threshold). One more chip (about 10 pF) is too little for 2.2k. Two chips of the same type are
 probably not told apart. An impostor with an adjustable delay beats it, and so does one who changes things slowly, because the known value follows by 1 ns with every mean (temperature needs that). Up to 400 kHz. It learns what it finds first, right or wrong.
+
+### Real wires instead of our own models (Dec 28 2026) keep, tests and two repaired programs: 51-real-wires.patch (after 50)
+
+**Idea.** Whatever our receive programs have listened to so far was drawn by us, or by cores that other people wrote for simulation. Real devices are missing. The sigrok project collects recordings of them: a thumb-sized thermometer, a boat's CAN bus, a debugger at work, a keyboard, a chip's first
+moments after power-up, and some made on purpose to be nasty. So: put the recordings on the chip's pins, and compare what the programs read with what sigrok's own decoders read in the same recording.
+
+**Built** (`verify/real/`). A player that puts a recording on the pins with its own times (long pauses shortened), a ring in the chip's memory that the host empties when the wires are quiet, and the programs of `test/` and `verify/touch/` unchanged; only SPI had no listener and got one. The newest sigrok
+decoders (October 2024) read the same samples. Control: one pulse of one line is lost on the way to the chip.
+
+| recorded lines | how many | items | the same as sigrok |
+|---|---|---|---|
+| serial, 1,200 to 125,000 baud, five formats | 291 | 15,649 bytes | 285 |
+| I2C | 135 | 16,187 bytes and STARTs | 135, six of them only after the repair below |
+| SPI, all modes, up to 7 MHz (8 faster ones left out) | 99 | 5,895 bytes | 99 |
+| SWD, JTAG | 28, 17 | 1,101 transfers, 608 scans | all, except for sigrok's fault below |
+| CAN | 8 | 375 frames | 6 |
+| PS/2, low-speed USB | 2, 3 | 36 bytes, 317 packets | all, but for what was on the wires while the USB plug went in |
+
+"The same" leaves out the last item where a recording stops in the middle of it, and what neither can read before a line is in step.
+
+**What it found**
+- **A fault in two of our programs.** Some real controllers end a read by acknowledging the last byte and sending the STOP *in that same clock*, or send a START in the clock in which nobody acknowledged (a USB thermometer; whoever talks to an ST M24C02 and a Siemens SLA24C02). The standard wants no acknowledge
+  there, our test partners never did it, and our notes listed it as a limit without knowing that it happens. The listener of idea 50 then took the next address for data, in six recordings. The bus of devices of idea 48 was worse: it went on sending into the next message, which then failed (120 of 120 tries).
+  Both are repaired and still fit, and the random controller of idea 48 now does this too: 200 of 200 buses right at 400 kHz and 1 MHz, 200 of 200 at 1.1 MHz, 91 of 100 at 1.2.
+- **Spikes on a serial line.** Of 16 recordings with a spike the plain receiver reads 14 right, sigrok 12. With three looks at every bit (four more instructions, `real/spikes.py`) it is 16 of 16.
+- **A fault in sigrok's JTAG decoder**, still there in its newest version: each pause in a scan adds a bit that was never sent (19 scans in these recordings). The PS/2 decoder that Debian ships loses keys when the computer doesn't stop the clock in between; the newest one is mended. And a note in the collection is
+  wrong: the NFC recordings run at 115,200 baud, not 106,000.
+- **CAN with two samples per bit** (a boat's bus recorded too slowly): the program finds 62 frames with a right checksum among 65; sigrok shows 71 frames, 38 of them the same as ours.
+- The other two that differ are a serial line with broken stop bits, and one whose recording begins in the middle of a byte. Our receiver doesn't look at stop bits, so sigrok is back in step sooner.
+
+**Control.** With one pulse of one line lost, 557 of the 583 readings no longer agree. The other 26 lost something that a list of bytes doesn't show, as far as we looked (25 of them): a spike, the pulse of a STOP, a moment without chip select between two whole bytes.
+
+**Not new, and what is.** Turning recordings into test signals is old (SynaptiCAD sells it), and sigrok tests its decoders with this collection. We have not found another chip entry that listens to it; no first is claimed.
+
+Limits: a recording knows only high and low at its sampling moments (0.1 to 100 MHz), no voltages. Only the first 4,000 changes of each recording are played, 300 to 1,000 on slow serial lines. The programs were told speed and format. They only listen: a recording can't answer, so sending is not tested here. The recordings are not in this repo.

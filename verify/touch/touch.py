@@ -43,15 +43,18 @@ start:  clr rx
         in l0
         in l0
         ld x 8
+        ld y 0
 abit:   wait rise l0
         in l1
         jmp x-- abit
-        push
+send:   push
+        jmp watch                       ; some controllers send a STOP or a START in the acknowledge's own clock
 .wrap_target
         ld x 7
+        ld y 1
 dbit:   wait rise l0
         in l2
-        jmp pin l1 high
+watch:  jmp pin l1 high
 low:    jmp !pin l0 next
         jmp !pin l1 low
         jmp pin l0 idle                 ; STOP, unless the clock fell in the same moment
@@ -60,11 +63,12 @@ high:   jmp !pin l0 next
         jmp pin l1 high
         jmp pin l0 start
 next:   jmp x-- dbit
-        wait rise l0
+        jmp y-- ack
+.wrap
+ack:    wait rise l0
         in l2
         in l0                           ; a one, so that no byte looks like a START
-        push
-.wrap
+        jmp send
 """
 
 # Started again at every START. X and Y are left at what is not used of `most`, 0 if the line did not move.

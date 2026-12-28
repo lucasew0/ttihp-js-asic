@@ -24,7 +24,7 @@ EARS, VOICE = 0, 1                      # engines
 CODE, DEVICES, REGISTERS = 3, 0x80, 0x100
 
 # START: a word that is 0, then one with three ones and the address, then the R/W bit. Every byte after that: a word of nine bits, all of
-# them turned round (lane 2 is SDA turned round), the last is the acknowledge. It is 0 only if nobody wants more. START and STOP are noticed at any data bit. Without `early` the address and the R/W bit come in one word.
+# them turned round (lane 2 is SDA turned round), the last is the acknowledge. It is 0 only if nobody wants more. START and STOP are noticed at every bit of it. Without `early` the address and the R/W bit come in one word.
 LISTEN = """
 idle:   wait fall l1
         jmp !pin l0 idle
@@ -39,12 +39,14 @@ abit:   wait rise l0
         jmp x-- abit
         push
 {direction}
-        wait rise l0
+        ld x 9
+        wait rise l0                    ; the acknowledge. A START can come in its own clock
+        jmp watch
 .wrap_target
-        ld x 7
+        ld x 8
 dbit:   wait rise l0
         in l2
-        jmp pin l1 high
+watch:  jmp pin l1 high
 low:    jmp !pin l0 next
         jmp !pin l1 low
         jmp pin l0 idle                 ; STOP, unless the clock fell in the same moment
@@ -53,8 +55,6 @@ high:   jmp !pin l0 next
         jmp pin l1 high
         jmp pin l0 start
 next:   jmp x-- dbit
-        wait rise l0
-        in l2
         push
 .wrap
 """
@@ -77,9 +77,9 @@ ANSWER = """
         wait low l0
         out l1 tsr
         wait rise l0
-        jmp pin l1 off
         ld x 7
-        wait low l0
+ack:    jmp pin l1 off                  ; no acknowledge, or a STOP in the acknowledge's own clock
+        jmp pin l0 ack
 bit:    out l1 tsr
         wait rise l0
 high:   in l1

@@ -89,17 +89,43 @@ class Master:
         self.scl = 0
         return got
 
+    def ninth(self, v, then, other=1):
+        """The acknowledge, and in the same clock a "stop" or a "start", as real controllers do it (seen in recordings, ../real)"""
+        t = self.t
+        self.sda, self.other = v, other
+        self.wait(t["period"] - self.high)
+        self.scl = 1
+        self.wait(max(t["start"], t["stop"]))
+        got, self.other = self.line, 1
+        if not self.sda or then == "start" and not got:
+            then = "stop"
+        elif got:                               # a START first; "stop" lets go again
+            self.sda = 0
+            self.wait(t["start"])
+        if then == "stop":
+            self.sda = 1
+            self.wait(t["rise"] + CLOCK_NS * 2)
+        else:
+            self.scl = 0
+        return got, then
+
     def byte(self, v, other=False):
         """True if somebody acknowledged. `other`: a real device on the bus does"""
+        self.eight(v)
+        return self.bit(1, int(not other)) == 0
+
+    def eight(self, v):
         for i in range(7, -1, -1):
             if self.bit(v >> i & 1) != v >> i & 1:
                 raise Late("somebody else drives our bits")
-        return self.bit(1, int(not other)) == 0
 
-    def take(self, more, other=0xFF):
+    def take(self, more, other=0xFF, then=None):
+        """`then`: more is an acknowledge or none, and the message is over in the same clock"""
         v = 0
         for i in range(7, -1, -1):
             v = v << 1 | self.bit(1, other >> i & 1)
+        if then:
+            return v, self.ninth(int(not more), then)[1]
         self.bit(int(not more))
         return v
 
@@ -186,11 +212,12 @@ def host_write(b, address, word):
         yield from [0] * b.half + [CSN] * b.half
 
 
-def talk(m, model, rng, transactions, places=None):
+def talk(m, model, rng, transactions, places=None, hasty=True):
     """Random transactions; every answer is compared with the devices in Python. Returns what was wrong, or None.
 
     Some addresses belong to real devices on the same bus, which the chip must leave alone. Some bytes break off with a STOP or START, some
     transactions end after the address.
+    With `hasty` some messages end in the clock of an acknowledge.
     `places`: address -> where its registers are; then the host changes a register of another device during every transaction."""
     real = [a for a in range(8, 0x78) if a not in model][::2]
     for n in range(transactions):
@@ -203,12 +230,19 @@ def talk(m, model, rng, transactions, places=None):
             k, v = rng.randrange(len(model[h].r)), rng.getrandbits(8)
             model[h].r[k][0] = v
             m.host.extend(host_write(m.b, R.SRAM_BASE + places[h] + k, model[h].r[k][1] << 8 | v))
-        begun = False
+        begun = free = False
         for p, a in zip(parts, who):
             d = model.get(a)
             if not begun:
                 m.begin()
-            begun = False
+            begun = free = False
+            if hasty and d is None and a not in real and rng.random() < .5:
+                m.eight(a << 1 | (p in "rx"))
+                got, then = m.ninth(1, rng.choice(("stop", "start")))
+                if not got:
+                    return f"transaction {n}: acknowledge of {a:#x}"
+                begun, free = then == "start", then == "stop"
+                continue
             if m.byte(a << 1 | (p in "rx"), a in real) != (d is not None or a in real):
                 return f"transaction {n}: acknowledge of {a:#x}"
             if p == "n" or d is None and a not in real:
@@ -217,7 +251,11 @@ def talk(m, model, rng, transactions, places=None):
             if p == "r":
                 for i in range(count):
                     want = d.read() if d else rng.getrandbits(8)
-                    got = m.take(i < count - 1, 0xFF if d else want)
+                    if hasty and i == count - 1 and rng.random() < .4:
+                        got, then = m.take(rng.random() < .5, 0xFF if d else want, rng.choice(("stop", "start")))
+                        begun, free = then == "start", then == "stop"
+                    else:
+                        got = m.take(i < count - 1, 0xFF if d else want)
                     if got != want:
                         return f"transaction {n}: {a:#x} said {got:#x}, not {want:#x}"
             elif p == "x":
@@ -239,7 +277,9 @@ def talk(m, model, rng, transactions, places=None):
                     m.other = 1
                     for _ in range(rng.randrange(1, 8)):
                         m.bit(rng.getrandbits(1))
-        if rng.random() < .9:
+        if begun:
+            m.byte(0x01)                        # an address that nobody has
+        if not free and (begun or rng.random() < .9):
             m.end()
         while m.host:
             m.step()

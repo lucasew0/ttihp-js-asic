@@ -60,6 +60,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 45 | How much have random tests not seen? The ecologists' estimate, checked for the first time (as far as we found) against a proved truth: it finds a third to a half, and says "nothing" while 15 pairs are left |
 | 46 | Who checks the judges? Small mistakes planted in our own protocol models: 507 of 2,002 went unnoticed at first, 106 now; two missing checks added |
 | 49 | Are our test partners too kind? 21 limits that a standard gives the other end: two were never tried and hid something. Our USB program took slow edges for the end of a packet (repaired), and Ethernet receive needs edges within 8 ns, not 13.5 |
+| 51 | Real wires instead of our own models: 583 recordings of real devices played into the chip. 574 read the same as sigrok, nine explained. Showed a fault in ideas 48 and 50 that none of our test partners could show (repaired), and one in sigrok's JTAG decoder |
 
 ## Tried or looked at, and dropped
 

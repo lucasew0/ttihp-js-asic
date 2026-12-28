@@ -8,7 +8,7 @@ host SPI port.
 | `test.py` | host port, stores, CRC unit, UART, SPI mode 0, I2C target |
 | `test_stuffing.py` | bit stuffing sent and received in loops of 2 to 32 ticks, and what a longer loop does |
 | `test_usb_ls.py` | low-speed USB: listen, send, act as a device (a mouse that a host enumerates) |
-| `test_eth10.py` | 10BASE-T Ethernet: listen, send, act as a station (answers ARP) |
+| `test_eth10.py` | 10BASE-T Ethernet: listen, send, act as a station (answers ARP). Receiving is right with edges up to 8 ns early or late; the standard allows the line 13.5 ns, which is too much for a 60 MHz clock |
 | `test_can.py` | CAN 2.0 A/B at 500 kbit/s and 1 Mbit/s: listen, send, arbitrate, act as a node (acknowledges, answers an OBD-II request) |
 | `test_jtag.py` | JTAG: listen at 1 and 5 MHz, act as a target (TAP with IDCODE, BYPASS and a user register), act as the probe |
 | `test_swd.py` | Serial Wire Debug: listen at 1 and 5 MHz, act as a target (a debug port that a probe identifies and powers up), act as the probe |

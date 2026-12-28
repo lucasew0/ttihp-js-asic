@@ -189,7 +189,7 @@ rnd1:   waitev EV_TIMER
 
 ; ==== the same in the middle of a write, which is then taken up again where it was
 reopen: st r7, [r0+L4]
-        ldi r1, 3
+        ld r1, [r0+TRIES]
 ropen0: st r1, [r0+L5]
         ld r1, [r0+TS]
         call healto
@@ -424,7 +424,7 @@ read1:  cmpi r1, BUFLEN
         bcs read2
         ldi r1, BUFLEN
 read2:  st r1, [r0+N]
-        ldi r1, 3
+        ld r1, [r0+TRIES]
 read3:  st r1, [r0+L4]
         call fetch
         beq read5

@@ -73,9 +73,10 @@ Results so far (a longer run is going on, its numbers will replace these):
 To repeat it: `cd verify/nottoday; python3 demo.py; python3 campaign.py random 0 40; python3 mutants.py`, and after
 `verify/cores/fetch.sh` also `python3 outside.py`. `test/test_nottoday.py` is the short version in the chip's own tests.
 
-Three mistakes in the program came to light this way and are fixed: a lone register number 0 emptied the journal; a
+Four mistakes in the program came to light this way and are fixed: a lone register number 0 emptied the journal; a
 reading that ended before its first byte made the next one hang; and a device that died a second time, in the last
-fraction of a millisecond of its rescue and in the middle of a write, had that write refused.
+fraction of a millisecond of its rescue and in the middle of a write, had that write refused. And three failures within one reading
+were too many; now the setting for the number of restarts counts there too.
 
 ## Limits
 
@@ -90,6 +91,8 @@ fraction of a millisecond of its rescue and in the middle of a write, had that w
   register holds after power-up.
 - **The journal has 70 words**, about 35 single settings. A newer write to the same registers replaces the older one.
   When it is full, the chip refuses the write instead of forgetting something silently.
+- **It gives up in the end**: after five restarts without success, five failures within one reading, or three on the same byte
+  of a write. Then the computer gets a refusal, not a hang.
 - **I2C, one device, up to 400 kbit/s.** The method needs only that the chip can make the computer wait. SPI has no way
   to do that; UART and Modbus would need a program of their own.
 - A device whose settings must be written in a certain order works in mode 0, which keeps every write as it was. There

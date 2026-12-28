@@ -17,8 +17,9 @@ module braavos_fifo (
     output wire [2:0]  level
 );
   reg [15:0] mem0, mem1, mem2, mem3;
-  reg [1:0]  rp, wp;
+  reg [1:0]  rp;
   reg [2:0]  cnt;
+  wire [1:0] wp = rp + cnt[1:0];         // worked out, not stored: the two can never disagree
 
   wire do_push = push && (cnt != 3'd4);
   wire do_pop  = pop  && (cnt != 3'd0);
@@ -39,10 +40,8 @@ module braavos_fifo (
     end
     if (rst) begin
       rp  <= 2'd0;
-      wp  <= 2'd0;
       cnt <= 3'd0;
     end else begin
-      if (do_push) wp <= wp + 2'd1;
       if (do_pop)  rp <= rp + 2'd1;
       cnt <= cnt + {2'b00, do_push} - {2'b00, do_pop};
     end

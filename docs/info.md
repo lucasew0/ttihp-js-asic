@@ -6,6 +6,9 @@ coders (NRZI, Manchester, bit stuffing), drive pins push-pull or open-drain with
 detection, and use a 4-slot reflex table to answer within one tick (for example the I2C
 ACK). A mid-plane of FIFOs and two CRC/LFSR units connects them to a 16-bit byte-engine
 that runs from an IHP SRAM and handles framing, addressing and the host mailbox.
+Three more parts are off after reset: a learner that
+records a conversation in the SRAM and can then answer in place of one of the devices, guards that
+make pins let go within 2.5 clocks of an input, and a byte-engine mode that fetches ahead.
 Everything is loaded at run time over the host SPI port. See `docs/architecture.md`.
 
 ## How to test

@@ -23,6 +23,7 @@ project:
     - "braavos_halfedge.v"
     - "braavos_fifo.v"
     - "braavos_crc.v"
+    - "braavos_learn.v"
     - "braavos_byte_engine.v"
     - "braavos_store.v"
     - "sram_bb.v"

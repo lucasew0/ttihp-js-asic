@@ -5,7 +5,7 @@ Syntax (one instruction per line, `;` or `#` comments):
     label:  op operands  [side 0|1|~]  [delay]
 
     jmp  [!]cond [lN] target     cond: always x-- y-- pin reflex coll txavail rxspace
-                                       err txempty doorbell
+                                       err txempty doorbell late
     wait high|low|rise|fall lN [resync]
     wait txavail|!txavail|doorbell|reflex
     out  lN tsr|0|1|reflex [crc]
@@ -30,6 +30,7 @@ OP_JMP, OP_WAIT, OP_OUT, OP_IN, OP_SET, OP_LD, OP_CTL = range(7)
 JMP_CONDS = {
     "always": 0, "x--": 1, "y--": 2, "pin": 3, "reflex": 4, "coll": 5,
     "txavail": 6, "rxspace": 7, "err": 8, "txempty": 9, "doorbell": 10,
+    "late": 11,
 }
 CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7}
 

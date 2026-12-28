@@ -1,5 +1,9 @@
 # Independent checks of the chip
 
+**On this branch** the model, the proofs and the mutation list below still describe the chip before the learner, the guards,
+fetch ahead, the late flag and the changed queue were added (commit 0244586). Run them on that commit. The new parts are
+tested in `test/test_learn.py` and `test/test_guard.py`.
+
 The tests in `test/` were written by the same hand as the chip. This directory looks at it from other sides.
 
 | Directory | What it does | Run (from `verify/`) | Time |

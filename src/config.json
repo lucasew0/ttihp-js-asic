@@ -69,6 +69,7 @@
     "flow": "Classic",
     "substituting_steps": {
       "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
+      "+OpenROAD.GlobalPlacement": "Project.PullPinBuffers",
       "OpenROAD.IRDropReport": "Project.IRDropReport"
     }
   },

@@ -59,12 +59,14 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 7 | DOORBELL | ro |  |
 |  |  |  | 10:8 | TX_LEVEL | ro | words in the TX FIFO |
 |  |  |  | 13:11 | RX_LEVEL | ro | words in the RX FIFO |
+|  |  |  | 14 | LATE | ro | data came for an OUT that had been waiting for it, so a bit on the wire lasted too long |
 | 0x0c | TXFIFO |  | 15:0 | DATA | fifo | write a word to send; reads give the number of words waiting |
 | 0x0d | RXFIFO |  | 15:0 | DATA | fifo | read a received word |
 | 0x0e | FLAGS | 0x0 | 0 | REFLEX | w1c |  |
 |  |  |  | 1 | COLLISION | w1c |  |
 |  |  |  | 2 | ERROR | w1c |  |
 |  |  |  | 3 | IRQ | w1c |  |
+|  |  |  | 4 | LATE | w1c | also cleared by jmp late |
 |  |  |  | 8 | RING | wo | ring the doorbell |
 |  |  |  | 9 | UNRING | wo | take the ring back; reads give the doorbell |
 | 0x0f | PC |  | 5:0 | PC | ro | current instruction; a write to bits 3:0 sets the four lane levels instead |
@@ -88,6 +90,8 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 8 | BYTE_RUN | rc | write 1 to run the byte-engine; reads show whether it runs |
 |  |  |  | 9 | BYTE_STOP | wo |  |
 |  |  |  | 10 | BYTE_RESET | wo | back to address 0 |
+|  |  |  | 11 | BYTE_FAST | wo | the byte-engine fetches ahead: about 1.3 clocks for a plain instruction instead of 5 |
+|  |  |  | 12 | BYTE_SLOW | wo | one instruction at a time, as after reset |
 | 0x01 | ID | 0xc401 | 15:0 | ID | ro |  |
 | 0x02 (+1 each, 14) | PINSEL | 0x0 | 1:0 | LANE | rw | lane that drives this pin (0-7 uio, 8-13 uo[0-5]) |
 |  |  |  | 3:2 | ENGINE | rw |  |
@@ -101,6 +105,32 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
 |  |  |  | 9 | RUN | ro |  |
 | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+| 0x34 (+1 each, 4) | GUARD | 0x0 | 4:0 | PIN | rw | input to watch, numbered as in LANEIN0; one register per engine |
+|  |  |  | 5 | LEVEL | rw | level that means let go |
+|  |  |  | 6 | ON | rw |  |
+|  |  |  | 7 | STAY | rw | stay let go until this register is written |
+|  |  |  | 8 | RESTART | rw | start the engine again when it happens, if it runs |
+|  |  |  | 9 | ACTIVE | ro | the lanes are let go now |
+|  |  |  | 15:12 | LANES | rw | lanes of this engine that let go, 1.5 to 2.5 clocks from pin to pin |
+| 0x28 | LEARN_MODE |  | 0 | LEARN | wo | write every heard word into the trace; reads give 0 |
+|  |  |  | 1 | SPEAK | wo | say what followed last time; switching it on starts a fresh context |
+|  |  |  | 2 | STRICT | wo | say nothing when two equally good places disagree |
+|  |  |  | 7:4 | MIN_MATCH | wo | words that must agree, 2 after reset |
+|  |  |  | 8 | HALF | wo | trace in memory words 256 to 511, else in all of it |
+|  |  |  | 15:12 | TAP | wo | engines whose received words go to the learner instead of to software |
+| 0x29 | LEARN_SELF |  | 2:0 | MARK | wo | say only words with this mark (bits 10:8 of a received word) |
+|  |  |  | 4:3 | VOICE | wo | the voice we stand in for |
+|  |  |  | 6:5 | ENGINE | wo | engine that sends the answers |
+|  |  |  | 7 | ANY_MARK | wo |  |
+| 0x2a | LEARN_LENGTH | 0x0 | 9:0 | WORDS | rc | words in the trace |
+| 0x2b | LEARN_WORD |  | 12:0 | WORD | rc | write: a word heard by software; read: the prediction {voice, mark, byte} |
+|  |  |  | 15 | VALID | ro |  |
+| 0x2c | LEARN_STATUS | 0x0 | 7:0 | MISSES | ro | own words that the wires contradicted |
+|  |  |  | 11:8 | MATCH | ro |  |
+|  |  |  | 12 | AMBIGUOUS | ro |  |
+|  |  |  | 13 | LOST | rc | a software word came too soon; any write clears it |
+|  |  |  | 14 | BUSY | ro |  |
+| 0x2d | LEARN_VOICES |  | 7:0 | VOICES | wo | voice of engine n in bits 2n+1:2n |
 
 ## CRC unit: 0x8090 + 0x10 each, 2 of them
 
@@ -131,7 +161,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
 | `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
 
-Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell.  
+Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell, late.  
 Side-set s, from 0: none, side 0, side 1, side ~.  
 
 ## Byte-engine instructions

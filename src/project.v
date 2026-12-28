@@ -57,14 +57,18 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   wire        be_req, be_we;
   wire [15:0] be_addr, be_wdata;
-  wire        be_gnt = be_req & ~h_req;           // host wins
+  wire        lrn_req, lrn_mwe;                    // the learner wants the SRAM
+  wire        be_gnt = be_req & ~h_req & ~(lrn_req & (be_addr[15:14] == 2'b00));   // host wins, then the learner
   wire [7:0]  be_events;
-  reg         be_run, be_rst_req;
+  reg         be_run, be_rst_req, be_fast;
   wire        be_halted;
   wire [8:0]  be_pc;
+  reg         sram_men, sram_wen, sram_by_be;
+  reg  [8:0]  sram_addr;
 
   braavos_byte_engine u_be (
       .clk(clk), .rst(rst | be_rst_req), .run(be_run),
+      .fast(be_fast), .host_we(sram_wen & ~sram_by_be), .host_wa(sram_addr),
       .bus_req(be_req), .bus_we(be_we), .bus_addr(be_addr), .bus_wdata(be_wdata),
       .bus_gnt(be_gnt), .bus_rvalid(bus_rvalid & rd_by_be2), .bus_rdata(bus_rdata),
       .events(be_events), .halted(be_halted), .pc_o(be_pc)
@@ -74,9 +78,9 @@ module tt_um_lucasew0_braavos (
   // Shared bus (one access per cycle, fixed 2-cycle read latency)
   // ------------------------------------------------------------------
   wire        b_req   = h_req | be_gnt;
-  wire        b_we    = h_req ? h_we    : be_we;
-  wire [15:0] b_addr  = h_req ? h_addr  : be_addr;
-  wire [15:0] b_wdata = h_req ? h_wdata : be_wdata;
+  wire        b_we    = h_req ? h_we    : be_req & be_we;
+  wire [15:0] b_addr  = h_req ? h_addr  : be_req ? be_addr  : 16'd0;
+  wire [15:0] b_wdata = h_req ? h_wdata : be_req ? be_wdata : 16'd0;
   wire        b_by_be = ~h_req;
 
   wire sel_sram = (b_addr[15:14] == 2'b00);
@@ -91,19 +95,28 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // SRAM (inputs registered, as the macro requires)
   // ------------------------------------------------------------------
-  reg         sram_men, sram_wen;
-  reg  [8:0]  sram_addr;
   reg  [15:0] sram_din;
   wire [15:0] sram_dout;
 
+  wire        lrn_gnt = lrn_req & ~(h_req & (h_addr[15:14] == 2'b00));
+  wire [8:0]  lrn_maddr;
+  wire [15:0] lrn_mwd;
+  reg         lrn_half;
+  wire        m_men = (b_req & sel_sram) | lrn_gnt;
+  wire        m_wen = lrn_gnt ? lrn_mwe : b_req & sel_sram & b_we;
+  wire        m_own = b_by_be & ~lrn_gnt;
+  wire [8:0]  m_addr = lrn_gnt ? {lrn_maddr[8] | lrn_half, lrn_maddr[7:0]} : b_addr[8:0];
+  wire [15:0] m_din = lrn_gnt ? lrn_mwd : b_wdata;
+
   always @(posedge clk) begin
     if (rst) begin
-      sram_men <= 1'b0; sram_wen <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
+      sram_men <= 1'b0; sram_wen <= 1'b0; sram_by_be <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
     end else begin
-      sram_men  <= b_req & sel_sram;
-      sram_wen  <= b_req & sel_sram & b_we;
-      sram_addr <= b_addr[8:0];
-      sram_din  <= b_wdata;
+      sram_men  <= m_men;
+      sram_wen  <= m_wen;
+      sram_by_be <= m_own;
+      sram_addr <= m_addr;
+      sram_din  <= m_din;
     end
   end
 
@@ -132,7 +145,7 @@ module tt_um_lucasew0_braavos (
   // fetch port, so only while that engine is halted. The read address is registered, which keeps
   // the shared bus off the fetch and execute path; the data joins the read pipeline in its second stage.
   // ------------------------------------------------------------------
-  wire [3:0]  e_running;
+  wire [3:0]  e_running, e_run_s;
   wire [5:0]  e_pc    [0:3];
   wire [15:0] e_instr [0:3];
   reg  [6:0]  bank_raddr;
@@ -147,7 +160,7 @@ module tt_um_lucasew0_braavos (
       braavos_store u_store (
           .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
           .waddr(b_addr[4:0]), .wdata(b_wdata),
-          .raddr(e_running[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
+          .raddr(e_run_s[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
       );
     end
   endgenerate
@@ -160,10 +173,20 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_oe    [0:3];
   wire [3:0]  e_lout  [0:3];
   wire [3:0]  e_loe   [0:3];
+  wire [3:0]  e_low   [0:3];
+  wire [3:0]  e_loe0  [0:3];
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
   reg  [3:0]  g_start, g_stop;
+
+  wire [3:0]  lrn_pop;
+  wire [10:0] lrn_word [0:3];
+  wire        lrn_say, lrn_flush;
+  wire [12:0] lrn_pred;
+  reg  [1:0]  lrn_eng;
+  reg  [3:0]  grd_on, grd_go;
+  wire [3:0]  grd_m [0:3];           // lanes that have to let go
 
   // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
   reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
@@ -186,16 +209,22 @@ module tt_um_lucasew0_braavos (
                            src_vec[e_isel[ge][9:5]],   src_vec[e_isel[ge][4:0]] };
       assign e_lin_h[ge] = { src_vec_h[e_isel[ge][19:15]], src_vec_h[e_isel[ge][14:10]],
                              src_vec_h[e_isel[ge][9:5]],   src_vec_h[e_isel[ge][4:0]] };
+      assign grd_m[ge] = {4{grd_on[ge]}} & grd_l[ge];
+      assign e_loe[ge] = e_loe0[ge] & ~grd_m[ge];
       braavos_bit_engine u_eng (
           .clk(clk), .rst(rst),
           .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
           .csr_re(csr_re & ~ca[7] & (ca[6:5] == ge)),
           .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata(e_rdata[ge]),
-          .g_start(g_start[ge]), .g_stop(g_stop[ge]),
-          .pc_o(e_pc[ge]), .running(e_running[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe[ge]), .lane_in_sel(e_isel[ge]),
+          .g_start(g_start[ge]
+                   | grd_go[ge]
+                   ), .g_stop(g_stop[ge]),
+          .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_low(e_low[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
+          .lrn_pop(lrn_pop[ge]), .lrn_word(lrn_word[ge]), .lrn_push(lrn_say & (lrn_eng == ge)),
+          .lrn_flush(lrn_flush & (lrn_eng == ge)), .lrn_wdata(lrn_pred[10:0]),
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
       );
     end
@@ -205,28 +234,34 @@ module tt_um_lucasew0_braavos (
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
   reg  [4:0]  pinsel [0:13];
-  wire [13:0] p_out, p_oe;
+  wire [15:0] all_out  = {e_out[3], e_out[2], e_out[1], e_out[0]};
+  wire [15:0] all_oe   = {e_oe[3],  e_oe[2],  e_oe[1],  e_oe[0]};
+  wire [15:0] all_low  = {e_low[3], e_low[2], e_low[1], e_low[0]};
+  wire [15:0] all_held = ~{grd_m[3], grd_m[2], grd_m[1], grd_m[0]};  // lanes no guard has taken off
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
-      wire [1:0] pe = pinsel[gp][3:2];
-      wire [1:0] pl = pinsel[gp][1:0];
-      wire       en = pinsel[gp][4];
-      assign p_out[gp] = en & e_out[pe][pl];
-      assign p_oe[gp]  = en & e_oe[pe][pl];
+      // Everything that stands still during a transfer comes first (which lane, enabled, guard), so
+      // that a lane has only braavos_pick between its half-clock flops and the pin.
+      wire [15:0] sel = {15'd0, pinsel[gp][4]} << pinsel[gp][3:0];
+      if (gp < 8) begin : g_io
+        braavos_pick u_out (.sel(sel),            .in(all_out), .y(uio_out[gp]));
+        braavos_pick u_oe  (.sel(sel & all_held), .in(all_oe),  .y(uio_oe[gp]));
+      end else begin : g_o
+        // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+        wire low;
+        braavos_pick u_low (.sel(sel & all_held), .in(all_low), .y(low));
+        assign uo_proto[gp-8] = pinsel[gp][4] & ~low;
+      end
     end
   endgenerate
 
-  assign uio_out  = p_out[7:0];
-  assign uio_oe   = p_oe[7:0];
-  // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+  // The output-only pins as heard inside the chip
   generate
     for (gp = 8; gp < 14; gp = gp + 1) begin : g_loop
       assign uo_loop[gp-8] = pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_lout[pinsel[gp][3:2]][pinsel[gp][1:0]]);
     end
   endgenerate
-  assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
-                     pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
 
   // ------------------------------------------------------------------
   // CRC units
@@ -240,6 +275,89 @@ module tt_um_lucasew0_braavos (
                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc1_rdata),
                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
                       .init_tx(ini_tx), .init_rx(ini_rx));
+
+
+  // ------------------------------------------------------------------
+  // Learner (CSR 0xA8-0xAD): remembers a conversation word by word and says what followed.
+  //   A8 mode {tap of engine n [15:12], half [8], minm [7:4], strict, speak, learn}
+  //   A9 self {any mark, engine, voice, mark}   AA length of the trace
+  //   AB write: a word from software {voice, mark, byte}; read: the prediction {valid, word}
+  //   AC {busy, lost, ambiguous, best, mispredicts}   AD voice of engine n in bits 2n+1:2n
+  // A tapped engine's received words {mark [10:8], byte} go to the learner instead of software.
+  // ------------------------------------------------------------------
+  reg         l_learn, l_speak, l_strict, l_start, l_any, l_note, l_lost, l_touched, l_lenwe;
+  reg  [3:0]  l_minm, l_tap;
+  reg  [1:0]  l_voice;
+  reg  [2:0]  l_mark;
+  reg  [7:0]  l_voices;
+  reg  [12:0] l_noted;
+  reg  [9:0]  l_lenwd;
+  wire        l_ready, l_done, l_pv, l_amb, l_busy;
+  wire [9:0]  l_len;
+  wire [3:0]  l_best;
+  wire [7:0]  l_mis;
+  wire        l_own   = (lrn_pred[12:11] == l_voice) & (l_any | (lrn_pred[10:8] == l_mark));
+  wire [3:0]  l_have  = l_tap & e_rxa;
+  wire        l_on    = l_learn | l_speak;
+  wire [1:0]  l_pick  = l_have[0] ? 2'd0 : l_have[1] ? 2'd1 : l_have[2] ? 2'd2 : 2'd3;
+  wire        l_take  = ~l_note & (|l_have) & l_ready;
+  wire        l_in    = l_on & l_ready & (l_note | (|l_have));
+  wire [12:0] l_word  = l_note ? l_noted : {l_voices[2*l_pick +: 2], lrn_word[l_pick]};
+  assign lrn_pop   = l_take ? (4'd1 << l_pick) : 4'd0;
+  assign lrn_say   = l_done & l_speak & l_pv & l_own;
+  assign lrn_flush = l_in & l_speak;                    // a prediction that was not used is stale now
+  braavos_learn u_learn (
+      .clk(clk), .rst(rst), .learn(l_learn), .speak(l_speak), .strict(l_strict), .minm(l_minm), .start(l_start),
+      .half(lrn_half), .in_valid(l_in), .in_ready(l_ready), .in_word(l_word), .touched(l_touched),
+      .len_we(l_lenwe), .len_wdata(l_lenwd), .len(l_len),
+      .mem_req(lrn_req), .mem_gnt(lrn_gnt), .mem_we(lrn_mwe), .mem_addr(lrn_maddr), .mem_wdata(lrn_mwd), .mem_q(sram_dout),
+      .done(l_done), .pred_valid(l_pv), .pred(lrn_pred), .pred_own(l_own), .best(l_best), .ambiguous(l_amb),
+      .mispredicts(l_mis), .busy(l_busy));
+  always @(posedge clk) begin
+    l_start <= 1'b0; l_lenwe <= 1'b0;
+    l_touched <= b_req & sel_sram & b_we & (b_addr[8] | ~lrn_half);
+    if (rst) begin
+      l_learn <= 1'b0; l_speak <= 1'b0; l_strict <= 1'b0; l_minm <= 4'd2; lrn_half <= 1'b0; l_tap <= 4'd0;
+      l_any <= 1'b0; lrn_eng <= 2'd0; l_voice <= 2'd0; l_mark <= 3'd0; l_voices <= 8'd0;
+      l_note <= 1'b0; l_noted <= 13'd0; l_lost <= 1'b0; l_lenwd <= 10'd0; l_start <= 1'b0;
+    end else begin
+      if (l_note & l_ready) l_note <= 1'b0;
+      if (csr_we) case (ca)
+        8'hA8: begin
+          {l_tap, l_minm, l_strict, l_speak, l_learn} <= {b_wdata[15:12], b_wdata[7:4], b_wdata[2:0]};
+          lrn_half <= b_wdata[8]; l_start <= b_wdata[1] & ~l_speak;
+        end
+        8'hA9: {l_any, lrn_eng, l_voice, l_mark} <= b_wdata[7:0];
+        8'hAA: begin l_lenwe <= 1'b1; l_lenwd <= b_wdata[9:0]; end
+        8'hAB: begin l_note <= 1'b1; l_noted <= b_wdata[12:0]; if (l_note & ~l_ready) l_lost <= 1'b1; end
+        8'hAC: l_lost <= 1'b0;
+        8'hAD: l_voices <= b_wdata[7:0];
+        default: ;
+      endcase
+    end
+  end
+
+  // ------------------------------------------------------------------
+  // Guards (CSR 0xB4-0xB7, one per engine): while a pin has a level, chosen lanes let go of their pins,
+  // whatever the program does. The pin is read through the falling-edge inputs, 1.5 to 2.5 clocks from pin to pin.
+  //   [4:0] input pin (as in LANEIN), [5] the level that means let go, [6] on, [7] stay so until this register
+  //   is written, [8] restart a running engine when it happens, [15:12] lanes; reads give the state in [9]
+  // ------------------------------------------------------------------
+  reg  [8:0] grd [0:3];
+  reg  [3:0] grd_l [0:3];
+  wire [31:0] src_vec_g = {11'd0, ui_h1[4:0], 2'd0, uo_loop, uio_h1};
+  integer gi;
+  always @(posedge clk) begin
+    grd_go <= 4'd0;
+    for (gi = 0; gi < 4; gi = gi + 1) begin
+      grd_on[gi] <= grd[gi][6] & ((src_vec_g[grd[gi][4:0]] == grd[gi][5]) | (grd[gi][7] & grd_on[gi]));
+      grd_go[gi] <= grd[gi][6] & grd[gi][8] & (src_vec_g[grd[gi][4:0]] == grd[gi][5]) & ~grd_on[gi] & e_running[gi];
+      if (csr_we && ca == {6'b101101, gi[1:0]}) begin
+        grd[gi] <= b_wdata[8:0]; grd_l[gi] <= b_wdata[15:12]; grd_on[gi] <= 1'b0;
+      end
+      if (rst) begin grd[gi] <= 9'd0; grd_l[gi] <= 4'd0; grd_on[gi] <= 1'b0; end
+    end
+  end
 
   // ------------------------------------------------------------------
   // Mailbox: host <-> byte-engine
@@ -270,6 +388,7 @@ module tt_um_lucasew0_braavos (
     if (rst) begin
       for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
       be_run   <= 1'b0;
+      be_fast  <= 1'b0;
       host_irq <= 1'b0;
       timer    <= 16'd0;
     end else begin
@@ -282,6 +401,8 @@ module tt_um_lucasew0_braavos (
           if (b_wdata[8])  be_run <= 1'b1;
           if (b_wdata[9])  be_run <= 1'b0;
           be_rst_req <= b_wdata[10];
+          if (b_wdata[11]) be_fast <= 1'b1;
+          if (b_wdata[12]) be_fast <= 1'b0;
         end
         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
         if (ca == 8'hB2) host_irq <= b_wdata[0];
@@ -301,6 +422,10 @@ module tt_um_lucasew0_braavos (
     else if (ca >= 8'h82 && ca <= 8'h8F) csr_rd = {11'd0, pinsel[pidx]};
     else if (ca[7:3] == 5'b10010) csr_rd = crc0_rdata;
     else if (ca[7:3] == 5'b10100) csr_rd = crc1_rdata;
+    else if (ca == 8'hAA) csr_rd = {6'd0, l_len};
+    else if (ca == 8'hAB) csr_rd = {l_pv & ~l_busy, 2'd0, lrn_pred};
+    else if (ca == 8'hAC) csr_rd = {1'b0, l_busy, l_lost, l_amb, l_best, l_mis};
+    else if (ca[7:2] == 6'b101101) csr_rd = {grd_l[ca[1:0]], 2'd0, grd_on[ca[1:0]], grd[ca[1:0]]};
     else if (ca == 8'hB0) csr_rd = b_by_be ? h2b_head : b2h_head;
     else if (ca == 8'hB1) csr_rd = {8'd0, ~b2h_empty, ~h2b_empty, b2h_lvl, h2b_lvl};
     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};

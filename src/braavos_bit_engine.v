@@ -24,6 +24,7 @@ module braavos_bit_engine (
     // Program fetch from this engine's store
     output wire [5:0]  pc_o,
     output wire        running,
+    output wire        run_store,   // the same, only for choosing the store's read address
     input  wire [15:0] instr,
 
     // Lanes (lane_in is synchronised, before per-lane inversion)
@@ -31,6 +32,8 @@ module braavos_bit_engine (
     input  wire [3:0]  lane_in_h,   // the same pins half a clock earlier
     output wire [3:0]  lane_out,
     output wire [3:0]  lane_oe,
+    output wire [3:0]  lane_low,    // lane is driven low: all the output-only pins need, from flops of their own,
+                                    // since half a clock is short for reaching 14 pins from one pair
     output wire [3:0]  loop_out,    // lane_out and lane_oe without half-clock delays: the chip's own
     output wire [3:0]  loop_oe,     // inputs listen to these, so that they keep a whole clock
     output wire [19:0] lane_in_sel,
@@ -42,6 +45,13 @@ module braavos_bit_engine (
     output reg         rx_crc_bit,
     output reg         crc_init_tx,
     output reg         crc_init_rx,
+
+    // Learner: takes received words, queues words to send
+    input  wire        lrn_pop,
+    output wire [10:0] lrn_word,
+    input  wire        lrn_push,
+    input  wire        lrn_flush,
+    input  wire [10:0] lrn_wdata,
 
     // Events for the byte-engine
     output wire        irq,
@@ -116,19 +126,24 @@ module braavos_bit_engine (
   reg        tx_seen, rx_seen;     // counting since a coded bit, and nothing has stalled
   reg        tx_timed, rx_timed;   // tx_wait, rx_wait hold a gap
   reg        rflx_hit, rflx_val, coll, err, irq_f, doorbell;
+  // An OUT that found no data waits, and what is on the wire lasts too long. When the data then comes,
+  // LATE tells: a wait that ends with new data was in front of a word, not after the last one.
+  reg        starved, late;
   reg [15:0] div_cnt;
   reg [7:0]  frac_acc;
   reg [3:0]  lane_d;
 
   assign pc_o = pc;
   assign running = run;
+  reg        halt_s;                // always the opposite of run (so that synthesis keeps both): the slowest path starts
+  assign run_store = ~halt_s;       // here and should not share run's load
 
   // ------------------------------------------------------------------
   // Lanes
   // ------------------------------------------------------------------
   wire [3:0] l_od, l_invo, l_invi, l_oe;
   reg  [3:0] lane_n;
-  wire [3:0] lane_pin;      // lane_val as the pin shows it, up to half a clock later
+  wire [3:0] lane_pin, lane_pin_e, lane_pin_b;      // lane_val as the pin shows it, up to half a clock later: three copies, the first and last turned over by l_invo
   wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_n;
   genvar gi;
   generate
@@ -137,12 +152,15 @@ module braavos_bit_engine (
       assign l_invo[gi]   = cfg_lane[4*gi + 1];
       assign l_invi[gi]   = cfg_lane[4*gi + 2];
       assign l_oe[gi]     = cfg_lane[4*gi + 3];
-      assign lane_oe[gi]  = l_od[gi] ? ~lane_pin[gi] : l_oe[gi];
-      assign lane_out[gi] = l_od[gi] ? 1'b0 : (lane_pin[gi] ^ l_invo[gi]);
+      assign lane_oe[gi]  = l_od[gi] ? ~lane_pin_e[gi] : l_oe[gi];
+      assign lane_out[gi] = l_od[gi] ? 1'b0 : lane_pin[gi];
+      assign lane_low[gi] = (l_od[gi] | l_oe[gi]) & ~lane_pin_b[gi];
       assign loop_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
       assign loop_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
-      braavos_halfedge u_half (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]),
-                               .late(cfg_late[gi] | (cfg_half & frac_acc[7])), .pin(lane_pin[gi]));
+      wire late_n1 = cfg_late[gi] | (cfg_half & frac_acc[7]);
+      braavos_halfedge u_half   (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(l_invo[gi]), .pin(lane_pin[gi]));
+      braavos_halfedge u_half_e (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(1'b0), .pin(lane_pin_e[gi]));
+      braavos_halfedge u_half_b (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(l_invo[gi] & ~l_od[gi]), .pin(lane_pin_b[gi]));
     end
   endgenerate
   wire [3:0] lin   = lane_in ^ l_invi;
@@ -154,15 +172,19 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   // FIFOs (mid-plane)
   // ------------------------------------------------------------------
-  wire        txf_push = csr_we && (csr_addr == 5'd12);
-  wire        rxf_pop  = csr_re && (csr_addr == 5'd13);
+  wire        txf_csr  = csr_we && (csr_addr == 5'd12);
+  wire        txf_push = txf_csr | lrn_push;
+  wire        rxf_pop  = (csr_re && (csr_addr == 5'd13)) | lrn_pop;
+  wire        txf_rst  = rst | lrn_flush;
+  wire [15:0] txf_in   = txf_csr ? csr_wdata : {5'd0, lrn_wdata};
+  assign      lrn_word = rxf_head[10:0];
   reg         txf_pop, rxf_push;
   reg  [15:0] rxf_wdata;
   wire [15:0] txf_head, rxf_head;
   wire        txf_empty, txf_full, rxf_empty, rxf_full;
   wire [2:0]  txf_level, rxf_level;
 
-  braavos_fifo u_txf (.clk(clk), .rst(rst), .push(txf_push), .wdata(csr_wdata), .pop(txf_pop),
+  braavos_fifo u_txf (.clk(clk), .rst(txf_rst), .push(txf_push), .wdata(txf_in), .pop(txf_pop),
                       .rdata(txf_head), .empty(txf_empty), .full(txf_full), .level(txf_level));
   braavos_fifo u_rxf (.clk(clk), .rst(rst), .push(rxf_push), .wdata(rxf_wdata), .pop(rxf_pop),
                       .rdata(rxf_head), .empty(rxf_empty), .full(rxf_full), .level(rxf_level));
@@ -250,6 +272,7 @@ module braavos_bit_engine (
       4'd8:    cond_raw = err;
       4'd9:    cond_raw = (tx_cnt == 5'd0);
       4'd10:   cond_raw = doorbell;
+      4'd11:   cond_raw = late;
       default: cond_raw = 1'b0;
     endcase
   end
@@ -304,7 +327,7 @@ module braavos_bit_engine (
   reg        tx_last_n, rx_last_n, rx_prev_n;
   reg [4:0]  tx_gap_n, rx_gap_n, tx_wait_n, rx_wait_n;
   reg        tx_seen_n, rx_seen_n, tx_timed_n, rx_timed_n;
-  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n;
+  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n, starved_n, late_n;
   reg        resync;
   reg        stuff_en_tx_n, stuff_en_rx_n;
 
@@ -332,6 +355,8 @@ module braavos_bit_engine (
     coll_n     = coll     & ~(flags_w & csr_wdata[1]);
     err_n      = err      & ~(flags_w & csr_wdata[2]);
     irq_n      = irq_f    & ~(flags_w & csr_wdata[3]);
+    late_n     = late     & ~(flags_w & csr_wdata[4]);
+    starved_n  = starved;
     run_n = run; resync = 1'b0;
     stuff_en_tx_n = tx_stuff; stuff_en_rx_n = rx_dstuf;
     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
@@ -365,6 +390,7 @@ module braavos_bit_engine (
         OP_JMP: begin
           if (instr[11:8] == 4'd1 && x_reg != 8'd0) x_n = x_reg - 8'd1;
           if (instr[11:8] == 4'd2 && y_reg != 8'd0) y_n = y_reg - 8'd1;
+          if (instr[11:8] == 4'd11) late_n = 1'b0;     // asking clears it
           pc_n = jmp_taken ? instr[5:0] : next_pc_seq;
         end
 
@@ -386,9 +412,11 @@ module braavos_bit_engine (
               need_load = (tx_cnt == 5'd0) && autopull && (phase == 1'b0);
               if (need_load && txf_empty) begin
                 // stall: retry on the next tick
-                tx_seen_n = 1'b0; rx_seen_n = 1'b0;
+                tx_seen_n = 1'b0; rx_seen_n = 1'b0; starved_n = 1'b1;
               end else begin
                 if (need_load) begin
+                  if (starved) late_n = 1'b1;
+                  starved_n = 1'b0;
                   txf_pop = 1'b1;
                   eff_tsr = tx_align(txf_head, tx_thr, tx_lsb);
                   eff_cnt = tx_thr;
@@ -569,7 +597,7 @@ module braavos_bit_engine (
 
   always @(posedge clk) begin
     if (rst) begin
-      run <= 1'b0;
+      run <= 1'b0; halt_s <= 1'b1;
       cfg_start <= 6'd0; cfg_wrap_top <= 6'd63; cfg_wrap_bot <= 6'd0;
       cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0; cfg_half <= 1'b0; cfg_late <= 4'd0; cfg_hin <= 1'b0;
       cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
@@ -584,6 +612,7 @@ module braavos_bit_engine (
       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
+      starved <= 1'b0; late <= 1'b0;
       div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
     end else begin
       lane_d <= lin;
@@ -596,7 +625,7 @@ module braavos_bit_engine (
       tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
-      err <= err_n; irq_f <= irq_n; run <= run_n;
+      err <= err_n; irq_f <= irq_n; run <= run_n; halt_s <= ~run_n; starved <= starved_n; late <= late_n;
       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
 
       // ---------------- divider
@@ -615,12 +644,12 @@ module braavos_bit_engine (
 
       // ---------------- start / stop (override execution)
       if (do_start) begin
-        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0;
+        run <= 1'b1; halt_s <= 1'b0; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
         div_cnt <= 16'd1; frac_acc <= 8'd0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       end else if (do_stop) begin
-        run <= 1'b0;
+        run <= 1'b0; halt_s <= 1'b1;
       end
 
       // ---------------- CSR writes
@@ -672,10 +701,10 @@ module braavos_bit_engine (
       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};
       5'd10: csr_rdata = {12'd0, cfg_ss};
-      5'd11: csr_rdata = {2'd0, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
+      5'd11: csr_rdata = {1'b0, late, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
       5'd12: csr_rdata = {13'd0, txf_level};
       5'd13: csr_rdata = rxf_head;
-      5'd14: csr_rdata = {6'd0, doorbell, 5'd0, irq_f, err, coll, rflx_hit};
+      5'd14: csr_rdata = {6'd0, doorbell, 4'd0, late, irq_f, err, coll, rflx_hit};
       5'd15: csr_rdata = {x_reg, 2'd0, pc};
       5'd24: csr_rdata = {y_reg, 3'd0, rx_cnt};
       5'd25: csr_rdata = {12'd0, lane_val};

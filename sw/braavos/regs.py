@@ -16,6 +16,23 @@ SS_DIFF = 4             # OUT drives the neighbour lane (0 and 1, 2 and 3) with 
 SS_DPLL_HALF = 8        # an edge restarts the tick with half a tick: one tick per sample, taken between edges
 MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks must fit in 16 bits
 
+# E_DIV_FRAC: the fraction in bits 7:0, and
+FRAC_HALF_IN = 1 << 13  # also read the pins on the falling clock edge
+
+
+def check_divider(div, frac=0, sscfg=0):
+    """Refuse the slow settings at which the 16-bit divider overflows and one tick lasts a single clock.
+
+    Values as written to E_DIV_INT, E_DIV_FRAC and E_SSCFG. A program that writes these registers itself while
+    its engine runs has to keep to the same rule."""
+    if div == 0xFFFF and frac & 0xFF:
+        raise ValueError("divider 65535 with a fraction overflows")
+    if frac & FRAC_HALF_IN and div >= 32767:
+        raise ValueError("HALF_IN needs a divider below 32767")
+    if sscfg & SS_DPLL_HALF and div > MAX_DIV_HALF:
+        raise ValueError("half mode needs a divider of at most 43690")
+
+
 # Global CSRs
 G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
 CRC0, CRC1 = 0x90, 0xA0

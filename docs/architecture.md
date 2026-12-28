@@ -76,7 +76,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
 
 | op | name | arg | meaning |
 |---|---|---|---|
-| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
+| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 late (data came for an OUT that had been waiting; asking clears it) | branch |
 | 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
 | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
@@ -133,6 +133,10 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
   tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
+- Slowest settings: where the 16-bit counter overflows, one tick lasts a single clock. So never use DIV_INT 65535
+  with a fraction, and leave HALF_IN off when DIV_INT is 32767 or more (a tick is then longer than 0.5 ms at
+  60 MHz). `check_divider` in `sw/braavos/regs.py` refuses such settings. The rule also holds for every write to
+  these registers while the engine runs.
 - Half-clock pins (DIV_FRAC bits 13:8, all 0 after reset, which leaves the engine as it was): HALF_OUT
   lets a lane change on the falling clock edge when the tick's fraction is a half or more, LATE holds
   lanes back by half a clock always, and HALF_IN also reads the pins on the falling edge, so that an
@@ -152,9 +156,23 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 ## 6. Byte-engine
 
-16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle (2 to 3
-clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
+16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle: 5 clocks for a
+plain instruction. With fetch ahead on (GCTRL bit 11) a plain instruction takes about 1.3 clocks, a read 4 to 5, a write 2
+and a taken branch about 5. Two writes to a CRC unit's FEED can then come closer together than the 8 clocks that a byte
+needs, so wait or read its busy bit. Code and data share one
 `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
+
+**Learner** (`src/braavos_learn.v`, CSR 0xA8 to 0xAD). It writes the words that the engines receive into the SRAM as one
+trace, each with its speaker ("voice") and a mark such as start or stop. After every new word it finds the place in the trace
+whose past agrees longest with the present; the word that followed there is its prediction. Switched to speak, it hands the
+predictions for one voice to an engine's queue, so the chip can listen to two devices once and then stand in for one of them.
+It says nothing when the match is too short, or when it has never heard what comes next. It shares the SRAM port: while it
+searches, the byte-engine is slower. It cannot answer what it never heard, and it holds at most 512 words.
+
+**Guards** (CSR 0xB4 to 0xB7, one per engine). A chosen input makes chosen lanes let go of their pins 1.5 to 2.5 clocks later,
+whatever the program is doing. It can hold them until software writes the register, and can start the engine again.
+
+Learner, guards and fetch ahead are off after reset.
 
 | op[15:12] | name | fields |
 |---|---|---|
@@ -189,7 +207,8 @@ Host accesses win arbitration; the byte-engine waits a cycle.
 CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
 LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
 Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
+select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, learner at 0xA8,
+guards at 0xB4, timer at 0xB8.
 Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
 
 ## 8. Area estimate

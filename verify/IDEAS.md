@@ -1144,3 +1144,44 @@ So 22 faults are seen that no host would have noticed in this run. The model say
 
 Limits: every path is walked only for two pins and two or three messages, not for four and eight; at full size there are the runs and 200,000 random steps each way. Such random steps find 20 numbers instead of 32 wrong, but not 31, which is why the small size with every path is worth more. One direction at a time, which is allowed because no rule of one looks at the other. The model was written by the author of the program, so a wrong idea can be in both.
 The window reads the chip's memory, so this is for simulation, not for a chip on a table.
+
+
+### LoRa without a radio (Dec 28 2026) works, firmware only: 56-lora-from-a-pin.patch (after 55)
+
+**Idea.** LoRa is the radio that sends a few bytes over kilometres. It needs a radio chip, or so one thinks. A pin that switches on the edges of a 60 MHz clock repeats its spectrum every 60 MHz: if it swings at 3.9 MHz, there is a weak copy at 15 x 60 + 3.9 = 903.9 MHz, in the middle of the band where LoRa lives in
+America. Move the 3.9 MHz up and down as LoRa does, 125 kHz in a millisecond, and the copy is a LoRa message. The chip has one digital output pin for that and nothing else.
+
+**Built** (`verify/radio/`), no chip change. One bit-engine switches the pin, with two instructions; its divider counts in 1/256 of a clock. The byte-engine does the rest in 447 words: it makes the message (whitening, checksum, header, Hamming code, interleaving, Gray code) and then works the chirps out while they are sent, a new divider about every 3 us.
+The host only gives it up to 36 bytes. Three bit-engines stay free; the byte-engine is busy while a message goes out.
+
+**Judge**: gr-lora_sdr from EPFL, an open receiver that is used with real LoRa chips. It gets the pin's signal and nothing of ours. Beside it a perfect sender in Python with the same messages and the same noise.
+
+| 40 random messages, four frequencies (903.9, 904.1, 907.9, 908.1 MHz), crystals up to 8 kHz apart, four noises each | chip | perfect sender |
+|---|---|---|
+| SF7, hardly any noise | 160 of 160 | 160 of 160 |
+| noise twice as strong as the signal (-3 dB) | 153 | 150 |
+| -4 dB | 142 | 142 |
+| -5 dB | 116 | 128 |
+| -6 dB | 68 | 93 |
+
+| SF9, 24 random messages, four noises each | chip | perfect sender |
+|---|---|---|
+| hardly any noise | 96 of 96 | 96 of 96 |
+| -9 dB | 79 | 92 |
+| -10 dB | 68 | 86 |
+| -11 dB | 52 | 66 |
+
+So the pin is about half a decibel worse than a perfect sender at SF7 and about one at SF9, where it matters more that the divider is changed in a straight line and the frequency then is not quite straight. SF8 8 of 8 and SF10 4 of 4, hardly any noise. SF11 and SF12 were not tried.
+
+**At 903.9 MHz itself.** The spectrum calculated straight from the times of the edges, without the thought of a copy: received right at 0.3 to 0.5 ns between the delays of rising and falling edges and with 50 to 150 ps of jitter, also at -3 dB. The copy is 51 to 68 dB weaker than the pin's swing, 9 mV at best at 3.3 V.
+The mirrored copy at 896.1 MHz is not received, as it should be.
+
+**What it took.** The first version set the divider whenever it came round. At the end of a chirp the frequency jumps by 125 kHz, and 2 us late means a quarter of a turn too much: the receiver found every message and read letters wrong in all 16. Now every jump gets a moment of its own, worked out before and waited for.
+Controls: with the jump noticed too late 11 of 16 random messages arrive even without noise. Forgetting what rounding leaves makes no difference at SF7 (64 of 64, and 54 against 57 of 64 at -4 dB), so that part is not needed there.
+
+**Not new, and what is.** CNLohr's LoLRa (2024) sends LoRa from microcontrollers this way, up to 2.6 km in its list. Most of its versions play recorded tables of samples, the one for the ESP32-S2, which holds the record, tunes that chip's analog PLL. NoLoRa (Heriot-Watt, EuCAP 2026) plays recorded samples from an nRF52, 110 m.
+LoLRa's page says the wave should be possible with timers on the fly and that this is not done yet. Here it is done, with an ordinary digital divider and 512 words of memory in all. TinyWhisper (JKU Linz) is a chip made for another weak-signal radio, WSPR, with digital outputs too. None of the READMEs of 380 contest entries has this; some entries make
+the bits for an outside radio chip. No first is claimed. Nobody's code was used or read.
+
+Limits: simulation; no wire has radiated anything. The strength on a table depends on how steep the pin's edges are, which our files do not say. The chip's clock must be right to about 30 ppm. **The pin also sends at 3.9 MHz and at many other frequencies where that is not allowed: on a table only through a cable and an attenuator, or with a filter.**
+It only sends; hearing LoRa needs a radio. A whole number of clocks must not lie within the sweep, so not every channel is possible.

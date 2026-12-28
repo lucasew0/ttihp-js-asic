@@ -40,6 +40,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 50 | The chip feels what hangs on an I2C bus while others use it: it knows each device by how fast it answers, and notices a swapped one or a probe on the wires. Real recordings: no false alarm |
 | 52 | Two chips that never speak the same protocol twice: a shared key draws a new wire format for every message (960 of them), next to a false message. Somebody on the wires can listen, but what he sends doesn't arrive (97 to 99 %), and nothing of it was believed |
 | 54 | Any cable will do: plug four wires between two chips in any order; one may be broken, two may touch, one may be slow. The chips find out, run each wire as fast as it can take, and lose nothing when one is pulled while they talk (300 of 300 random cables). One wire is enough |
+| 56 | LoRa without a radio: the chip switches one ordinary pin so exactly that an overtone near 900 MHz is a LoRa message. An independent receiver read 160 of 160 random messages, with noise about half a decibel worse than from a perfect sender. Simulation only |
 
 ## Verification ideas we kept
 

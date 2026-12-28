@@ -929,3 +929,31 @@ says nothing about it. So for each limit: what does the standard allow the other
 entries, by keyword search only, is the table that puts the three figures side by side and measures the tests, not the chip.
 
 Limits: our reading of the standards, one value at a time (Ethernet has one run with three together); SWD, JTAG and SPI are not in it, because they give the other end few limits of its own; UART has its own test with random senders.
+
+### Feeling what hangs on the wire (Dec 28 2026) works, firmware only: 50-touch.patch (after 49)
+
+**Idea.** Messages say what a device *claims* to be. The wire says more: how long after the clock's fall a chip pulls the data line for its acknowledge is a matter of its silicon, and how slowly the line comes back up grows with everything that hangs on it. A chip that times wires all day should be able to
+notice, just by listening to a bus in use, that a device was swapped for another one, or that somebody has clipped something to the wires. It is the counterpart of clockprint (44): devices on I2C have no clock of their own to be known by, but they have these two marks.
+
+**First, are the marks real?** Measured in recordings of real buses that the sigrok project collects. One clock chip (Epson RTC-8564) acknowledges after 388 to 401 ns in 16 recordings; other parts take from 83 ns (a USB thermometer) to 475 ns (DS3231). An EEPROM board was recorded with two instruments: with the second the
+line rose 220 to 240 ns later, and the acknowledge came at the same time.
+
+**Built** (`verify/touch/`), no chip change, neither wire is ever driven. One engine reads along, one counts from the clock's fall to the data line's move, and 86 words of byte-engine add up 32 counts for each address. A count is 33 ns, the mean of 32 much finer, because the bus has its own clock. The first mean is
+learned, every later one compared; a new address gets its record by itself, up to 62, and the controller has one too.
+
+| | result |
+|---|---|
+| Real recordings, same bus (17 of them, 5,569 means, counted in Python) | none is off by more than 39 ns; the alarm is at 42 |
+| The EEPROM board, first instrument, then the second (played into the chip) | alarm: the wire. No alarm: the device |
+| 300 made-up buses, nothing changes | no alarm |
+| Another device that is 60 ns faster or slower | 100 of 100 noticed, named by its address; 50 ns: 74, 30 ns: 0; nothing else reported |
+| Something hung on a wire with a pull-up of 4.7k | 20 pF: 100 of 100, 10 pF: 57 |
+| the same with 2.2k, with 1k | 30 pF: 100 of 100, 20 pF: 20; 50 pF: 82 of 100 |
+
+The chip gives the same means as the plain Python count on 36 of 36 random buses, and the same news in the tests. With every instruction left out once (131), four short buses notice 110; most of the rest do what a neighbour also does, or guard against what these four buses don't do. One of them was wrong: the table took one device too many. It has its own test now.
+
+**Not new, and what is.** Sandia patented watching the capacitance of a bus between chips, I2C among them, to find a probe (US 9,722,796, from 2012), with a sensing circuit on the bus. A paper of 2025 (Spinnler et al., ARES) recognises an I2C assembly by its voltage curve, with an ADC and in a circuit simulation. We have not
+found one that does it with the ordinary digital inputs of a chip while the bus is in use, or that times the acknowledge to know the device; no first is claimed.
+
+Limits: the two instruments differ in load *and* in where they see a high level, so that recording shows that the wire looks different, not why. The made-up buses are our own model (a resistor, a capacitor, one threshold). One more chip (about 10 pF) is too little for 2.2k. Two chips of the same type are
+probably not told apart. An impostor with an adjustable delay beats it, and so does one who changes things slowly, because the known value follows by 1 ns with every mean (temperature needs that). Up to 400 kHz. It learns what it finds first, right or wrong.

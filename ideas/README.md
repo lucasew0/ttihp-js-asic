@@ -37,6 +37,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 44 | The chip knows the nodes of a car's CAN bus by their clocks and names an impostor (64 of 66 with clocks measured in real cars) |
 | 47 | The translator that nobody wrote: a program learns two unknown devices, works out the go-between, and the chip plays it: no byte lost or doubled, also on a bad line, or a proof that it can't be done |
 | 48 | One program plays a whole bus of up to 112 I2C devices at 1 MHz without holding the clock: it loads the device while its address is still arriving (without that: 600 kHz) |
+| 50 | The chip feels what hangs on an I2C bus while others use it: it knows each device by how fast it answers, and notices a swapped one or a probe on the wires. Real recordings: no false alarm |
 
 ## Verification ideas we kept
 

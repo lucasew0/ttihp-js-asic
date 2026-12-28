@@ -28,6 +28,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `bridge/` | Learns two devices that nobody described, works out the translator between them (or proves that there is none) and runs it on the chip | `python -m pytest bridge` | 20 s |
 | `crowd/` | A whole bus of up to 112 I2C devices played by one program, on random buses at 400 kHz and 1 MHz; sigrok reads along | `python -m pytest crowd` | 1 min |
 | `kind/` | What a standard allows the other end of the wire, how far our tests go, and how far the chip can go | `python -m pytest kind` | 10 s |
+| `touch/` | Listens to an I2C bus in use and notices a swapped device or something clipped to the wires, by times alone; random buses, and recordings of real ones if you have them | `python -m pytest touch` | 1 min |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `unseen/` | Every pair of situations a bit-engine can be in, three times each, in 202 short runs that a solver wrote; proof that the other pairs cannot happen | `python -m pytest unseen`; `python -m unseen` writes the runs again | 2 s, 7 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |

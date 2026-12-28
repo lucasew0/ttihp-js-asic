@@ -1,7 +1,8 @@
 """python standin/same.py OLD_SRC [--seeds N]: the chip under test (VERIFY_SRC) beside the half-clock chip, nothing new switched on.
 
 Random engine programs, set-ups, memory, byte-engine programs, host traffic and input pins; every output pin has to be the same on every
-clock. Left out, because they can mean something new: far loads and stores, `jmp late`, the LATE bits, GCTRL 11 and 12, the registers A8 to AD, B4 to B7 and C0 to CF.
+clock. Left out, because they can mean something new: far loads and stores, `jmp late`, the words of the checksum and of undo, the LATE bits, GCTRL 11 and 12, bits 11 up of a CRC unit's
+set-up (only the host writes it here), the registers A8 to AD, B4 to B7, BA and C0 to CF.
 What each run moved is counted, so that a run in which nothing happens shows."""
 import argparse
 import multiprocessing
@@ -14,7 +15,7 @@ sys.path[:0] = [os.path.join(HERE, "..")]
 from fuzz.design import CHIP, TOP  # noqa: E402
 from lib.board import Board, R  # noqa: E402
 
-NEW = set(range(0xA8, 0xAE)) | set(range(0xB4, 0xB8)) | set(range(0xC0, 0xD0)) | {11, 14, 43, 46, 75, 78, 107, 110}
+NEW = set(range(0xA8, 0xAE)) | set(range(0xB4, 0xB8)) | set(range(0xC0, 0xD0)) | {0x90, 0xA0, 0xBA} | {11, 14, 43, 46, 75, 78, 107, 110}
 OLD_PORTS = [p for p in range(256) if p not in NEW and p != 0x80]
 
 
@@ -48,8 +49,10 @@ CHIP_RAM = [f for f in CHIP if f.endswith("sram_fast.v")][0]
 def bit_word(r):
     while True:
         w = r.getrandbits(16)
-        if w >> 13 == 0 and w >> 8 & 15 == 11 or w >> 13 == 6 and w >> 4 & 15 == 6 and r.random() < .9:
-            continue                                # jmp late; few halts
+        if w >> 13 == 0 and w >> 8 & 15 in (11, 12) or w >> 13 == 6 and w >> 4 & 15 in (8, 9) or w >> 13 in (2, 3) and w & 1:
+            continue                                # jmp late, jmp badsum, keep, undo, out sum, in sum
+        if w >> 13 == 6 and w >> 4 & 15 == 6 and r.random() < .9:
+            continue                                # few halts
         return w
 
 
@@ -78,7 +81,7 @@ def one(a):
         p.write(R.eng(e, 16), [r.getrandbits(16) for _ in range(8)])
     p.write(R.glob(R.G_PINSEL), [r.getrandbits(5) | 16 for _ in range(14)])
     for u in (0x90, 0xA0):
-        p.write(R.CSR_BASE + u, [r.getrandbits(16) for _ in range(5)])
+        p.write(R.CSR_BASE + u, [r.getrandbits(11)] + [r.getrandbits(16) for _ in range(4)])
     p.write(R.glob(R.G_CTRL), 0x10F if r.random() < .8 else 0xF)
     for _ in range(300):
         k = r.random()

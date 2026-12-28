@@ -193,9 +193,22 @@ Host accesses win arbitration; the byte-engine waits a cycle.
 CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
 LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
 Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8,
+select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8, TWIN at 0xBA,
 feeder at 0xC0.
 Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
+
+### 7.1 Twins
+
+Four engines can be four jobs, or fewer jobs that watch themselves. With TWIN bit 0 engine 1 copies engine 0, with bit
+1 engine 3 copies engine 2. The copy takes every register write, start, stop and program word meant for its original
+and sees the same pins, so firmware is written and loaded as for one engine. On every clock the chip compares what
+leaves the two: lanes, program counter, flags, queue levels, bits for the CRC units, and each register while it is
+read. The first difference (half-clock pin settings, guards, feeder, learner and checksum signals included) stays in
+TWIN, wakes the byte-engine (event 6) and, with HOLD, keeps the pair in reset: a wrong level lasts 2 clocks, then the
+pins are let go. Write TWIN before the settings and the program: it resets the pair, and the two stores hold different
+words until the program is loaded. Only pins of the original belong in PINSEL.
+
+Not covered: what the two share (host port, bus, byte-engine and SRAM, CRC units, input synchronisers, PINSEL), and TWIN itself.
 
 ## 8. Area estimate
 

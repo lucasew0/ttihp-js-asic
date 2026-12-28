@@ -216,6 +216,15 @@ at = 0x38
 fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
 
 [[blocks.global.regs]]
+name = "TWIN"
+at = 0x3A
+reset = 0
+fields = [["ON", 1, 0, "rw", "bit 0: engine 1 copies engine 0, bit 1: engine 3 copies engine 2. The copy takes every write, start and program word meant for its original, and the two are compared on every clock. A write to TWIN resets both engines of a pair that is on or was on, so write it before the settings and the program"],
+  ["HOLD", 5, 4, "rw", "a pair that differs also stays in reset, which lets go of its pins 2 clocks after they went wrong, until TWIN is written again"],
+  ["DIFFER", 9, 8, "ro", "the pair has differed since TWIN was written; also raises event 6 of the byte-engine"],
+  ["WHY_0", 12, 10, "ro", "what the first difference of engines 0 and 1 was. Bit 0: pins, bit 1: program address, flags, queues or CRC bits, bit 2: a register that was being read"], ["WHY_2", 15, 13, "ro", "the same for engines 2 and 3"]]
+
+[[blocks.global.regs]]
 name = "GUARD"
 at = 0x34
 count = 4

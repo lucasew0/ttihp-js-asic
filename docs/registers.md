@@ -105,6 +105,11 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
 |  |  |  | 9 | RUN | ro |  |
 | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+| 0x3a | TWIN | 0x0 | 1:0 | ON | rw | bit 0: engine 1 copies engine 0, bit 1: engine 3 copies engine 2. The copy takes every write, start and program word meant for its original, and the two are compared on every clock. A write to TWIN resets both engines of a pair that is on or was on, so write it before the settings and the program |
+|  |  |  | 5:4 | HOLD | rw | a pair that differs also stays in reset, which lets go of its pins 2 clocks after they went wrong, until TWIN is written again |
+|  |  |  | 9:8 | DIFFER | ro | the pair has differed since TWIN was written; also raises event 6 of the byte-engine |
+|  |  |  | 12:10 | WHY_0 | ro | what the first difference of engines 0 and 1 was. Bit 0: pins, bit 1: program address, flags, queues or CRC bits, bit 2: a register that was being read |
+|  |  |  | 15:13 | WHY_2 | ro | the same for engines 2 and 3 |
 | 0x34 (+1 each, 4) | GUARD | 0x0 | 4:0 | PIN | rw | input to watch, numbered as in LANEIN0; one register per engine |
 |  |  |  | 5 | LEVEL | rw | level that means let go |
 |  |  |  | 6 | ON | rw |  |
@@ -143,8 +148,12 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 7 | RUN | rc | goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are |
 |  |  |  | 8 | BUSY | ro | a word is on its way; after a stop wait for 0 |
 |  |  |  | 9 | DONE | ro | last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ |
+|  |  |  | 10 | LOOK | rc | look up instead: a word that ENGINE receives is a place in the ring at ADDR, and the word there goes to engine TO at once; whatever TO had left in its TX queue is thrown away |
+|  |  |  | 12:11 | TO | rc | LOOK: who sends the answer. The words that follow, LEFT in all or without end if ENDLESS, are sent by the channel next to this one (0 and 1, 2 and 3), which is then not free for anything else |
+|  |  |  | 13 | HOLD | rc | channel 0 for sending and channel 1 for receiving without end only, and not while either looks things up: remember in KEPT where the last good message ended. KEEP of the engine moves KEPT on, UNDO takes the channel back to it |
 | 0x01 | ADDR | 0x0 | 8:0 | ADDR | rc | next word of memory; write it only while the channel is stopped |
-| 0x02 | LEFT | 0x0 | 8:0 | WORDS | rc | words still to move, 0 for 512 |
+| 0x02 | LEFT | 0x0 | 8:0 | WORDS | rc | words still to move, 0 for 512; with LOOK the words of an answer, and it does not count down |
+| 0x03 | KEPT | 0x0 | 8:0 | ADDR | ro | with HOLD: the first word after the messages that count; a write to ADDR sets it too |
 
 ## CRC unit: 0x8090 + 0x10 each, 2 of them
 
@@ -156,11 +165,12 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 8:7 | ENGINE | rw |  |
 |  |  |  | 9 | TAP_RX | rw | received bits, else sent bits |
 |  |  |  | 10 | FEED_LSB | rw | FEED starts with the least significant bit |
+|  |  |  | 11 | SEARCH_ON | rw | only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED |
 |  |  |  | 15 | BUSY | ro | a fed byte is still going in |
 | 0x01 (+1 each, 2) | POLY | 0x0 | 15:0 | BITS | rw | low half, high half |
 | 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT |
 | 0x05 (+1 each, 2) | VALUE | 0x0 | 15:0 | BITS | rw | low half, high half |
-| 0x07 | FEED |  | 7:0 | BYTE | wo | take in one byte, a bit per clock |
+| 0x07 | FEED |  | 7:0 | BYTE | wo | take in one byte, a bit per clock. With SEARCH_ON, bits 13:0 instead say how many places to search: VALUE steps with zeros, a place per clock, until it equals INIT; reads what is left, and bit 15 while it searches |
 
 ## Bit-engine instructions
 
@@ -169,13 +179,15 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | `000nccccllaaaaaa` | `jmp [!]{c} [l{l}] {a}` | branch; x-- and y-- are true when the counter is not 0, and count down afterwards |
 | `001ssdddprll000q` | `wait high\|low\|rise\|fall l{l} [resync]` | until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock |
 | `001ssdddpxxxeeee` | `wait [!]txavail\|doorbell\|reflex` | until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4) |
+| `010ssdddll00xxx1` | `out l{l} sum` | send the next bit of the checksum that a CRC unit has worked out, through the coder, 2 clocks after the bit before at the earliest |
 | `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
+| `011ssdddllexxxx1` | `in l{l} [dec] sum` | sample one bit and compare it with the next one of the checksum instead of storing it; badsum is true from the first wrong one to CRCINIT rx |
 | `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
 | `100ssdddmmmmvvvv` | `set l0={v} l1={v} ...` | set several lanes at once |
 | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
-| `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
+| `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop\|keep\|undo {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit, keep, undo: tx, rx; mode: txstuff, rxdestuff |
 
-Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell, late.  
+Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell, late, badsum.  
 Side-set s, from 0: none, side 0, side 1, side ~.  
 
 ## Byte-engine instructions

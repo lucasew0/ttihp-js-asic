@@ -46,9 +46,12 @@ bit:    in l0 dec crc [2]
 # Reports SE0 as a word in this engine's RX FIFO.
 USB_EOP = """
 .wrap_target
-low:    wait low l0 [3]
+low:    wait low l0
         jmp pin l1 low              ; D+ high: K
         jmp pin l0 low              ; D- high again: J
+        nop [3]                     ; between J and K both may be low for 210 ns, at the end of a packet it is 670 ns or more:
+        jmp pin l1 low              ; look again after 250 ns or more
+        jmp pin l0 low
         push
         wait high l0
 .wrap
@@ -233,6 +236,14 @@ async def test_usb_listen_at_the_limits(dut, ppm):
     """1.5 % off frequency (the most low speed allows) with 50 ns of edge jitter."""
     sent = traffic(2)
     check_sniffed(await sniff(dut, sent, ppm=ppm, jitter_ns=50), sent)
+
+
+@cocotb.test()
+@cocotb.parametrize((("skew_ns", "eop_ns"), [(210, None), (100, None), (0, 670)]))
+async def test_usb_listen_to_slow_edges(dut, skew_ns, eop_ns):
+    """Both wires low for a moment in every change is no end of a packet, the shortest end is one."""
+    sent = traffic(5)
+    check_sniffed(await sniff(dut, sent, skew_ns=skew_ns, eop_ns=eop_ns), sent)
 
 
 @cocotb.test()

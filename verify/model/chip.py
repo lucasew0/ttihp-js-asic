@@ -74,12 +74,12 @@ class Glue:
 
     # -- bus -----------------------------------------------------------------------------------
     def bus(self, host, byte, feeder):
-        """The access of this clock: the host goes first, then the byte-engine. `feeder`: (req, we, addr, data)"""
+        """The access of this clock: the host goes first, then the byte-engine. `feeder`: (req, we, addr, data, look, place)"""
         h, e = host.req, byte.req
-        req, *third = feeder
+        req, *third, look, place = feeder
         we, addr, data = (pick(h, a, pick(e, b, c)) for a, b, c in
                           zip((host.we, host.addr, host.data), (byte.we, byte.addr, byte.data), third))
-        return Access(h | e | req, we, addr, data, h, h & host.spec, req & ((h | e) ^ 1))
+        return Access(h | e | req, we, addr, data, h, h & host.spec, req & ((h | e) ^ 1), look, place)
 
     def read_register(self, b, blocks):
         a = b.addr & 255
@@ -121,14 +121,14 @@ class Glue:
         area = b.addr >> 14
         self.value2 = pick(self.from_store, store_word, self.value1)
         self.value1 = value
-        self.read1, self.read2 = b.valid & (b.we ^ 1), self.read1
-        self.from_ram1, self.from_ram2 = pick(area == SRAM, 1, 0), self.from_ram1
-        self.by_byte1, self.by_byte2 = (b.by_host | b.by_feeder) ^ 1, self.by_byte1
-        self.by_feeder1, self.by_feeder2 = b.by_feeder, self.by_feeder1
+        self.read1, self.read2 = b.valid & (b.we ^ 1) | b.look, self.read1
+        self.from_ram1, self.from_ram2 = pick(area == SRAM, 1, 0) | b.look, self.from_ram1
+        self.by_byte1, self.by_byte2 = (b.by_host | b.by_feeder | b.look) ^ 1, self.by_byte1
+        self.by_feeder1, self.by_feeder2 = b.by_feeder | b.look, self.by_feeder1
         self.store_addr, self.from_store = b.addr & 127, pick(area == PROGRAMS, 1, 0)
-        self.ram_on = b.valid & pick(area == SRAM, 1, 0)
-        self.ram_write = self.ram_on & b.we
-        self.ram_addr, self.ram_data = b.addr & 511, b.data
+        on_bus = b.valid & pick(area == SRAM, 1, 0)
+        self.ram_on, self.ram_write = on_bus | b.look, on_bus & b.we
+        self.ram_addr, self.ram_data = pick(b.look == 1, b.place, b.addr & 511), b.data
         self.timer = (self.timer + 1) & 0xFFFF
         self.byte_run = self.byte_run & (byte_halted ^ 1)
         self.g_start = self.g_stop = self.byte_reset = 0
@@ -151,6 +151,8 @@ class Access:
     by_host: int
     spec: int
     by_feeder: int
+    look: int = 0                           # the feeder reads the memory at `place`, beside the bus
+    place: int = 0
 
     def writes_register(self):
         return self.valid & self.we & pick(self.addr >> 14 == REGISTERS, 1, 0)
@@ -225,7 +227,9 @@ class Chip:
         space = sum(int(f.level < 4) << k for k, f in enumerate(self.tx))
         avail = sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
         free = (self.host.req | self.byte.req) ^ 1
-        b = g.bus(self.host, self.byte, self.feeder.access(free, space, avail))
+        heads = [f.head & 511 for f in self.rx]
+        b = g.bus(self.host, self.byte, self.feeder.access(free, space, avail, heads))
+        take, clear, put = self.feeder.shortcuts(free, avail, heads)
         value = self.read_register(b)
         returned, by_byte, by_feeder, data = g.read2, g.by_byte2, g.by_feeder2, g.read_data(self.ram_out)
         word = [p[e.s.pc & 31 if e.s.run else g.store_addr & 31] for p, e in zip(self.programs, self.engines)]
@@ -235,25 +239,29 @@ class Chip:
                   | (int(any(e.s.irq for e in self.engines) or any(self.feeder.done)) << 6) | (int(g.timer == 0xFFFF) << 7))
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
 
-        self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, returned & by_feeder, data)
+        self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, heads, returned & by_feeder, data,
+                         tx_level=[f.level for f in self.tx], rx_level=[f.level for f in self.rx])
 
         # engines and their FIFOs
         taps = []
+        tx_sum, rx_sum = (self.crcs[0].sums()[i] | self.crcs[1].sums()[i] for i in (0, 1))
         for k, e in enumerate(self.engines):
             sel = e.cfg.in0 | (e.cfg.in1 << 5) | (e.cfg.in2 << 10) | (e.cfg.in3 << 15)
             mine = a >> 5 == k
             tx, rx = self.tx[k], self.rx[k]
-            act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4)),
+            act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4), tx_sum >> k & 1, rx_sum >> k & 1),
                          wr & mine, a & 31, b.data, (g.g_start >> k) & 1, (g.g_stop >> k) & 1)
-            tx.step(wr and mine and a & 31 == 12, b.data, act.tx_pop)
-            rx.step(act.rx_push, act.rx_data, rd and mine and a & 31 == 13)
+            answer = put >> k & 1
+            tx.step((wr and mine and a & 31 == 12) or answer, data if answer else b.data, act.tx_pop, clear >> k & 1 | act.undo & 1)
+            rx.step(act.rx_push, act.rx_data, (rd and mine and a & 31 == 13) or take >> k & 1, act.undo >> 1)
             taps.append(act)
         mask = lambda f: sum(f(t) << k for k, t in enumerate(taps))
+        self.feeder.said = tuple(mask(f) for f in (lambda t: t.keep & 1, lambda t: t.keep >> 1, lambda t: t.undo & 1, lambda t: t.undo >> 1))
         for k, c in enumerate(self.crcs):
             c.step((mask(lambda t: t.tx_crc[0]), mask(lambda t: t.tx_crc[1])),
                    (mask(lambda t: t.rx_crc[0]), mask(lambda t: t.rx_crc[1])),
                    mask(lambda t: t.crc_init_tx), mask(lambda t: t.crc_init_rx),
-                   wr and a >> 3 == (CRC0, CRC1)[k] >> 3, a & 7, b.data)
+                   wr and a >> 3 == (CRC0, CRC1)[k] >> 3, a & 7, b.data, mask(lambda t: t.tx_sum), mask(lambda t: t.rx_sum))
         box = a == MAILBOX
         self.to_byte.step(wr and box and b.by_host, b.data, rd and box and not b.by_host)
         self.to_host.step(wr and box and not b.by_host, b.data, rd and box and b.by_host)

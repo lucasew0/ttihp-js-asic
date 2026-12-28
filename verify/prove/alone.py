@@ -48,13 +48,14 @@ def beside(old, new, silent):
         return z3.And(out)
     now, i = alike(mine, n.state), n.inputs
     fed = i["u_feed.bus_addr"]
-    assume = [now, z3.Implies(i["u_feed.bus_req"] == 1, n.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), fed & 0xFF9E == 0x800C),
+    looks = i["u_feed.look_req"] == 1
+    assume = [now, z3.Implies(looks, z3.And(n.outputs["u_feed.bus_free"] == 1, i["u_feed.bus_req"] == 0)), z3.Implies(i["u_feed.bus_req"] == 1, n.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), fed & 0xFF9E == 0x800C),
               i["u_feed.done"] == 0]                    # what it does to the queues and to memory is what it is for; a DONE wakes WAITEV 0x40
     # registers 0xC0 to 0xCF read 0 in the old chip (address bit 14 counts for nothing there)
     for who in ("u_host", "u_be"):
         assume.append(z3.Not(z3.And(i[who + ".bus_req"] == 1, i[who + ".bus_we"] == 0, i[who + ".bus_addr"] & 0x80F0 == 0x80C0)))
     if silent:
-        assume += [i["u_feed.bus_req"] == 0]
+        assume += [i["u_feed.bus_req"] == 0, i["u_feed.look_req"] == 0]
     valid(alike(onext, n.next), assume)
     valid(z3.substitute(alike(onext, n.next), (i["rst"], z3.BitVecVal(1, 1))) if "rst" in i else alike(
         {k: z3.substitute(v, (mine["rst"], z3.BitVecVal(1, 1))) for k, v in onext.items()},

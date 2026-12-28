@@ -5,7 +5,7 @@ import random
 import pytest
 from hypothesis import given, strategies as st
 
-from design import CHIP, FIXES, TOP, examples
+from design import CHIP, FIXES, SEARCH, TOP, examples
 from lib.board import Board, R, run
 from hypothesis import settings
 
@@ -106,7 +106,7 @@ def test_bit_assembler_takes_every_word_back():
             want &= ~0xFF
         elif op in ("pull", "push"):
             want &= ~0xE
-        elif op in ("crcinit", "mode"):
+        elif op in ("crcinit", "mode", "keep", "undo"):
             want &= ~0xC
         elif op in ("irq", "halt", "nop"):
             want &= ~0xF
@@ -156,4 +156,6 @@ def test_writable_fields(chip):
             want = sum(bits(v, f) << f.lo for f in r.fields if f.access == "rw")
             if not FIXES:
                 want &= {"SSCFG": 7}.get(r.name, 0xFFFF)
+            if r.name == "CFG" and r.port >> 3 == R.CRC0 >> 3 or r.name == "CFG" and not SEARCH:
+                want &= 0x7FF                                   # only the second checksum unit can search
             assert got == want, (r.name, r.index, hex(v), hex(got))

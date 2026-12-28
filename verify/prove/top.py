@@ -50,7 +50,8 @@ def glue(src, lo, hi):
     addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), z3.If(r.inputs["u_be.bus_req"] == 1, ca("u_be.bus_addr"), ca("u_feed.bus_addr")))
     fed = r.inputs["u_feed.bus_addr"]           # what the feeder promises (feeder: only clocks nobody wants, prove/feeder.py)
     queue = z3.And(fed & 0xFF9E == 0x800C)
-    assume = [z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
+    assume = [z3.Implies(r.inputs["u_feed.look_req"] == 1, z3.And(r.outputs["u_feed.bus_free"] == 1, r.inputs["u_feed.bus_req"] == 0)),
+              z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
               r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
 
     class Blocks:
@@ -73,7 +74,7 @@ def glue(src, lo, hi):
             setattr(byte, f, i["u_be." + v])
         host.spec = i["u_host.bus_spec"]
         out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") for k in range(4)])
-        b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata")])
+        b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata", "look_req", "look_addr")])
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
         is_ = lambda x, y: pick(x == y, 1, 0)
         data = g.read_data(i["sram.A_DOUT"])
@@ -93,7 +94,9 @@ def glue(src, lo, hi):
             ("feeder space", sum(eng(k, "tx_space") << k for k in range(4)), o["u_feed.tx_space"]),
             ("feeder avail", sum(eng(k, "rx_avail") << k for k in range(4)), o["u_feed.rx_avail"]),
             ("feeder we", wr & is_(a >> 4, C.FEEDER >> 4), o["u_feed.csr_we"]), ("feeder reg", a & 15, o["u_feed.csr_addr"]),
-            ("feeder wdata", b.data, o["u_feed.csr_wdata"]),
+            ("feeder wdata", b.data, o["u_feed.csr_wdata"]), ("feeder heads", sum(eng(k, "rx_head") << 9 * k for k in range(4)), o["u_feed.rx_head"]),
+            *((f"feeder {n}", sum(eng(k, n) << w * k for k in range(4)), o[f"u_feed.{n}"]) for n, w in
+              (("tx_keep", 1), ("rx_keep", 1), ("tx_undo", 1), ("rx_undo", 1), ("tx_level", 3), ("rx_level", 3))),
             ("byte grant", byte.req & (host.req ^ 1), o["u_be.bus_gnt"]), ("byte run", g.byte_run, o["u_be.run"]),
             ("byte reset", g.byte_reset, o["u_be.rst"]), ("events", events, o["u_be.events"]),
             ("to_byte push", wr & box & b.by_host, o["u_h2b.push"]), ("to_byte pop", rd & box & (b.by_host ^ 1), o["u_h2b.pop"]),
@@ -111,6 +114,10 @@ def glue(src, lo, hi):
                 (e + "csr_we", wr & mine, o[e + "csr_we"]), (e + "csr_re", rd & mine, o[e + "csr_re"]),
                 (e + "csr_addr", a & 31, o[e + "csr_addr"]), (e + "csr_wdata", b.data, o[e + "csr_wdata"]),
                 (e + "g_start", (g.g_start >> k) & 1, o[e + "g_start"]), (e + "g_stop", (g.g_stop >> k) & 1, o[e + "g_stop"]),
+                (e + "rx_take", i["u_feed.rx_take"] >> k & 1, o[e + "rx_take"]), (e + "tx_clear", i["u_feed.tx_clear"] >> k & 1, o[e + "tx_clear"]),
+                (e + "tx_put", i["u_feed.tx_put"] >> k & 1, o[e + "tx_put"]), (e + "tx_answer", data, o[e + "tx_answer"]),
+                (e + "tx_sum", (i["u_crc0.tx_sum"] | i["u_crc1.tx_sum"]) >> k & 1, o[e + "tx_sum"]),
+                (e + "rx_sum", (i["u_crc0.rx_sum"] | i["u_crc1.rx_sum"]) >> k & 1, o[e + "rx_sum"]),
                 (f"store {k} we", b.writes_program(k), o[f"g_store_{k}_.u_store.we"]),
                 (f"store {k} waddr", b.addr & 31, o[f"g_store_{k}_.u_store.waddr"]),
                 (f"store {k} wdata", b.data, o[f"g_store_{k}_.u_store.wdata"]),
@@ -120,7 +127,8 @@ def glue(src, lo, hi):
             out_pairs += [(c + "csr_we", wr & is_(a >> 3, (C.CRC0, C.CRC1)[k] >> 3), o[c + "csr_we"]),
                           (c + "csr_addr", a & 7, o[c + "csr_addr"]), (c + "csr_wdata", b.data, o[c + "csr_wdata"])]
             for p, q in (("tx_v", "tx_crc_v"), ("tx_bit", "tx_crc_bit"), ("rx_v", "rx_crc_v"), ("rx_bit", "rx_crc_bit"),
-                         ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx")):
+                         ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx"),
+                         ("tx_sum_v", "tx_sum_v"), ("rx_sum_v", "rx_sum_v")):
                 out_pairs.append((c + p, sum(eng(k2, q) << k2 for k2 in range(4)), o[c + p]))
         word = C.choose([i[f"g_store_{k}_.u_store.rdata"] for k in range(4)], g.store_addr >> 5)
         g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"])

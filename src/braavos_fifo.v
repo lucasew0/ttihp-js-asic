@@ -11,6 +11,7 @@ module braavos_fifo (
     input  wire        push,
     input  wire [15:0] wdata,
     input  wire        pop,
+    input  wire        clear,     // empty from the next clock on
     output wire [15:0] rdata,
     output wire        empty,
     output wire        full,
@@ -38,7 +39,7 @@ module braavos_fifo (
         default: mem3 <= wdata;
       endcase
     end
-    if (rst) begin
+    if (rst | clear) begin
       rp  <= 2'd0;
       cnt <= 3'd0;
     end else begin

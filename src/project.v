@@ -86,7 +86,14 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   wire        f_req, f_we, f_done;                // the feeder takes only clocks that nobody else wants
   wire [15:0] f_addr, f_wdata, f_rdata;
+  wire [35:0] f_head;                             // lookups: a received word is an address
+  wire [3:0]  f_take, f_clear, f_put;
+  wire        f_look;                             // a read of the memory beside the bus, before the learner's
+  wire [8:0]  f_place;
+  wire [3:0]  tx_keep, rx_keep, tx_undo, rx_undo;
+  wire [11:0] tx_lvl, rx_lvl;
 `ifndef FEED
+  assign f_look = 1'b0; assign f_place = 9'd0; assign f_take = 4'd0; assign f_clear = 4'd0; assign f_put = 4'd0;
   assign f_req = 1'b0; assign f_we = 1'b0; assign f_done = 1'b0; assign f_addr = 16'd0; assign f_wdata = 16'd0; assign f_rdata = 16'd0;
 `endif
   wire        b_req   = h_req | be_gnt | f_req;
@@ -111,18 +118,18 @@ module tt_um_lucasew0_braavos (
   wire [15:0] sram_dout;
 
 `ifdef LEARN
-  wire        lrn_gnt = lrn_req & ~(h_req & (h_addr[15:14] == 2'b00));
+  wire        lrn_gnt = lrn_req & ~f_look & ~(h_req & (h_addr[15:14] == 2'b00));
   wire [8:0]  lrn_maddr;
   wire [15:0] lrn_mwd;
   reg         lrn_half;
-  wire        m_men = (b_req & sel_sram) | lrn_gnt;
+  wire        m_men = (b_req & sel_sram) | lrn_gnt | f_look;
   wire        m_wen = lrn_gnt ? lrn_mwe : b_req & sel_sram & b_we;
   wire        m_own = b_by_be & ~lrn_gnt;
-  wire [8:0]  m_addr = lrn_gnt ? {lrn_maddr[8] | lrn_half, lrn_maddr[7:0]} : b_addr[8:0];
+  wire [8:0]  m_addr = f_look ? f_place : lrn_gnt ? {lrn_maddr[8] | lrn_half, lrn_maddr[7:0]} : b_addr[8:0];
   wire [15:0] m_din = lrn_gnt ? lrn_mwd : b_wdata;
 `else
-  wire        m_men = b_req & sel_sram, m_wen = b_req & sel_sram & b_we, m_own = b_by_be;
-  wire [8:0]  m_addr = b_addr[8:0];
+  wire        m_men = (b_req & sel_sram) | f_look, m_wen = b_req & sel_sram & b_we, m_own = b_by_be;
+  wire [8:0]  m_addr = f_look ? f_place : b_addr[8:0];
   wire [15:0] m_din = b_wdata;
 `endif
 
@@ -197,6 +204,7 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_lin   [0:3];
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
   reg  [3:0]  g_start, g_stop;
+  wire [3:0]  sum_tx0, sum_tx1, sum_rx0, sum_rx1, txs_v, rxs_v;     // checksum bits from each CRC unit, and used ones
 
 `ifdef LEARN
   wire [3:0]  lrn_pop;
@@ -251,6 +259,10 @@ module tt_um_lucasew0_braavos (
           .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_low(e_low[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
+          .rx_head(f_head[9*ge +: 9]), .rx_take(f_take[ge]), .tx_clear(f_clear[ge]), .tx_put(f_put[ge]), .tx_answer(bus_rdata),
+          .tx_sum(sum_tx0[ge] | sum_tx1[ge]), .rx_sum(sum_rx0[ge] | sum_rx1[ge]), .tx_sum_v(txs_v[ge]), .rx_sum_v(rxs_v[ge]),
+          .tx_keep(tx_keep[ge]), .rx_keep(rx_keep[ge]), .tx_undo(tx_undo[ge]), .rx_undo(rx_undo[ge]),
+          .tx_level(tx_lvl[3*ge +: 3]), .rx_level(rx_lvl[3*ge +: 3]),
 `ifdef LEARN
           .lrn_pop(lrn_pop[ge]), .lrn_word(lrn_word[ge]), .lrn_push(lrn_say & (lrn_eng == ge)),
           .lrn_flush(lrn_flush & (lrn_eng == ge)), .lrn_wdata(lrn_pred[10:0]),
@@ -297,14 +309,16 @@ module tt_um_lucasew0_braavos (
   // CRC units
   // ------------------------------------------------------------------
   wire [15:0] crc0_rdata, crc1_rdata;
-  braavos_crc u_crc0 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10010)),
+  braavos_crc #(.SEARCH(0)) u_crc0 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10010)),
                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc0_rdata),
                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
-                      .init_tx(ini_tx), .init_rx(ini_rx));
+                      .init_tx(ini_tx), .init_rx(ini_rx),
+                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx0), .rx_sum(sum_rx0));
   braavos_crc u_crc1 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10100)),
                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc1_rdata),
                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
-                      .init_tx(ini_tx), .init_rx(ini_rx));
+                      .init_tx(ini_tx), .init_rx(ini_rx),
+                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx1), .rx_sum(sum_rx1));
 
 `ifdef FEED
   // ------------------------------------------------------------------
@@ -314,6 +328,9 @@ module tt_um_lucasew0_braavos (
       .clk(clk), .rst(rst),
       .csr_we(csr_we & (ca[7:4] == 4'hC)), .csr_addr(ca[3:0]), .csr_wdata(b_wdata), .csr_rdata(f_rdata),
       .tx_space(e_txs), .rx_avail(e_rxa),
+      .tx_keep(tx_keep), .rx_keep(rx_keep), .tx_undo(tx_undo), .rx_undo(rx_undo), .tx_level(tx_lvl), .rx_level(rx_lvl),
+      .rx_head(f_head), .look_free(~h_req & ~be_gnt), .look_req(f_look), .look_addr(f_place),
+      .rx_take(f_take), .tx_clear(f_clear), .tx_put(f_put),
       .bus_req(f_req), .bus_we(f_we), .bus_addr(f_addr), .bus_wdata(f_wdata),
       .bus_free(~h_req & ~be_req
 `ifdef LEARN
@@ -420,9 +437,9 @@ module tt_um_lucasew0_braavos (
   wire [15:0] h2b_head, b2h_head;
   wire        h2b_empty, h2b_full, b2h_empty, b2h_full;
   wire [2:0]  h2b_lvl, b2h_lvl;
-  braavos_fifo u_h2b (.clk(clk), .rst(rst), .push(h2b_push), .wdata(b_wdata), .pop(h2b_pop),
+  braavos_fifo u_h2b (.clk(clk), .rst(rst), .push(h2b_push), .wdata(b_wdata), .pop(h2b_pop), .clear(1'b0),
                       .rdata(h2b_head), .empty(h2b_empty), .full(h2b_full), .level(h2b_lvl));
-  braavos_fifo u_b2h (.clk(clk), .rst(rst), .push(b2h_push), .wdata(b_wdata), .pop(b2h_pop),
+  braavos_fifo u_b2h (.clk(clk), .rst(rst), .push(b2h_push), .wdata(b_wdata), .pop(b2h_pop), .clear(1'b0),
                       .rdata(b2h_head), .empty(b2h_empty), .full(b2h_full), .level(b2h_lvl));
   reg host_irq;
 
@@ -496,10 +513,10 @@ module tt_um_lucasew0_braavos (
       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
       rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_by_f1 <= 1'b0; rd_by_f2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
     end else begin
-      rd1 <= b_req & ~b_we; rd2 <= rd1;
-      rd_sram1 <= sel_sram; rd_sram2 <= rd_sram1;
-      rd_by_be1 <= b_by_be; rd_by_be2 <= rd_by_be1;
-      rd_by_f1 <= f_req; rd_by_f2 <= rd_by_f1;
+      rd1 <= (b_req & ~b_we) | f_look; rd2 <= rd1;
+      rd_sram1 <= sel_sram | f_look; rd_sram2 <= rd_sram1;
+      rd_by_be1 <= b_by_be & ~f_look; rd_by_be2 <= rd_by_be1;
+      rd_by_f1 <= f_req | f_look; rd_by_f2 <= rd_by_f1;
       rd_q1 <= csr_rd;
       rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_q1;
     end

@@ -64,6 +64,7 @@ main:   in   r1, TIMER
 same:   st   r3, [r0+TK]
         ldi  r6, WIRES
 each:   call serve
+served:
 ; from the host
         ld   r2, [r0+HS]
         ld   r1, [r0+BS]
@@ -388,7 +389,7 @@ fine:   ld   r1, [r6+GOOD]
         st   r1, [r6+GOOD]
         ld   r2, [r6+CEIL]
         sub  r2, r3
-        beq  top
+        bcc  top                        ; as fast as it may be, or a "slower" got lost
         cmpi r1, 8
         bcs  keep
         st   r0, [r6+GOOD]
@@ -512,8 +513,9 @@ FLOOD = (("""        in   r1, BOXES
 """), ("main:   in ", "stop:   b    stop\nmain:   in "))
 
 
-def image(role, flood=False, change=()):
-    """(the SRAM, the bit-engines' store, where the variables are, words used). `change`: (text, other text) pairs, for controls"""
+def image(role, flood=False, change=(), nop=None):
+    """(the SRAM, the bit-engines' store, where everything is, words used). For controls: `change`, (text, other text) pairs; `nop`, an address to
+    leave out"""
     text, globals_ = FIRMWARE, GLOBALS + ["OUT", "IN"] * flood
     for old, new in FLOOD * flood + tuple(change):
         assert text.count(old) == 1, old
@@ -526,14 +528,16 @@ def image(role, flood=False, change=()):
     consts = dict(names, WIRES=wires, WEND=wires + 32, TXS=txs, RXS=rxs, SLOWEST=SLOWEST, RXPC=bits.labels["rx"], TXPC=bits.labels["tx"], QUIET=bits.labels["quiet"],
                   TIMER=0xB8, GCTRL=0x80, BOX=R.MBOX & 0xFF, BOXES=R.MBOX_STAT & 0xFF, CRCVAL=0x95, FEED=0x97, **ports, **{f: i for i, f in enumerate(FIELDS)})
     size = rxs + 24 - 1
-    code = basm(text.replace(".space", ".word 0\n" * size), origin=0, consts=consts)[0]
+    code, labels = basm(text.replace(".space", ".word 0\n" * size), origin=0, consts=consts)[:2]
     ram = code + [0] * (512 - len(code))
+    if nop is not None:
+        ram[nop] = 0xF000
     ram[names["MINE"]], ram[names["THEIRS"]] = (0xFFFF, 0x1D0F) if role == 0 else (0x1D0F, 0xFFFF)
     ram[names["ROLE"]] = 2 * role
     for e in range(4):
         w = wires + 8 * e
         ram[w + 1], ram[w + 3], ram[w + 5], ram[w + 6], ram[w + 7] = 2 + 40 * e if role == 0 else 255, 3, e << 14, 1, 0x8000 + 0x20 * e
-    return ram, bits.words, dict(names, WIRES=wires), len(code)
+    return ram, bits.words, dict(labels, **names, WIRES=wires, TXS=txs, RXS=rxs), len(code)
 
 
 if __name__ == "__main__":

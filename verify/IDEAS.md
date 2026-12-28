@@ -1103,3 +1103,44 @@ with every wire at its own speed and changes while it runs; the search was short
 
 Limits: simulation with a simple model of a wire (it creeps towards its level; no reflections, no crosstalk). A pin on the supply pulls against it for 3 to 7 % of the time, and outputs can meet for a moment while somebody plugs, so put a resistor of a few hundred ohms into each wire. The other end must run the same program.
 A CRC of 16 bits lets one in 65,536 damaged frames through. The two chips need a common ground.
+
+**Repaired on the same day** (55): a wire whose "slower" got lost went faster instead of slower, in the end to speed 0. No word was lost by it.
+
+### Every path at once (Dec 28 2026) kept, verification, and a program fault repaired: 55-every-path.patch (after 54)
+
+**Idea.** "Any cable" passed 300 random cables. But luck decides which message gets lost there, and when. So write the rules of the link down once more, as a small model in which anything may get lost and anybody may give up at any time, and let the computer walk every path. Then put the model beside the real chips:
+whenever a byte-engine has seen to a wire, its memory is read, and the model must have a step that leads exactly there. The first step without a rule stops the run, with the clock, the pin and the rule.
+
+**Built** (`verify/paths/`). `rules.py`: who has which message. The messages are counted without end and kept relative to the next one for the host, so a finite number of states covers an endless talk. `speeds.py`: how a wire finds its speed. `watch.v` and `follow.py`: a window into both chips and the comparison, at
+the program's full size (four pins, eight messages under way, 32 numbers).
+
+| every path of the message rules | states | |
+|---|---|---|
+| two pins at each end, two messages under way | 7,281 and 115,849 (one for each direction) | nothing lost, doubled, out of order or stuck |
+| the same, three messages under way | 23,142 and 504,156 | the same |
+| 7 numbers instead of 8 for two messages | | wrong after 11 steps: the program's 32 for 8 are exactly enough, because it takes the upper half for old ones |
+| somebody gives up while something is still on the way | | wrong after 35 steps: an old message is taken for a new one. The time-outs must be longer than a question and its answer, and they are |
+| a lost message is not given to another wire | | stuck |
+| the number of the arrived message is not compared | | wrong only where two answering pins hear the same question. That is why no cable test notices when this comparison is left out |
+
+**The fault.** The speed rules have 690 states, and one path ends at speed 0. If a wire loses too much, the asking end says "slower" and puts the ceiling above the present speed. If that very question gets lost, the ceiling stays there, and since the program only asked whether the two are equal, it says "faster" after
+eight good answers, and again, until 1 becomes 0. Two other threads of ours came to the end of this path first: one by reading the program, the other with noisy cables (0 in 3 of 24 runs). The first repair refuses the 0; the model shows that the wrong turn would still be there: the wire gets faster exactly when it should get slower. One word changed
+(`beq` to `bcc`) and no path is wrong any more. The chip was steered down the same path by losing just those frames: the published program goes from 2 to 1 to 0, the repaired one stays at 2. No word was lost by it, the wire only runs too fast and starts again from the slowest speed.
+
+**The model beside the chips**, with the repaired program: 250 fresh runs (50 each: random cables, cables changed while they talk, wires cut for good, hosts that stop reading, heavy spikes) and 50 on the path to the fault. 300 of 300 right, 311,274 steps in 2.2 million visits to a wire, a rule for every one.
+Of 43 kinds of steps in the model the chips met 40. The other three need an answering end that gives up while the next question is still on its way; its time-out, four times as long as the asker's, rules that out.
+
+**Control: one instruction left out, all 407 in turn**, each on the same cable with three changes:
+
+| | the model objects | it does not |
+|---|---|---|
+| the hosts get wrong words | 34 | 12, all at the mailbox, which is not in the model |
+| the hosts wait for ever | 88 | 121 |
+| the hosts notice nothing | 22 | 130 |
+
+So 22 faults are seen that no host would have noticed in this run. The model says nothing when a chip simply stands still, so it replaces no test. The 130 were not looked at one by one.
+
+**Not new.** Tasiran, Yu and Batson did this for the Alpha 21364 processor (DAC 2003): simulation followed by a model, holes in the coverage found, and simulation steered there. Microsoft (CCF, NSDI 2025) and OmniLink (arXiv 2601.11836) do it for software. We found nobody who does it for a program on a protocol chip; the search was short.
+
+Limits: every path is walked only for two pins and two or three messages, not for four and eight; at full size there are the runs and 200,000 random steps each way. Such random steps find 20 numbers instead of 32 wrong, but not 31, which is why the small size with every path is worth more. One direction at a time, which is allowed because no rule of one looks at the other. The model was written by the author of the program, so a wrong idea can be in both.
+The window reads the chip's memory, so this is for simulation, not for a chip on a table.

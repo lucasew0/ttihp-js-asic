@@ -89,14 +89,14 @@ class End:
 
     def heard(self):
         out = []
-        while self.read(R.glob(R.MBOX_STAT)) & 0x80:
+        while len(out) < 64 and self.read(R.glob(R.MBOX_STAT)) & 0x80:
             out.append(self.read(R.glob(R.MBOX)))
         return out
 
 
 class Link:
     def __init__(self, net_a=(0, 1, 2, 3), net_b=(0, 1, 2, 3), rate=(255,) * 4, ppm=0, **k):
-        self.sim, self.n, self.ppm, self.debt = Sim(FILES, "cable_top"), 0, ppm, 0
+        self.sim, self.n, self.ppm, self.debt = self.make(), 0, ppm, 0
         s = self.sim
         s.ui_a = s.ui_b = CSN
         s.rate, s.stuck, s.noise, s.spike, s.hold_b = 0, 0, 0, 0, 0
@@ -111,6 +111,12 @@ class Link:
         self.a.load(0, **k)
         self.start = self.n
 
+    def make(self):
+        return Sim(FILES, "cable_top")
+
+    def tick(self, n):
+        self.sim.clocks(n)
+
     def plug(self, net_a, net_b):
         self.sim.net_a, self.sim.net_b = (sum(v << 3 * i for i, v in enumerate(n)) for n in (net_a, net_b))
 
@@ -123,14 +129,14 @@ class Link:
             k = n
             if self.ppm:
                 k = min(n, max(1, int((1e6 - self.debt) / self.ppm)))
-            self.sim.clocks(k)
+            self.tick(k)
             self.n += k
             n -= k
             self.debt += k * self.ppm
             if self.debt >= 1e6:
                 self.debt -= 1e6
                 self.sim.hold_b = 1
-                self.sim.clocks(1)
+                self.tick(1)
                 self.sim.hold_b = 0
                 self.n += 1
 

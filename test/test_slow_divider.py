@@ -19,6 +19,11 @@ CASES = [
     (32766, 128, True, False, "on the tick", False),
     (32768, 128, True, False, "on the tick", True),
     (65535, 0, True, False, "before the tick", True),
+    # out of range: a write cuts them to 16 bits, which gives 65535, 65535, 32767 and 43691
+    (-1, 128, False, False, None, True),
+    (131071, 128, False, False, None, True),
+    (-32769, 192, True, False, "on the tick", True),
+    (-21845, 128, False, True, "on the tick", True),
 ]
 
 
@@ -35,6 +40,7 @@ async def test_no_short_tick(dut, case):
     except ValueError:
         assert refused, "a good setting was refused"
         return
+    div &= 0xFFFF                                # what the chip was given
     await h.write(R.glob(R.G_PINSEL) + R.uo(0), R.pinsel(0, 0))
 
     async def change():

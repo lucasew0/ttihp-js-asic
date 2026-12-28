@@ -25,6 +25,8 @@ def check_divider(div, frac=0, sscfg=0):
 
     Values as written to E_DIV_INT, E_DIV_FRAC and E_SSCFG. A program that writes these registers itself while
     its engine runs has to keep to the same rule."""
+    if any(type(v) is not int or not 0 <= v <= 0xFFFF for v in (div, frac, sscfg)):
+        raise ValueError("register values are whole numbers from 0 to 65535")     # a write would cut them to 16 bits
     if div == 0xFFFF and frac & 0xFF:
         raise ValueError("divider 65535 with a fraction overflows")
     if frac & FRAC_HALF_IN and div >= 32767:

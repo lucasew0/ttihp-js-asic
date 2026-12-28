@@ -17,7 +17,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
 | `bet/` | Register devices whose answer begins at once, done by the byte-engine alone, to compare with `lookup/` (which uses its device) | | |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
-| `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half --old DIR` | 4 min |
+| `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 
 Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
@@ -26,8 +26,8 @@ For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR 
 
 ## How the proofs work
 
-`model/` describes the chip with its half-clock pins off, and `prove/` compares it with the Verilog in that state;
-`half/` shows what the pins do when they are on.
+`model/` knows the inputs on half clocks, and `prove/` compares them with the Verilog like everything else. What an output pin does on
+the falling edge is not in the model: `half/` tries the pin cell in every state, with every input.
 
 The model knows the guards, the twins, the feeder's lookups and HOLD, the checksum words and the search. Fetching ahead is a matter of
 time only, so it is proved apart, in `fetchahead/`.
@@ -89,9 +89,10 @@ On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`, 1
 | `lookup/`, `twin/`, `feeder/` | 21, 21 and 23 of 47 | 45, 45 and 49 % |
 | Proofs | 46 of 47 | 98 % |
 
-- **The one that everything let pass was a real gap:** the half-clock input on an inverted line. Model and proofs hold the half-clock pins off,
-  and no test had an inverted line there. The chip is right. `test/test_half_in.py` now tries it and refuses the broken chip. So the
-  proofs do not speak for the half-clock pins.
+- **The one that everything let pass was a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
+  model and proofs had left the half-clock pins out. The chip was right. `test/test_half_in.py` now tries it, and the model and the proofs
+  now cover the half-clock inputs, from the pins to the engine. Of 60 further breaks in and around the half-clock logic they and `half/` refuse all;
+  the two half-clock test files alone let 27 pass.
 - In the run the proofs caught 45. One break in a copied flop is refused by a proof that the run had not been told to use for that file
   ("an engine's copies of its pins agree"); the list in `mutate/braavos.toml` now names it.
 

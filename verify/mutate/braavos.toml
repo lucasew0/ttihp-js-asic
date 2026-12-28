@@ -2,7 +2,7 @@
 
 src = "../../src"
 copy = ["src", "sw", "test"]
-files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v", "braavos_store.v"]
+files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v", "braavos_store.v", "braavos_halfedge.v"]
 oracle = "proofs"                # a change that this layer accepts is no change, unless another layer objects
 
 [layers.first8]
@@ -23,7 +23,7 @@ failed = '\bFAIL\s\s|rror: '
 limit = 900
 
 [layers.half]
-title = "Half-clock pins (the golden model leaves them out)"
+title = "Half-clock pins"
 optional = true
 cwd = "{dir}/test"
 prefix = "make -s COCOTB_RESULTS_FILE=h.xml"
@@ -61,6 +61,7 @@ only."braavos_byte_engine.v" = ["fetchahead --src {dir}/src"]
 only."braavos_crc.v" = ["prove --src {dir}/src --jobs 1 --only CRC"]
 only."braavos_host_spi.v" = ["prove --src {dir}/src --jobs 1 --only 'host port'"]
 only."braavos_feeder.v" = ["prove --src {dir}/src --jobs 1 --only feeder"]
+only."braavos_halfedge.v" = ["half --src {dir}/src"]
 failed = '^FAILED|rror'
 limit = 2400
 

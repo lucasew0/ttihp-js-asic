@@ -1,5 +1,5 @@
-"""The chip with its half-clock pins switched off, which is what model/ describes. `half/` proves what the
-switch does; a chip without the half-clock pins passes through unchanged."""
+"""The chip with a plain wire for each half-clock output, as model/ has it: `half/` proves what the pin cell does. Inputs on
+half clocks are in the model; `half=False` switches them off too. A chip without half-clock pins passes through unchanged."""
 
 import os
 import re
@@ -26,9 +26,9 @@ def _load(src, files, top, cut, prefix):
         return Rtl(files + [wire], top, cut=cut, prefix=prefix)
 
 
-def engine(src, cut=(), prefix=""):
+def engine(src, cut=(), prefix="", half=False):
     r = _load(src, ENGINE, "braavos_bit_engine", cut, prefix)
-    return r.fix({n: 0 for n in SWITCHES if n in r.state})
+    return r if half else r.fix({n: 0 for n in SWITCHES if n in r.state})
 
 
 def chip(src, files, top, cut, prefix=""):

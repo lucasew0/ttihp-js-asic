@@ -61,8 +61,10 @@ def slot(src, fixes, manchester):
     a, b = t, u
     for half in range(2 if manchester else 1):
         o_t, a = clock(base, dict(a, dly_cnt=s["dly_cnt"], div_cnt=s["div_cnt"]), {"instr": OUT | 8, "lane_in": 0})
-        o_r, b = clock(base, dict(b, dly_cnt=s["dly_cnt"], div_cnt=s["div_cnt"]),
-                       {"instr": IN | 16, "lane_in": z3.ZeroExt(3, lane(a))})
+        # on half clocks IN reads the line as it was up to a clock ago: it has had its level since then
+        line = z3.ZeroExt(3, lane(a))
+        ago = {"lane_in_h": line} if "lane_in_h" in base.inputs else {}
+        o_r, b = clock(base, dict(b, dly_cnt=s["dly_cnt"], div_cnt=s["div_cnt"], lane_d=line), {"instr": IN | 16, "lane_in": line, **ago})
     sent, got = o_t["tx_crc_v"] == 1, o_r["rx_crc_v"] == 1      # a data bit left / arrived in this slot
     bit = o_r["rx_crc_bit"]
     valid(sent == got, assume)

@@ -21,7 +21,7 @@ REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be
             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
-            ui_early="ui_h1", uio_early="uio_h1", twin_on="tw_on", twin_hold="tw_hold", twin_new="tw_new", twin_differ="tw_bad",
+            ui_early="ui_h1", uio_early="uio_h1", ui_early2="ui_h2", uio_early2="uio_h2", twin_on="tw_on", twin_hold="tw_hold", twin_new="tw_new", twin_differ="tw_bad",
             twin_read="tw_rd", twin_reading="tw_rd_on",
             by_byte1="rd_by_be1", by_byte2="rd_by_be2", by_feeder1="rd_by_f1", by_feeder2="rd_by_f2", value1="rd_q1", value2="rd_q2")
 
@@ -54,7 +54,7 @@ def glue(src, lo, hi):
     queue = z3.And(fed & 0xFF9E == 0x800C)
     assume = [z3.Implies(r.inputs["u_feed.look_req"] == 1, z3.And(r.outputs["u_feed.bus_free"] == 1, r.inputs["u_feed.bus_req"] == 0)),
               z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
-              r.state["rst"] == 0, r.state["ui_n"] == r.state["ui_s1"], r.state["uio_n"] == r.state["uio_s1"], z3.UGE(addr, lo), z3.ULE(addr, hi)]
+              r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
 
     class Blocks:
         engine_read = staticmethod(lambda k, a: C.choose([eng(x, "csr_rdata") for x in range(4)], k))
@@ -117,6 +117,7 @@ def glue(src, lo, hi):
             running = eng(k, "running")
             out_pairs += [
                 (e + "lane_in", g.lanes(eng(k, "lane_in_sel"), uo), o[e + "lane_in"]),
+                (e + "lane_in_h", g.lanes_earlier(eng(k, "lane_in_sel"), uo), o[e + "lane_in_h"]),
                 (e + "instr", i[f"g_store_{k}_.u_store.rdata"], o[e + "instr"]),
                 (e + "csr_we", wr & mine, o[e + "csr_we"]), (e + "csr_re", rd & mine, o[e + "csr_re"]),
                 (e + "csr_addr", a & 31, o[e + "csr_addr"]), (e + "csr_wdata", b.data, o[e + "csr_wdata"]),
@@ -148,8 +149,9 @@ def glue(src, lo, hi):
         register = g.read_register(b, Blocks)
         g.watch(uo, [eng(k, "running") for k in range(4)])
         g.compare(b, [(shown(k), rest(k), eng(k, "csr_rdata"), eng(k, "rx_avail")) for k in range(4)])
-        g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"])
+        g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"], (Sym(r.state["ui_n"]), Sym(r.state["uio_n"])))
         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
+        out_pairs += [("falling edge, ui", i["ui_in"], r.next["ui_n"]), ("falling edge, uio", i["uio_in"], r.next["uio_n"])]
         return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in REGS.items()]
                 + [(f"twin_why{p}", g.twin_why[p], r.next[f"tw_why_{p}_"]) for p in range(2)]
                 + [(f"guard{k}", g.guard[k], r.next[f"grd_{k}_"]) for k in range(4)] + [(f"guard_lanes{k}", g.guard_lanes[k], r.next[f"grd_l_{k}_"]) for k in range(4)]
@@ -160,7 +162,7 @@ def glue(src, lo, hi):
 
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
-    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "twin_read"}
+    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "ui_early2", "uio_early2", "twin_read"}
     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]

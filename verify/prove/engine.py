@@ -26,6 +26,7 @@ CONFIG = {"start": "cfg_start", "wrap_top": "cfg_wrap_top", "wrap_bot": "cfg_wra
           "div_int": "cfg_div_int", "div_frac": "cfg_div_frac", "shift": "cfg_shift", "code": "cfg_code",
           "lane": "cfg_lane", "in0": "cfg_in0", "in1": "cfg_in1", "in2": "cfg_in2", "in3": "cfg_in3",
           "ss": "cfg_ss"}
+HALF = {"half_out": "cfg_half", "late_lanes": "cfg_late", "half_in": "cfg_hin"}        # chips with half-clock pins only
 SLOTS = {"rf_mask": "rf_mask", "rf_match": "rf_match", "rf_ctl": "rf_ctl"}
 
 _cache = {}
@@ -33,7 +34,7 @@ _cache = {}
 
 def load(src):
     if src not in _cache:
-        _cache[src] = pins.engine(src, cut=["braavos_fifo"])
+        _cache[src] = pins.engine(src, cut=["braavos_fifo"], half=True)
     return _cache[src]
 
 
@@ -41,17 +42,21 @@ def state_map(fixes):
     return {**STATE, **ADDED} if fixes else STATE
 
 
+def config_map(regs):
+    return {**CONFIG, **HALF} if "cfg_hin" in regs else CONFIG
+
+
 def model_from(regs, fixes):
     """A model whose registers hold the terms in `regs` (Verilog name -> term)."""
     s = M.State(**{f: Sym(regs[r]) for f, r in state_map(fixes).items()})
-    c = M.Config(**{f: Sym(regs[r]) for f, r in CONFIG.items()},
+    c = M.Config(**{f: Sym(regs[r]) for f, r in config_map(regs).items()},
                  **{f: [Sym(regs[f"{r}_{i}_"]) for i in range(4)] for f, r in SLOTS.items()})
-    return M.Engine(fixes, c, s)
+    return M.Engine(fixes, c, s, "cfg_hin" in regs)
 
 
 def state_pairs(m, regs):
     return ([(f, getattr(m.s, f), regs[r]) for f, r in state_map(m.fixes).items()]
-            + [(f, getattr(m.cfg, f), regs[r]) for f, r in CONFIG.items()]
+            + [(f, getattr(m.cfg, f), regs[r]) for f, r in config_map(regs).items()]
             + [(f"{f}{i}", getattr(m.cfg, f)[i], regs[f"{r}_{i}_"]) for f, r in SLOTS.items() for i in range(4)])
 
 
@@ -73,7 +78,7 @@ def execute(src, fixes, case):
 
     def run():
         m = model_from(r.state, fixes)
-        a = m.step(Sym(instr), Sym(r.inputs["lane_in"]), fifos(r))
+        a = m.step(Sym(instr), Sym(r.inputs["lane_in"]), fifos(r), earlier=Sym(r.inputs["lane_in_h"]) if "lane_in_h" in r.inputs else 0)
         return state_pairs(m, nxt) + [
             ("events", a.events, raised(r)),
             ("tx_pop", a.tx_pop, out["u_txf.pop"]), ("rx_push", a.rx_push, out["u_rxf.push"]),
@@ -146,7 +151,7 @@ def wires_and_reads(src, fixes):
 
 def reset(src, fixes):
     r = load(src)
-    m = M.Engine(fixes)
+    m = M.Engine(fixes, half_pins="cfg_hin" in r.state)
     valid(z3.And([r.subst(t, {"rst": 1}) == v for _, v, t in state_pairs(m, r.next)]))
     return 0
 

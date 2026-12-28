@@ -85,8 +85,19 @@ def levels(packet):
     return out + [SE0, SE0, J]
 
 
-def waveform(packet, **kw):
-    return edges(levels(packet), BIT_NS, **kw)
+def waveform(packet, skew_ns=0.0, eop_ns=None, **kw):
+    """`skew_ns`: both wires are low for so long whenever they change places; a receiver must stand 210 ns (USB 2.0, TLST).
+    `eop_ns`: length of the SE0 at the end; 670 ns must be enough for a receiver (TLEOPR)."""
+    out, was = [], J
+    for t, v in edges(levels(packet), BIT_NS, **kw):
+        if skew_ns and SE0 not in (v, was):
+            out.append((t, SE0))
+            t += skew_ns
+        out.append((t, v))
+        was = v
+    if eop_ns is not None:
+        out[-1] = (out[-2][0] + eop_ns, J)
+    return out
 
 
 @dataclass

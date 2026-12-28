@@ -41,6 +41,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 52 | Two chips that never speak the same protocol twice: a shared key draws a new wire format for every message (960 of them), next to a false message. Somebody on the wires can listen, but what he sends doesn't arrive (97 to 99 %), and nothing of it was believed |
 | 54 | Any cable will do: plug four wires between two chips in any order; one may be broken, two may touch, one may be slow. The chips find out, run each wire as fast as it can take, and lose nothing when one is pulled while they talk (300 of 300 random cables). One wire is enough |
 | 56 | LoRa without a radio: the chip switches one ordinary pin so exactly that an overtone near 900 MHz is a LoRa message. An independent receiver reads it, also in noise, about as well as from a perfect sender (short and middle symbol lengths). Simulation only |
+| 58 | A device that brings its own driver: nobody loads anything into the chip. The first message on the wire is a lesson, the program for the device's own protocol, and from then on the two speak it. 640 random made-up protocols, taught over the wire only: exactly as many right as when a host that knows them loads the program (319 of 320; at the highest speeds 238 of 320), without the lesson none. Lessons with random or harmful content reach nothing but their own engine and wires |
 
 ## Verification ideas we kept
 

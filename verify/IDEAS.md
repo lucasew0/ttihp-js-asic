@@ -1226,3 +1226,40 @@ The repaired programs pass all their old tests, and new random ones: 300 of 300 
 protocol programs at work, with the other side as the judge; the search was short.
 
 Limits: a sample, no proof; one flip at a time; one cable and one set of 12 devices. Flip-flops only, no short pulses in the logic. A value that a host has written and nobody writes again (a register of a device) can't be brought back by anybody but its owner. Simulation only.
+
+### A device that brings its own driver (Dec 28 2026) works, firmware only: 58-own-driver.patch (after 57)
+
+**Idea.** Every protocol emulator is loaded by somebody who knows what will be plugged in. Turn that round: the device knows best how it speaks, so let the device say it. The first message on the wire is a *lesson*, the program for one bit-engine and its settings. The chip takes it from the wire, runs it, and from then on the two speak a protocol that
+nobody else has ever seen. The device needs no more for it than a constant of about 40 bytes and one pin.
+It fits this chip well, since a whole protocol is some 10 to 20 words, and since a bit-engine can do no harm: it has its own store, its own queues, and no way to the memory.
+
+**Built** (`verify/teach/`, 211 words of firmware). Engine 0 listens for lessons all the time: 1.67 Mbit/s, a 0 is a short pulse and a 1 a long one, a CRC-32 runs along in hardware. Engine 1 plays what was learned. A lesson has seven settings, two words that say which wire each lane sees and which it drives, 1 to 32 words of program and the checksum; 14 to 29
+words, 0.15 to 0.3 ms, and 25 us to take it in. Then words go from the wire to the host and back, and another lesson may come at any time. *Safe by its form:* wires are looked up in a table with nothing else in it, so no number means a strange pin, and the wire of the lessons can't be driven at all.
+
+**Test.** Random made-up protocols (`made_up.py`: eight families, random timing, size, polarity, the device talks, listens, or both; the chip's host knows nothing), three messages each, all must be right:
+
+| New random protocols, 320 each | taught over the wire | same program loaded by a host that knows | not taught (it knows another one) |
+|---|---|---|---|
+| shortest pulse 40 to 4,000 ns | 319 | 319 | 0 |
+| shortest pulse 20 to 150 ns | 238 | 238 | 0 |
+
+The same protocols fail both ways: that is the chip's speed, not the teaching.
+
+**What can go wrong** (new random ones each time):
+
+| | |
+|---|---|
+| 300 chips, each with four lessons of random words and a right checksum | nothing outside engine 1 and its wires changed, no strange pin driven, a good device works afterwards: 300 of 300 |
+| control: the firmware does not look at the length of a lesson | noticed in 17 of 37 |
+| 250 lessons with 1, 2, 3, 8 or 40 bits turned over | all refused, all understood when said again |
+| 200 chips, five times each a device pulled in the middle of a lesson or just after it, then another one | 200 right |
+| a device whose clock is off while it gives the lesson, 5 % shaky | right from 10 % fast to 15 % slow, so a cheap oscillator will do |
+
+**What it showed on the way.** After its last bit the wire has to stay low for a moment: a device that rests high looked at once like the mark of the next lesson. A program that listens must count its bits and begin anew by itself, or the end of one message spoils the next (our old test looked at one message only). A message that is longer than the queue may only be started
+when its last word is there too.
+
+**Not new:** drivers stored in the device (US 6,009,480, 6,754,725, 7,613,862; option ROMs of PCI cards), data sheets in a sensor (IEEE 1451), active networks (MIT 1996: packets that bring their program), code packets among the data for a protocol processor (US 7,328,270). In all we read, the bits on the wire themselves keep one fixed format. We found nobody who teaches the
+*wire format*, but the search was short, so no first is claimed. No contest entry that we found has it.
+
+Limits: simulation; the device is a program in Python, not a second chip. Whoever can touch the wire can teach: a checksum is no signature (idea 52 has one). A lesson can still drive its own three wires against somebody else, so resistors belong there. One engine per device; protocols that need the byte-engine (addresses, tables) don't fit into a lesson. A chip with fetch ahead would
+do the fast ones better, as with a host.

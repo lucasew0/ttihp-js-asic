@@ -32,6 +32,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `real/` | Recordings of real devices (sigrok's collection, not in this repo) played into the receive programs, sigrok reads the same; also a serial receiver that outvotes spikes | `python -m pytest real`, `python real/wires.py` | 2 min, 15 min |
 | `never/` | Two chips with a shared key that make up a new wire format for every message; a strict reader that doesn't share their code, and somebody in the middle | `python -m pytest never`, `python never/attacks.py` | 2 min, 1 min |
 | `home/` | Puts a receive program into any inner state, or disturbs the wires once: after how many messages does it read right again? | `python -m pytest home`, `python home/home.py` | 1 min, 10 min |
+| `cable/` | Two chips on four wires plugged in any order, some broken, touching or slow, or pulled while they talk: nothing may be lost | `python -m pytest cable`, `python cable/study.py` | 1.5 min, 2 min |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `unseen/` | Every pair of situations a bit-engine can be in, three times each, in 202 short runs that a solver wrote; proof that the other pairs cannot happen | `python -m pytest unseen`; `python -m unseen` writes the runs again | 2 s, 7 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |

@@ -1070,3 +1070,36 @@ than 66 us ends the byte, and at most one is lost. It still takes the slowest cl
 
 **Not new.** NASA (Malekpour, 2006 to 2008) and the FATAL clocks for chips prove this for clock synchronization, and Schmaltz proved a FlexRay receiver without assuming anything about its registers at the start (arXiv 1103.2246). They prove one fixed circuit. Here it is a test for any program somebody loads, and it is cheap.
 It is sampling, not a proof: "never" means not within 60 messages, and only one engine is disturbed, not the byte-engine, the queues or the settings (for those see "flips" and "queues repair themselves").
+
+### Any cable will do (Dec 28 2026) works, firmware only: 54-any-cable.patch (after 53)
+
+**Idea.** Every protocol says which wire goes where, how fast it runs and what a good wire is. Between two chips whose protocols are programs nobody has to say that. Plug up to four wires in, in any order. One may be broken, one may lie on ground, two may touch, one may be long and slow. The chips find out by themselves,
+run each wire as fast as that wire can take, and when somebody pulls one in the middle of a message, nothing is lost.
+
+**Built** (`verify/cable/`), no chip change, 511 of 512 words. Every pin has a bit-engine of its own, and every wire is a small link by itself: one end asks, the other replies, so it does not matter which pin meets which, and one wire is enough for both directions. A frame is 64 bits: header, two words, CRC-16. A wire
+starts at 0.23 Mbit/s and doubles its speed after eight good answers, up to 7.5; if it loses more than about one in nine it goes back. The byte-engine deals the host's messages out to the wires that answer, takes a message back from a wire that doesn't and gives it to another, and puts everything in order at the other end. A
+dead wire is asked again about every 2 to 3 ms, and only if it is quiet and high, so a pin that touches a busy one stays silent.
+
+| 300 random cables, two crystals up to 200 ppm apart, one good wire of the four at least | right (every word once, whole, in order, both ways) |
+|---|---|
+| any order, up to three wires bad (open, ground, supply, touching), each with its own speed, half of them with spikes | 100 of 100, 44,052 words; first words 1.7 to 3.4 ms after the start |
+| the cable is changed six times while both talk, sometimes all wires are out | 100 of 100, 17,720 words |
+| four good wires, one to three are cut for good in the middle | 100 of 100, 20,076 words |
+
+| what gets through, each way (the chips make up the messages) | Mbit/s |
+|---|---|
+| four good wires, three, two, one | 0.75, 0.76, 0.67, 0.35 |
+| four slow wires (time constant 1.4 us) | 0.23 |
+
+Beyond two wires the byte-engine is the limit, not the wires. A cut makes a pause of 0.4 to 2.5 ms (8 tries).
+
+**Controls**, the same program without one of its ideas: without giving a lost message to another wire 0 of 12 cut cables are right, without the check 3 of 12, without the rule that only one of two touching pins answers 9 of 12. Without "ask only a quiet wire" all 12 are still right, so that rule only spares the pins.
+
+**What the tests found on the way.** One of the first 300 cables failed: three pins on one wire with spikes. The three asked in the same rhythm for ever, and a spike was taken for a start bit, which blocks a slow wire for 0.3 ms. Now each wire has its own rhythm and a start bit is looked at twice. Before that, both ends
+could miss each other for 20 ms because they tried in step. And the cable model had been too kind: a pin won against the supply.
+
+**Not new, and what is.** Links that try out their lanes, their order and their speed are how PCI Express starts, with circuits made for it, and it can drop to fewer lanes. JTAGulator and two entries of this contest find the pins of a debug port by trying. We have not found one between two chips on plain wires by program alone,
+with every wire at its own speed and changes while it runs; the search was short, and no first is claimed.
+
+Limits: simulation with a simple model of a wire (it creeps towards its level; no reflections, no crosstalk). A pin on the supply pulls against it for 3 to 7 % of the time, and outputs can meet for a moment while somebody plugs, so put a resistor of a few hundred ohms into each wire. The other end must run the same program.
+A CRC of 16 bits lets one in 65,536 damaged frames through. The two chips need a common ground.

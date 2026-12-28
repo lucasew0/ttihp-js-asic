@@ -13,6 +13,8 @@ pause of a few milliseconds. Neither its program nor the device has to be change
 
 It is a program, not a circuit: no area, and the byte-engine code is the same on every version of the chip.
 
+![One rescue, recorded in simulation: the device loses its power, the chip restarts it, repeats its settings and hands on the answer](not-today.svg)
+
 ## Wiring
 
 | pin | | |
@@ -45,7 +47,8 @@ data. If the canary is there, the device had not lost its memory before that mom
 
 A power cycle wipes the device, so repeating the journal leaves every setting written exactly once.
 
-The device's own reset command (for example 80 to register 6B) empties the journal, since the computer meant it.
+The device's own reset command (for example 80 to register 6B) empties the journal, since the computer meant it. The chip then
+plants its canary again, which costs one restart.
 
 ## What was tested
 

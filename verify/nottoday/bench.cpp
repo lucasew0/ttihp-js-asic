@@ -196,7 +196,7 @@ int main(int argc, char **argv) {
     ll t = b.now + b.skipped - begin;
     while (!child && k < kills.size() && t >= kills[k].first) {
       if (running >= procs) { wait(0); running--; }
-      if (!fork()) { child = true; killat = t; kind = kills[k].second; again = extra[k]; last = t; for (size_t i = 0; i < again.size(); i += 2) last = std::max(last, t + again[i]); d.kill(kind, 1, b.now + b.skipped); b.lastkill = t; break; }
+      if (!fork()) { child = true; if (b.trace) { b.trace = fopen("/tmp/nt.child", "w"); b.was = ~0u; } killat = t; kind = kills[k].second; again = extra[k]; last = t; for (size_t i = 0; i < again.size(); i += 2) last = std::max(last, t + again[i]); d.kill(kind, 1, b.now + b.skipped); b.lastkill = t; break; }
       running++; k++; }
     if (child && a + 1 < again.size() && t >= killat + again[a]) { d.kill(again[a + 1], 1, b.now + b.skipped); a += 2; }
     if (b.host.done && left < 0) { t_end = t; left = endpause; }

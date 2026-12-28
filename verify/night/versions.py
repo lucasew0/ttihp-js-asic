@@ -8,9 +8,11 @@ ROOT = os.environ.get("NIGHT_VERSIONS", os.path.join(os.path.dirname(REPO), "ver
 OLD = "test test_can test_eth10 test_jtag test_swd test_ps2 test_usb_ls".split()
 SUITES = {
     "merged": (os.path.join(REPO, "test"), OLD + ["test_stuffing"]),
-    "half": ("half/test", OLD + ["test_stuffing", "test_half", "test_half_in"]),
+    "half": ("half/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_slow_divider"]),
     # learner, guards, late flag and fetch ahead on half: the combined chip
     "flgt": ("flgt/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_learn", "test_guard", "test_slow_divider"]),
+    # the second combined chip: undo, twins, checksums and lookups instead of the learner
+    "undotwins": ("undotwins/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_guard", "test_slow_divider"]),
 }
 if os.path.exists(os.path.join(ROOT, "suites.json")):       # more versions: {name: [directory of its tests, [modules]]}
     SUITES |= json.load(open(os.path.join(ROOT, "suites.json")))

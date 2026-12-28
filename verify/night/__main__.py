@@ -31,12 +31,21 @@ KINDS = {
     "gates": ("fuzz -k test_chip", 0.25, 37, 230),
     "dirty": ("fuzz -k test_dirty_start", 1, 6, 270),
 }
-HALF = "half-"          # the same tests on the half-clock chip, with those pins off (as model/ describes it)
-KINDS |= {HALF + k: KINDS[k] for k in ("chip", "engine", "lines", "memories", "writers")}
-SLOTS = [("chip", "half-chip", "engine", "half-engine", "lines", "half-lines", "chip", "half-chip", "memories", "half-memories", "writers",
-          "half-writers"), ("gates", "dirty"), ()]       # (): the other versions
-if not os.path.isdir(os.path.join(versions.ROOT, "half")):
-    SLOTS[0] = tuple(k for k in SLOTS[0] if not k.startswith(HALF))
+# The same tests on other chips: (folder with the Verilog, folder with the tests and the model). The half-clock chip has those pins off,
+# as model/ describes it. The combined chips share the newer model, which knows guards, feeder and undo; the learner stays off.
+CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "undotwins")}
+CHIPS = {c: v for c, v in CHIPS.items() if all(os.path.isdir(os.path.join(versions.ROOT, d)) for d in v if d)}
+SAME = ("chip", "engine", "lines", "memories", "writers")
+KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}
+for c in ("twins", "flgt"):                              # these chips and their model are slower
+    if c in CHIPS:
+        KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.6, 90, 180), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130)}
+KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
+# Every other batch is one of the longer tests, most of them on the newest chips
+ROUND = [k for other in [f"{c}-{k}" for k in SAME[1:] for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]
+often = [k for k in ("twins-parts", "flgt-chip", "chip", "flgt-parts", "twins-chip") if k in KINDS]
+ROUND = [often[i // 2 % len(often)] if k is None else k for i, k in enumerate(ROUND) if k is None or k in KINDS]
+SLOTS = [tuple(ROUND), ("gates", "dirty"), ()]       # (): the other versions
 if not versions.LIST:
     SLOTS.pop()
 
@@ -47,15 +56,18 @@ def command(kind, seed, scale):
     env = dict(os.environ, FUZZ_RANDOM="1", FUZZ_SCALE=str(scale))
     if kind in ("gates", "dirty"):
         env["VERIFY_GATES"] = GATES
-    if kind.startswith(HALF):
-        env["VERIFY_SRC"] = os.path.join(versions.ROOT, "half", "src")
+    src, tests = CHIPS.get(kind.split("-")[0], (None, None))
+    if src:
+        env["VERIFY_SRC"] = os.path.join(versions.ROOT, src, "src")
     return [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--tb=short", f"--hypothesis-seed={seed}",
-            *KINDS[kind][0].split()], env, VERIFY
+            *KINDS[kind][0].split()], env, os.path.join(versions.ROOT, tests, "verify") if tests else VERIFY
 
 
 def version(cwd):
     """The commit of the chip under test. For the merged chip that is the last one that touched its Verilog."""
     src = [] if cwd != VERIFY and "merged" not in os.path.realpath(cwd) else ["--", os.path.join(os.path.dirname(VERIFY), "src")]
+    if os.path.dirname(cwd) == versions.ROOT:
+        src = ["--", "src"]
     return subprocess.run(["git", "log", "-1", "--format=%h", *src], cwd=cwd, capture_output=True, text=True).stdout.strip()
 
 
@@ -122,7 +134,7 @@ class Night:
                 open(out, "w").write(f"python -m night --again {kind} {seed} {scale}\n\n" + open(tmp).read())
             os.remove(tmp)
             self.note(kind=kind, seed=seed, scale=scale, result=result, examples=examples, seconds=round(time.time() - t),
-                      tests=self.commit, chip=version(os.path.join(versions.ROOT, "half") if kind.startswith(HALF) else cwd), at=time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))
+                      tests=self.commit, chip=version(os.path.join(versions.ROOT, CHIPS[kind.split("-")[0]][0]) if kind.split("-")[0] in CHIPS else cwd), at=time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))
             if result == "FAILED":
                 print("FAILED", kind, seed, flush=True)
 

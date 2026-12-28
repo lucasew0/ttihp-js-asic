@@ -185,7 +185,7 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_oe    [0:3];
   wire [3:0]  e_lout  [0:3];
   wire [3:0]  e_loe   [0:3];
-  wire [3:0]  e_low   [0:3];
+  wire [3:0]  h_out   [0:3], h_oe [0:3], h_uo [0:3], e_od [0:3], e_pp [0:3];    // the same in parts, see the engine
   wire [3:0]  e_loe0  [0:3];
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
@@ -229,7 +229,7 @@ module tt_um_lucasew0_braavos (
                    | grd_go[me]
                    ), .g_stop(g_stop[me]),
           .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_low(e_low[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .half_out(h_out[ge]), .half_oe(h_oe[ge]), .half_uo(h_uo[ge]), .lane_od(e_od[ge]), .lane_pp(e_pp[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
           .rx_head(f_head[9*ge +: 9]), .rx_take(f_take[me]), .tx_clear(f_clear[me]), .tx_put(f_put[me]), .tx_answer(bus_rdata),
@@ -256,7 +256,7 @@ module tt_um_lucasew0_braavos (
            txs_v[A], rxs_v[A], tx_keep[A], rx_keep[A], tx_undo[A], rx_undo[A], tx_lvl[3*A +: 3], rx_lvl[3*A +: 3], {9{e_rxa[A]}} & f_head[9*A +: 9]} !=
           {e_pc[B], e_running[B], e_irq[B], e_rxa[B], e_txs[B], tx_v[B], tx_v[B] & tx_b[B], rx_v[B], rx_v[B] & rx_b[B], ini_tx[B], ini_rx[B],
            txs_v[B], rxs_v[B], tx_keep[B], rx_keep[B], tx_undo[B], rx_undo[B], tx_lvl[3*B +: 3], rx_lvl[3*B +: 3], {9{e_rxa[B]}} & f_head[9*B +: 9]},
-          {e_out[A], e_oe[A], e_low[A], e_lout[A], e_loe0[A], e_isel[A]} != {e_out[B], e_oe[B], e_low[B], e_lout[B], e_loe0[B], e_isel[B]}};
+          {e_out[A], e_oe[A], h_uo[A] | ~e_od[A] & ~e_pp[A], e_lout[A], e_loe0[A], e_isel[A]} != {e_out[B], e_oe[B], h_uo[B] | ~e_od[B] & ~e_pp[B], e_lout[B], e_loe0[B], e_isel[B]}};
     end
   endgenerate
   integer ti;
@@ -287,24 +287,25 @@ module tt_um_lucasew0_braavos (
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
   reg  [4:0]  pinsel [0:13];
-  wire [15:0] all_out  = {e_out[3], e_out[2], e_out[1], e_out[0]};
-  wire [15:0] all_oe   = {e_oe[3],  e_oe[2],  e_oe[1],  e_oe[0]};
-  wire [15:0] all_low  = {e_low[3], e_low[2], e_low[1], e_low[0]};
+  wire [15:0] all_out  = {h_out[3], h_out[2], h_out[1], h_out[0]};
+  wire [15:0] all_oe   = {h_oe[3],  h_oe[2],  h_oe[1],  h_oe[0]};
+  wire [15:0] all_uo   = {h_uo[3],  h_uo[2],  h_uo[1],  h_uo[0]};
+  wire [15:0] all_od   = {e_od[3],  e_od[2],  e_od[1],  e_od[0]};      // open drain
+  wire [15:0] all_pp   = {e_pp[3],  e_pp[2],  e_pp[1],  e_pp[0]};      // always driven
   wire [15:0] all_held = ~{grd_m[3], grd_m[2], grd_m[1], grd_m[0]};  // lanes no guard has taken off
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
-      // Everything that stands still during a transfer comes first (which lane, enabled, guard), so
+      // Everything that stands still during a transfer comes first (which lane, how it drives, guard), so
       // that a lane has only braavos_pick between its half-clock flops and the pin.
       wire [15:0] sel = {15'd0, pinsel[gp][4]} << pinsel[gp][3:0];
       if (gp < 8) begin : g_io
-        braavos_pick u_out (.sel(sel),            .in(all_out), .y(uio_out[gp]));
-        braavos_pick u_oe  (.sel(sel & all_held), .in(all_oe),  .y(uio_oe[gp]));
+        braavos_pick #(.ALSO(0)) u_out (.sel(sel & ~all_od), .in(all_out), .also(1'b0), .y(uio_out[gp]));
+        braavos_pick u_oe (.sel(sel & all_held & all_od), .in(all_oe), .also(|(sel & all_held & all_pp)), .y(uio_oe[gp]));
       end else begin : g_o
         // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
-        wire low;
-        braavos_pick u_low (.sel(sel & all_held), .in(all_low), .y(low));
-        assign uo_proto[gp-8] = pinsel[gp][4] & ~low;
+        wire [15:0] drives = sel & all_held & (all_od | all_pp);
+        braavos_pick u_uo (.sel(drives), .in(all_uo), .also(pinsel[gp][4] & ~|drives), .y(uo_proto[gp-8]));
       end
     end
   endgenerate

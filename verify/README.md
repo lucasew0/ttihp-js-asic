@@ -28,7 +28,8 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 
 Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
-`VERIFY_V01=1` for the chip as it was at a477263.
+`VERIFY_V01=1` for the chip as it was at a477263. `VERIFY_GATES=netlist.nl.v` runs `fuzz/` and the other tests that look at the
+chip from outside on the gates of a finished layout, without delays (`gates/cells.v`).
 
 ## How the proofs work
 

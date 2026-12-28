@@ -1,4 +1,5 @@
-"""Which chip is under test. VERIFY_SRC: directory of the Verilog; VERIFY_V01=1: the chip before the fixes."""
+"""Which chip is under test. VERIFY_SRC: directory of the Verilog; VERIFY_V01=1: the chip before the fixes.
+VERIFY_GATES: netlist of a finished layout, for everything that looks at the chip from outside."""
 
 import os
 
@@ -18,6 +19,8 @@ SEARCH = int("SEARCH" in open(CHIP[5]).read())         # CRC1 can look for a fli
 AHEAD = int("input  wire        fast" in open(CHIP[4]).read())    # the byte-engine can fetch ahead
 HAS_TWINS = "tw_on" in open(CHIP[0]).read()
 EXTRAS = "tx_sum" in open(CHIP[1]).read()               # feeder, KEEP and UNDO, checksum bits in the engine
+if "VERIFY_GATES" in os.environ:        # the netlist of a finished layout instead of the Verilog that it was made from
+    CHIP = [os.environ["VERIFY_GATES"], os.path.join(ROOT, "verify", "gates", "cells.v"), CHIP[-1]]
 
 # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
 # FUZZ_FIRST=1 stops at the first failure without looking for the smallest one (for mutation testing)

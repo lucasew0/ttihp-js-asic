@@ -30,6 +30,10 @@ def _ports(files, top):
         if p.group(1):
             way, width = p.group(1), int(p.group(2) or 0) + 1
         out.append((p.group(3), way, width))
+    if out[0][1] is None:               # a netlist lists the names only and says the rest in the body
+        body = text[m.end():text.index("endmodule", m.end())]
+        said = {n: (w, int(h or 0) + 1) for w, h, n in re.findall(r"^\s*(input|output)\s+(?:\[(\d+):0\]\s*)?(\w+)\s*;", body, re.M)}
+        out = [(n, *said[n]) for n, _, _ in out]
     return out
 
 

@@ -47,7 +47,7 @@
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.2,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.3,
 
   "//": "Repair slow edges and overloaded wires again after global routing, which takes detours that the repair",
   "//": "before it can't know: 5 wires over their load limit without this step, none with it.",
@@ -60,7 +60,7 @@
   "GRT_RESIZER_ALLOW_SETUP_VIOS": true,
 
   "//": "Antenna repair after routing adds diodes, routes again and checks again. With the default 3 rounds it went",
-  "//": "from 42 faults to 2, 1 and 1, and stopped there. It ends by itself when nothing is left to repair.",
+  "//": "from 42 faults to 2, 1 and 1, and stopped there. All rounds run, also when a round finds nothing left to repair.",
   "DRT_ANTENNA_REPAIR_ITERS": 10,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",

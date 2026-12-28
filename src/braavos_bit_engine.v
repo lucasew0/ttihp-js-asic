@@ -37,10 +37,13 @@ module braavos_bit_engine (
     // Lanes (lane_in is synchronised, before per-lane inversion)
     input  wire [3:0]  lane_in,
     input  wire [3:0]  lane_in_h,   // the same pins half a clock earlier
-    output wire [3:0]  lane_out,
-    output wire [3:0]  lane_oe,
-    output wire [3:0]  lane_low,    // lane is driven low: all the output-only pins need, from flops of their own,
-                                    // since half a clock is short for reaching 14 pins from one pair
+    output wire [3:0]  lane_out,    // what the lane shows the outside. Only the twins compare these: the pins themselves
+    output wire [3:0]  lane_oe,     // take the parts below, so that no gate stands behind the half-clock flops
+    output wire [3:0]  half_out,    // may move on the falling edge: the level, the open-drain enable, and the level for
+    output wire [3:0]  half_oe,     // the output-only pins. Each has flops of its own, since half a clock is short for
+    output wire [3:0]  half_uo,     // reaching 14 pins from one pair
+    output wire [3:0]  lane_od,     // stand still during a transfer: open drain,
+    output wire [3:0]  lane_pp,     // always driven
     output wire [3:0]  loop_out,    // lane_out and lane_oe without half-clock delays: the chip's own
     output wire [3:0]  loop_oe,     // inputs listen to these, so that they keep a whole clock
     output wire [19:0] lane_in_sel,
@@ -159,7 +162,7 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   wire [3:0] l_od, l_invo, l_invi, l_oe;
   reg  [3:0] lane_n;
-  wire [3:0] lane_pin, lane_pin_e, lane_pin_b;      // lane_val as the pin shows it, up to half a clock later: three copies, the first and last turned over by l_invo
+  wire [3:0] lane_pin, lane_pin_e, lane_pin_b;      // lane_val as the pin shows it, up to half a clock later: three copies, the first and last turned over by l_invo, the second always
   wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_n;
   genvar gi;
   generate
@@ -168,17 +171,21 @@ module braavos_bit_engine (
       assign l_invo[gi]   = cfg_lane[4*gi + 1];
       assign l_invi[gi]   = cfg_lane[4*gi + 2];
       assign l_oe[gi]     = cfg_lane[4*gi + 3];
-      assign lane_oe[gi]  = l_od[gi] ? ~lane_pin_e[gi] : l_oe[gi];
+      assign lane_oe[gi]  = l_od[gi] ? lane_pin_e[gi] : l_oe[gi];
       assign lane_out[gi] = l_od[gi] ? 1'b0 : lane_pin[gi];
-      assign lane_low[gi] = (l_od[gi] | l_oe[gi]) & ~lane_pin_b[gi];
       assign loop_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
       assign loop_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
       wire late_n1 = cfg_late[gi] | (cfg_half & frac_acc[7]);
       braavos_halfedge u_half   (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(l_invo[gi]), .pin(lane_pin[gi]));
-      braavos_halfedge u_half_e (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(1'b0), .pin(lane_pin_e[gi]));
+      braavos_halfedge u_half_e (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(1'b1), .pin(lane_pin_e[gi]));
       braavos_halfedge u_half_b (.clk(clk), .rst(rst), .next(lane_d_n[gi]), .level(lane_val[gi]), .late(late_n1), .inv(l_invo[gi] & ~l_od[gi]), .pin(lane_pin_b[gi]));
     end
   endgenerate
+  assign half_out = lane_pin;
+  assign half_oe  = lane_pin_e;
+  assign half_uo  = lane_pin_b;
+  assign lane_od  = l_od;
+  assign lane_pp  = l_oe & ~l_od;
   wire [3:0] lin   = lane_in ^ l_invi;
   wire [3:0] lin_h = lane_in_h ^ l_invi;
   // What IN reads. On half clocks the sample is a clock old, so that the half clock before and after the

@@ -13,6 +13,7 @@ host SPI port.
 | `test_jtag.py` | JTAG: listen at 1 and 5 MHz, act as a target (TAP with IDCODE, BYPASS and a user register), act as the probe |
 | `test_swd.py` | Serial Wire Debug: listen at 1 and 5 MHz, act as a target (a debug port that a probe identifies and powers up), act as the probe |
 | `test_half.py`, `test_half_in.py` | Pin edges and samples on half clocks |
+| `test_parts.py` | One short test for each later part, also on the gates: lookup, KEEP and UNDO, checksums, twins, search, guards, fetch ahead, LATE |
 | `test_ps2.py` | PS/2: listen both ways, act as a keyboard, act as the host |
 | `test_models.py` | the line models below, with pytest and no simulator |
 
@@ -24,7 +25,7 @@ make                                              # everything, about eight minu
 make COCOTB_TEST_MODULES=test_can                 # one protocol
 make COCOTB_TEST_MODULES=test_can COCOTB_TEST_FILTER=arbitration
 python -m pytest test_models.py                   # the models
-make GATES=yes                                    # gate level: test.py only by default
+make GATES=yes                                    # gate level: the basic tests and test_parts.py by default
 ```
 
 `sudo apt install sigrok-cli` adds a second opinion on the USB, CAN, JTAG, SWD and PS/2 waveforms; without it those

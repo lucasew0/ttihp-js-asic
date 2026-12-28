@@ -54,7 +54,7 @@ def glue(src, lo, hi):
     queue = z3.And(fed & 0xFF9E == 0x800C)
     assume = [z3.Implies(r.inputs["u_feed.look_req"] == 1, z3.And(r.outputs["u_feed.bus_free"] == 1, r.inputs["u_feed.bus_req"] == 0)),
               z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
-              r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
+              r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)] + [t for k in range(4) for t in pins.parts(r.inputs, f"g_eng_{k}_.u_eng.")]
 
     class Blocks:
         engine_read = staticmethod(lambda k, a: C.choose([eng(x, "csr_rdata") for x in range(4)], k))
@@ -174,13 +174,16 @@ def reset(src):
 
 
 def low(src):
-    """A lane is driven low where it is enabled and its level is 0, and it is heard the way it is driven. run_store
+    """The parts of a lane that go to the pins mean the same as the lane, and it is heard the way it is driven. run_store
     is running, by a flop of its own that is always the opposite of run."""
     r = pins.engine(src, cut=["braavos_fifo"])
     o, opposite = r.outputs, lambda at: at["halt_s"] == ~at["run"]
     valid(opposite({n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}))
     valid(z3.And(opposite(r.next), o["run_store"] == o["running"]), [opposite(r.state)])
-    valid(z3.And([o["lane_low"] == o["lane_oe"] & ~o["lane_out"]] + [o["loop_" + n] == o["lane_" + n] for n in ("out", "oe")]))
+    valid(z3.And([o["loop_" + n] == o["lane_" + n] for n in ("out", "oe")]))
+    od, pp = o["lane_od"], o["lane_pp"]
+    valid(z3.And(pins.parts(o, "") + [~od & o["half_out"] == ~od & o["lane_out"], od & o["half_oe"] == od & o["lane_oe"],
+                                      (od | pp) & ~o["half_uo"] == o["lane_oe"] & ~o["lane_out"]]))
     return 0
 
 
@@ -196,7 +199,7 @@ def twins(src):
         asked = [n[len(e(a)):] for n in r.outputs if n.startswith(e(a))]
         assert len(answers) > 10 and len(asked) > 8
         same = [r.inputs[e(a) + n] == r.inputs[e(b) + n] for n in answers] + [r.inputs[store(a) + "rdata"] == r.inputs[store(b) + "rdata"]]
-        assume = [on == 1, r.state["rst"] == 0]
+        assume = [on == 1, r.state["rst"] == 0] + pins.parts(r.inputs, e(a)) + pins.parts(r.inputs, e(b))
         valid(z3.And([r.outputs[e(a) + n] == r.outputs[e(b) + n] for n in asked]
                      + [r.outputs[store(a) + n] == r.outputs[store(b) + n] for n in ("we", "waddr", "wdata", "raddr")]), assume + same)
         bad = z3.Extract(a // 2, a // 2, r.next["tw_bad"])

@@ -31,11 +31,24 @@ def engine(src, cut=(), prefix="", half=False):
     return r if half else r.fix({n: 0 for n in SWITCHES if n in r.state})
 
 
+def parts(i, e):
+    """What always holds between the parts of an engine's lanes (prove/top.py: low). `i`: name -> term, `e`: the engine's prefix"""
+    if e + "lane_od" not in i:
+        return []
+    od, pp, out, oe = (i[e + n] for n in ("lane_od", "lane_pp", "lane_out", "lane_oe"))
+    return [od & pp == 0, od & out == 0, oe & ~od == pp]
+
+
 def chip(src, files, top, cut, prefix=""):
     """The top level around engines that are cut out: with the switches off, the pins as the chip hears them
     are the pins (`half/` proves this for the engine)."""
     r = _load(src, files, top, cut, prefix)
     twice = {n: r.inputs[n.replace(".loop_", ".lane_")] for n in r.inputs if ".loop_" in n}
     twice.update({n: r.inputs[n[:-3] + "oe"] & ~r.inputs[n[:-3] + "out"] for n in r.inputs if n.endswith(".lane_low")})     # prove/top.py: low
+    for e in {n[:-len("half_out")] for n in r.inputs if n.endswith(".half_out")}:       # the lanes in parts: anything at all where a part doesn't count
+        i = lambda n: r.inputs[e + n]
+        either = lambda od, a, b: (od & a) | (~od & b)
+        twice.update({e + "half_out": either(i("lane_od"), i("half_out"), i("lane_out")), e + "half_oe": either(i("lane_od"), i("lane_oe"), i("half_oe")),
+                      e + "half_uo": either(i("lane_od"), ~i("lane_oe"), either(i("lane_pp"), i("lane_out"), i("half_uo")))})
     twice.update({n: r.inputs[n.replace("run_store", "running")] for n in r.inputs if n.endswith(".run_store")})
     return r.fix(twice)

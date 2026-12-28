@@ -38,12 +38,13 @@ endmodule
 
 /*
  * One of 16 lanes for one pin: `sel` is one-hot or all zero and stands still, `in` may move on the
- * falling edge. Fixed cells, because synthesis does not know that this path has half a clock only
+ * falling edge. `also` stands still too: the pin is 1 whatever the lanes do. Fixed cells, because synthesis does not know that this path has half a clock only
  * and builds a chain of up to seven gates.
  */
-module braavos_pick (
+module braavos_pick #(parameter ALSO = 1) (
     input  wire [15:0] sel,
     input  wire [15:0] in,
+    input  wire        also,
     output wire        y
 );
 `ifdef SCL_sg13cmos5l_stdcell
@@ -58,8 +59,17 @@ module braavos_pick (
       sg13cmos5l_nand4_1 u_q (.A(p[4*i]), .B(p[4*i+1]), .C(p[4*i+2]), .D(p[4*i+3]), .Y(q[i]));
     end
   endgenerate
-  sg13cmos5l_or2_2 u_y (.A(q[0]), .B(q[1]), .X(y));
+  // A strong last cell: the wire to the pin is up to half a chip long
+  wire n;
+  generate
+    if (ALSO) begin : g_also
+      sg13cmos5l_nor3_2 u_n (.A(also), .B(q[0]), .C(q[1]), .Y(n));
+    end else begin : g_n
+      sg13cmos5l_nor2_2 u_n (.A(q[0]), .B(q[1]), .Y(n));
+    end
+  endgenerate
+  sg13cmos5l_inv_8 u_y (.A(n), .Y(y));
 `else
-  assign y = |(sel & in);
+  assign y = |(sel & in) | (ALSO & also);
 `endif
 endmodule

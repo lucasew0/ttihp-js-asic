@@ -45,6 +45,7 @@ L1:     .word 0
 L2:     .word 0
 L3:     .word 0
 L4:     .word 0
+L5:     .word 0
 MASK:   .word 0xFF
 
 ; ==== wire calls on the device's side, link r6. Result in r1, minus when nothing came
@@ -188,6 +189,8 @@ rnd1:   waitev EV_TIMER
 
 ; ==== the same in the middle of a write, which is then taken up again where it was
 reopen: st r7, [r0+L4]
+        ldi r1, 3
+ropen0: st r1, [r0+L5]
         ld r1, [r0+TS]
         call healto
         bne ropen1
@@ -195,6 +198,11 @@ reopen: st r7, [r0+L4]
         ld r1, [r0+JEND]
         st r1, [r0+END]
         call say
+        beq ropen1
+        ld r1, [r0+L5]          ; it died again just now
+        addi r1, r1, -1
+        bne ropen0
+        addi r1, r0, -1
 ropen1: ld r7, [r0+L4]
         or r1, r1
         ret

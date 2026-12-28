@@ -69,9 +69,17 @@ def world(seed, kind):
     return rng, o
 
 
+def canary(kind, o):
+    """has to differ from what the register holds after power-up"""
+    g = (golden.Registers if kind == "regs" else golden.Banks)(o["seed"])
+    reg, val = CANARY[kind]
+    g.ptr = reg
+    return reg, val ^ 0xFF if g.read(1) == [val] else val
+
+
 def expect(kind, o, script):
     g = (golden.Registers if kind == "regs" else golden.Banks)(o["seed"])
-    g.write(list(CANARY[kind]))
+    g.write(list(canary(kind, o)))
     g.ptr = 0
     return golden.transcript(g, script, o["nack"] - 1 if "nack" in o else None)
 
@@ -120,7 +128,7 @@ def one(a):
         kind, rng = "regs", random.Random(1)
         o = dict(type=0, seed=7, half=75, rise=18, stretch=0, dip=0, boot=20000)
     script = job(rng, kind, 14 if what == "sweep" else rng.randrange(4, 14))
-    im = lib.chips.image(chip, canary=CANARY[kind], mode=int(kind == "regs"), beat=4, tries=12, core=core)
+    im = lib.chips.image(chip, canary=canary(kind, o), mode=int(kind == "regs"), beat=4, tries=12, core=core)
     want = expect(kind, o, script)
     o.update(endpause=2000000, limit=limit)
     base = lib.run(exe, im, script, **o)[0]
@@ -136,9 +144,9 @@ def one(a):
     elif what == "again":
         once = [(rng.randrange(base["end"] + 3000), rng.choice([1, 2, 6])) for _ in range(16)]
         for r in lib.run(exe, im, script, sorted(once), **o):       # how long did the rescue hold the computer?
-            if r["kill"] >= 0:                                        # half the time: hit its last millisecond, the replay
+            if r["kill"] >= 0:                                        # mostly hit its end, where the settings are repeated
                 end = max(r["stretch"], 60000)
-                kills.append((r["kill"], r["kind"], rng.randrange(end - 60000, end) if rng.random() < .5 else rng.randrange(end), 2))
+                kills.append((r["kill"], r["kind"], end - rng.randrange(rng.choice([6000, 6000, 60000, end])), 2))
     kills.sort()
     bad, n = [], collections.Counter()
     if (base["log"], base["regs"]) != want or base["saves"] or base["cycles"]:

@@ -58,20 +58,21 @@ with a device that never fails, and the device must end with the same registers.
 
 Results so far (a longer run is going on, its numbers will replace these):
 
-- Random jobs: 408 broken runs on four versions of the chip (combined, half-clock, v0.1 and the VLIW v0.3.5), none differs.
-- A second failure during the rescue from the first: 170 runs, none differs.
-- 60 random jobs without a failure: nothing restarted, none differs.
+- Random jobs: 1,020 broken runs on the VLIW chip. Two differed. One was a wrong setting in the test (the canary's value was
+  by chance the same as the register's value after power-up), one a mistake in the program, see below.
+- A second failure while the chip is busy with the first, aimed at the last moments of the rescue: 408 runs, none differs.
 - Two I2C cores written by somebody else (Forencich's `i2c_master` and `i2c_slave`) with the chip between them: 8 of 8.
 - Device away for longer than the chip is willing to wait: 128 runs. The computer always gets an error, never a hang, and
   everything that was acknowledged is in the device in the end.
-- Motion sensor, broken 84 times while a program reads it (`demo.py`): without the chip the program notices 78 of the 84,
-  and 359 of 1,008 readings are lost or wrong. With the chip: 0 and 0.
+- Motion sensor, broken 84 times while a simple program reads it (`demo.py`): without the chip all 84 failures reach the
+  program, and 408 of 1,008 readings are lost or wrong. With the chip: 0 and 0.
 
 To repeat it: `cd verify/nottoday; python3 demo.py; python3 campaign.py random 0 40; python3 mutants.py`, and after
 `verify/cores/fetch.sh` also `python3 outside.py`. `test/test_nottoday.py` is the short version in the chip's own tests.
 
-Two mistakes in the program came to light this way and are fixed: a lone register number 0 emptied the journal, and a
-reading that ended before its first byte made the next one hang.
+Three mistakes in the program came to light this way and are fixed: a lone register number 0 emptied the journal; a
+reading that ended before its first byte made the next one hang; and a device that died a second time, in the last
+fraction of a millisecond of its rescue and in the middle of a write, had that write refused.
 
 ## Limits
 
@@ -82,8 +83,9 @@ reading that ended before its first byte made the next one hang.
 - **Not for writes with an effect outside the device's registers**: EEPROM cells, a motor step, "send now". They would be
   done again. Also not for registers that change when they are read, such as FIFO ports, because the chip reads ahead.
 - **It needs a register to spare for the canary.** Without one it still mends a device that is silent or hangs, but it
-  cannot see that a device has lost its settings while it kept answering.
-- **The journal has 80 words**, about 40 single settings. A newer write to the same registers replaces the older one.
+  cannot see that a device has lost its settings while it kept answering. The canary's value must differ from what that
+  register holds after power-up.
+- **The journal has 70 words**, about 35 single settings. A newer write to the same registers replaces the older one.
   When it is full, the chip refuses the write instead of forgetting something silently.
 - **I2C, one device, up to 400 kbit/s.** The method needs only that the chip can make the computer wait. SPI has no way
   to do that; UART and Modbus would need a program of their own.

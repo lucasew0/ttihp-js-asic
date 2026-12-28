@@ -12,6 +12,7 @@ M = {
     "journal not repeated": ("        ld r3, [r0+JOUR]\n        call say\n", "        ld r3, [r0+KEEP]\n        addi r3, r3, -2\n        ld r1, [r0+KEEP]\n        st r1, [r0+END]\n        call say\n"),
     "canary not asked after the journal was repeated": ("        jal r6, dstop\n        call canary\n        beq heal4\n", "        jal r6, dstop\n        b heal4\n"),
     "open write not repeated": ("        bne ropen1\n        ld r3, [r0+TS]\n", "        bne ropen1\n        ld r3, [r0+JEND]\n"),
+    "a second failure at the end of a rescue": ("        ldi r1, 3\nropen0:", "        ldi r1, 1\nropen0:"),
     "power never cut": ("        ldi r2, D_DARK ", "        ldi r2, D_STOP ;"),
     "bus lines not pulled low while the power is off": ("dark:   set l0=0 l1=0 l2=0", "dark:   set l0=1 l1=1 l2=0"),
     "only one power cycle": ("heal0:  ld r1, [r0+TRIES]\nheal2:", "heal0:  ldi r1, 1\nheal2:"),
@@ -34,7 +35,8 @@ def main():
             f.flush()
             print("===", name, flush=True)
             try:
-                bad = campaign.main(["random", "0", "12", "--core", f.name, "--stop", "--limit", "60000000"])
+                bad = campaign.main(["random", "0", "12", "--core", f.name, "--stop", "--limit", "60000000"]) \
+                    or campaign.main(["again", "0", "8", "--core", f.name, "--stop", "--limit", "60000000"])
             except RuntimeError as e:
                 bad = [e]
                 print("   does not even start:", str(e).strip()[:80])

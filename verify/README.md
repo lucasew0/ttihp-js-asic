@@ -15,6 +15,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `twin/` | Turns over single bits while twin engines work, and counts what they notice | `python -m pytest twin` | 2 min |
 | `cable/` | Two chips on four wires plugged in any order, some broken, touching or slow, or pulled while they talk: nothing may be lost. With fetch ahead; `CABLE_SLOW=1` without | `python -m pytest cable`, `python cable/study.py` | 2.5 min, 3 min |
 | `paths/` | The rules of the link in `cable/` as a small model: every path it allows, and the model walking beside the two chips | `python -m pytest paths`, `python paths/rules.py`, `python paths/speeds.py`, `python paths/study.py` | 3.5 min, 5 s, 1 s, 3 min |
+| `radio/` | LoRa messages from an ordinary output pin, read by an independent LoRa receiver (gr-lora_sdr, see `radio/judge.py`). With fetch ahead; `RADIO_SLOW=1` without | `python -m pytest radio`, `python radio/study.py` | 3 min, 1 min |
 | `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |
 | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
 | `bet/` | Register devices whose answer begins at once, done by the byte-engine alone, to compare with `lookup/` (which uses its device) | | |

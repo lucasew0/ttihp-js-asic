@@ -136,6 +136,8 @@ def feeder(src, phase):
     for memory or a queue that is ready; with every channel off it asks for nothing and stays off until it is started.
     A lookup uses a received word only if there is one, and its answer comes two clocks after the question."""
     r = load(src, "braavos_feeder")
+    if "look_free" in r.inputs:                 # without a learner these two are the same (prove/top.py)
+        r.fix({"look_free": r.inputs["bus_free"]})
     i, s, o = named(r), r.state, r.outputs
     bits = lambda at, v, k: z3.Extract(k, k, at[v]) if v in at else at[f"{v}_{k}_"]
     cells = lambda at: {f: [bits(at, v, k) for k in range(CHANNELS)] for f, v in FEEDER.items()}
@@ -185,6 +187,8 @@ def feeder(src, phase):
 def jobs(src):
     out = [("FIFO", fifo, (src,)), ("CRC unit", crc, (src,)), ("host port", host, (src,))]
     out += [(f"feeder: {n}", feeder, (src, k)) for k, n in enumerate(("pick", "read", "wait", "write"))]
+    if "have" in load(src, "braavos_byte_engine").state:         # it fetches ahead: `python -m fetchahead` compares it with the model
+        return out
     out += [(f"byte-engine: {n}", byte_engine, (src, 2, k)) for k, n in enumerate(OPS)]
     return out + [(f"byte-engine: {n} phase", byte_engine, (src, k, None)) for k, n in
                   ((0, "fetch"), (1, "fetch wait"), (3, "bus"), (4, "bus wait"), (5, "sleep"))]

@@ -96,6 +96,7 @@ def glue(src, lo, hi):
             ("byte valid", g.read2 & g.by_byte2, o["u_be.bus_rvalid"]), ("byte data", data, o["u_be.bus_rdata"]),
             ("feeder valid", g.read2 & g.by_feeder2, o["u_feed.bus_rvalid"]), ("feeder data", data, o["u_feed.bus_rdata"]),
             ("feeder free", (host.req | byte.req) ^ 1, o["u_feed.bus_free"]),
+            ("feeder look free", (host.req | byte.req) ^ 1, o["u_feed.look_free"]),
             ("feeder space", sum(eng(k, "tx_space") << k for k in range(4)), o["u_feed.tx_space"]),
             ("feeder avail", sum(eng(k, "rx_avail") << k for k in range(4)), o["u_feed.rx_avail"]),
             ("feeder we", wr & is_(a >> 4, C.FEEDER >> 4), o["u_feed.csr_we"]), ("feeder reg", a & 15, o["u_feed.csr_addr"]),
@@ -181,6 +182,36 @@ def low(src):
     return 0
 
 
+def twins(src):
+    """Copies get the same as their originals on every input, so two that agree go on agreeing; whatever then
+    leaves one and not the other is noticed; and a pair in reset has let go of its pins a clock later."""
+    r = load(src, BLOCKS + MEMORIES)
+    for a, b in ((0, 1), (2, 3)):
+        on, old, new = (z3.Extract(a // 2, a // 2, r.state[n]) for n in ("tw_on", "tw_bad", "tw_new"))
+        e = lambda k: f"g_eng_{k}_.u_eng."
+        store = lambda k: f"g_store_{k}_.u_store."
+        answers = [n[len(e(a)):] for n in r.inputs if n.startswith(e(a))]
+        asked = [n[len(e(a)):] for n in r.outputs if n.startswith(e(a))]
+        assert len(answers) > 10 and len(asked) > 8
+        same = [r.inputs[e(a) + n] == r.inputs[e(b) + n] for n in answers] + [r.inputs[store(a) + "rdata"] == r.inputs[store(b) + "rdata"]]
+        assume = [on == 1, r.state["rst"] == 0]
+        valid(z3.And([r.outputs[e(a) + n] == r.outputs[e(b) + n] for n in asked]
+                     + [r.outputs[store(a) + n] == r.outputs[store(b) + n] for n in ("we", "waddr", "wdata", "raddr")]), assume + same)
+        bad = z3.Extract(a // 2, a // 2, r.next["tw_bad"])
+        reading = z3.Extract(a // 2, a // 2, r.state["tw_rd_on"])
+        valid(bad == 0, assume + same + [old == 0, z3.Or(reading == 0, r.state["rd_q1"] == r.state["tw_rd"])])
+        # and that last condition holds again on the next clock
+        valid(z3.Or(z3.Extract(a // 2, a // 2, r.next["tw_rd_on"]) == 0, r.next["rd_q1"] == r.next["tw_rd"]), assume + same)
+        for n in ("lane_out", "lane_oe", "pc_o", "running", "irq", "rx_avail", "tx_space", "tx_crc_v", "rx_crc_v", "crc_init_tx", "crc_init_rx",
+                  "lane_in_sel", "tx_level", "rx_level", "tx_sum_v", "rx_sum_v", "tx_keep", "rx_keep", "tx_undo", "rx_undo"):
+            valid(bad == 1, assume + [new == 0, r.inputs[e(a) + n] != r.inputs[e(b) + n]])
+        whole = load(src, MEMORIES)
+        held = [z3.Extract(a // 2, a // 2, whole.state[n]) == 1 for n in ("tw_bad", "tw_hold")]
+        for k in (a, b):
+            valid(z3.And(whole.next[e(k) + "cfg_lane"] == 0, whole.next[e(k) + "run"] == 0, whole.next[e(k) + "lane_val"] == 15), held)
+    return 0
+
+
 def open_drain(src):
     """Whole chip, any state, any register contents: a pin whose lane is open-drain is never driven high,
     a pin that nothing is routed to is never driven, and right after reset no pin is driven."""
@@ -201,4 +232,5 @@ def jobs(src):
     return ([(f"top level wiring, registers {lo:#x}-{hi:#x}", glue, (src, lo, hi)) for lo, hi in
              ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xFF))]
             + [("top level: reset", reset, (src,)), ("an engine's copies of its pins agree", low, (src,)),
+               ("twins stay equal, and a difference is noticed", twins, (src,)),
                ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])

@@ -35,15 +35,13 @@ class Bench:
 
     def fixed(self):
         """Everything that never changes while CROWD runs. A register that the bus can't write is among it, one that it can is not"""
-        code = C.firmware()
+        code, _ = C.firmware()
         out = {C.CODE + i: w for i, w in enumerate(code)}
         out |= {C.DEVICES + a: 0 for a in range(128) if a not in self.devices}
         for a, w in self.home.items():
             out |= {(w & 511) + i: free << 8 | v for i, (v, free) in enumerate(self.devices[a]) if not free}
         listen = C.LISTEN.format(last=6, direction=C.DIRECTION)
-        settings = {R.E_SHIFT: R.shift_cfg(tx_bits=9, rx_bits=15, tx_lsb=False, rx_lsb=False, autopull=False, autopush=False),
-                    R.E_LANECFG: R.lane_cfg({C.SDA: {"od"}, C.TURNED: {"inv_in"}}), R.E_LANEIN0: R.lane_in(R.uio(C.SCL), R.uio(C.SDA)),
-                    R.E_LANEIN1: R.lane_in(R.uio(C.SDA)), R.E_DIV_INT: 1}
+        settings = {R.E_SHIFT: C.SHIFT, R.E_LANECFG: C.LANES, R.E_LANEIN0: C.SEEN[0], R.E_LANEIN1: C.SEEN[1], R.E_DIV_INT: 1}
         for e, text in ((C.EARS, listen), (C.VOICE, C.ANSWER)):
             p = C.assemble(text)
             out |= {R.BANK_BASE + 32 * e + p.origin + i: w for i, w in enumerate(p.words)}

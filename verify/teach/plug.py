@@ -50,9 +50,10 @@ class Socket(Board):
     def learned(self):
         return self.read(R.SRAM_BASE + self.names["GOOD"])
 
-    def heard(self):
+    def heard(self, most=64):
+        """A bad lesson can flood the mailbox, so a host must not read until it is empty"""
         out = []
-        while self.read(R.glob(R.MBOX_STAT)) & 0x80:
+        while len(out) < most and self.read(R.glob(R.MBOX_STAT)) & 0x80:
             out.append(self.read(R.glob(R.MBOX)))
         return out
 

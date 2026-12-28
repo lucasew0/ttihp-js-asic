@@ -10,7 +10,7 @@ device speaks its own protocol, which nobody has written down anywhere else. Ano
   words     header, seven settings, two words of wiring, 1 to 32 words of program, a CRC-32 over all of it
   safe      a lesson can reach engine 1, its own wires, and nothing else: which wire a lane may see or drive is looked up in a table, so there is
             no number that means another pin. A wrong checksum changes nothing at all
-  host      gets the words of the device out of the mailbox and puts its own in. uo6 is high as soon as a lesson has been understood
+  host      gets the words of the device out of the mailbox, never more than it expects (a bad device may send without end), and puts its own in. uo6 is high as soon as a lesson has been understood
 
 Engine 0 listens for lessons all the time, also while the device talks. Engine 1 plays what was learned. Engines 2 and 3 are free."""
 
@@ -255,7 +255,7 @@ nobody: ret
 
 
 def image(weak=False):
-    """(the SRAM, where the variables are, words used). `weak`: the length of a lesson is not looked at, for comparison"""
+    """(the SRAM, the places of all names, words used). `weak`: the length of a lesson is not looked at, for comparison"""
     e0, e1 = R.eng(0, 0) & 0xFF, R.eng(1, 0) & 0xFF
     names = {n: 1 + i for i, n in enumerate(NAMES)}
     ports = dict(STATUS=e0 + R.E_STATUS, FLAGS=e0 + R.E_FLAGS, RX=e0 + R.E_RXFIFO, CTRL1=e1, START1=e1 + R.E_START, WRAP1=e1 + 2, DIV1=e1 + R.E_DIV_INT, FRAC1=e1 + 4,
@@ -267,9 +267,9 @@ def image(weak=False):
         look = "        cmpi r1, 33\n        bcc  never\n"
         assert text.count(look) == 1
         text = text.replace(look, "")
-    code = basm(text.replace(".space", "\n".join([".word 0"] * len(NAMES))), origin=0, consts={**names, **ports})[0]
+    code, labels = basm(text.replace(".space", "\n".join([".word 0"] * len(NAMES))), origin=0, consts={**names, **ports})
     assert len(code) <= ports["BUF"]
-    return code, names, len(code)
+    return code, {**labels, **ports, **names}, len(code)
 
 
 def start(board, weak=False):

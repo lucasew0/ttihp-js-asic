@@ -1258,8 +1258,38 @@ The same protocols fail both ways: that is the chip's speed, not the teaching.
 **What it showed on the way.** After its last bit the wire has to stay low for a moment: a device that rests high looked at once like the mark of the next lesson. A program that listens must count its bits and begin anew by itself, or the end of one message spoils the next (our old test looked at one message only). A message that is longer than the queue may only be started
 when its last word is there too.
 
+**Run again by another thread** with its own seeds and lessons made to do harm (floods of words, flags at every clock, checksum commands in a loop): 281 of 320 protocols right, the same ones taught and loaded; nothing outside engine 1 changed, and 108 of 108 good devices were understood while the bad program still ran. A host must not read the mailbox until it is empty: under a flood it never is.
+
 **Not new:** drivers stored in the device (US 6,009,480, 6,754,725, 7,613,862; option ROMs of PCI cards), data sheets in a sensor (IEEE 1451), active networks (MIT 1996: packets that bring their program), code packets among the data for a protocol processor (US 7,328,270). In all we read, the bits on the wire themselves keep one fixed format. We found nobody who teaches the
 *wire format*, but the search was short, so no first is claimed. No contest entry that we found has it.
 
 Limits: simulation; the device is a program in Python, not a second chip. Whoever can touch the wire can teach: a checksum is no signature (idea 52 has one). A lesson can still drive its own three wires against somebody else, so resistors belong there. One engine per device; protocols that need the byte-engine (addresses, tables) don't fit into a lesson. A chip with fetch ahead would
 do the fast ones better, as with a host.
+
+### No message can break the program (Dec 28 2026) kept, verification, a real program fault found and repaired: 59-harmless.patch (after 58)
+
+**Idea.** Fuzzing says: these million messages did no harm. The question for a chip that anybody can plug something into is another: is there *any* message, of any length, at any moment, with any spikes, that leads its program astray? For big software nobody can answer that. A program of this chip has 77 to 511 words, and the machine that runs it is already proved to be equal to the Verilog.
+So here it can be answered, for the words in the memory themselves and not for some source text.
+
+**How** (`verify/harmless/`). `walk.py` runs the program in our golden model of the byte-engine, with a symbol for everything that comes from outside: any read of a port gives any value, so all wires, all engines and all hosts are covered. A program never ends, so it is cut at the heads of its loops. At each head stands a statement; the walk starts there with *any* state for
+which it is true, takes every path to the next head, and Z3 must show that the statement there holds again. On the way every store, port and jump is checked against what the program may touch. `words.py` finds every word that a listening bit-engine can ever hand over, by visiting every state it can be in, with any level on the wires at every clock.
+
+| | bus of up to 112 I2C devices (48) | a device brings its own driver (58) |
+|---|---|---|
+| proved for | every signal on the two wires, every set of devices | every signal on the wires, everything the host may send |
+| never | writes outside; reaches the registers of one device through another; changes a bit that may not be written | writes outside its variables, the lesson's place and the program of engine 1; gives a pin to anybody but engine 1; lets it see a strange wire |
+| | jumps anywhere strange, stops, loops without looking at the wires | the same |
+| size | 77 words, 35,775 states of the listener | 211 words, 585 paths |
+| time | 2 s | 13 s |
+
+**It could not prove CROWD, and rightly.** A device's address is told from other words by three ones in front of it, and the listener took these from the clock wire, which is high at that moment. If a spike makes the clock low for 17 to 50 ns some 100 ns after a START, one of them becomes a 0, and the address points into the program instead of the table of devices. The message that follows
+is then written *over the program*. In simulation (`spike.py`): 116 addresses without a device, 65 acknowledged, in 46 cases the program was overwritten, and in 10 no device answered any more, for ever. I2C's own rules (UM10204) tell a device to ignore spikes up to 50 ns. The listener now takes the ones from an input that does not exist, turned round: no word and no clock more. Afterwards 0, 0 and 0 of
+116, 400 of 400 new random buses, and the proof goes through. More than 1,000 random buses and 900 flipped bits (57) had not found it, since none of them put a spike there.
+
+**Controls.** The program before the repair is refused, and the example that Z3 gives is just that word. The lesson program without its look at the length is refused with a header of 72 words. Of the 77 instructions of CROWD left out one at a time, 22 are refused; of the 206 of the lesson program 42. The others can make a message wrong, but do no harm beyond it. Every instruction of both programs is reached by the walk.
+
+**For free: a time limit.** The longest path of the lesson program from one look at the wire to the next is 310 clocks, and a word takes 576 to arrive, so none is lost while no lesson is being taken in.
+
+**Not new in parts:** symbolic execution of firmware (FIE, USENIX Security 2013; Inception 2018), proofs with loop statements (Floyd 1967), AWS's boot code checked with CBMC (2018), and a pipeline from a proof assistant to microcontrollers (arXiv 2606.02651), which proves the source and trusts the part that receives from the wire. We have not seen a contest entry that proves its *programs*. No first is claimed.
+
+Limits: harmless is not correct; a wrong answer to a message is the business of the other tests. The statements at the loop heads were written by hand. A flipped bit in the program (57) is outside. The step from the model to the Verilog is the proof of `prove/`, the bit-engines' program store is not part of that. "Any cable" and "never twice" are not done yet.

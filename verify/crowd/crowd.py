@@ -20,8 +20,13 @@ from braavos.byteasm import assemble as basm  # noqa: E402
 
 SCL, SDA = 0, 1                         # lanes and uio pins
 TURNED = 2                              # a lane that sees SDA turned round
+ONE = 3                                 # a lane that is always high: an input that does not exist, turned round
+NOTHING = 31
 EARS, VOICE = 0, 1                      # engines
 CODE, DEVICES, REGISTERS = 3, 0x80, 0x100
+LANES = R.lane_cfg({SDA: {"od"}, TURNED: {"inv_in"}, ONE: {"inv_in"}})
+SEEN = R.lane_in(R.uio(SCL), R.uio(SDA)), R.lane_in(R.uio(SDA), NOTHING)
+SHIFT = R.shift_cfg(tx_bits=9, rx_bits=15, tx_lsb=False, rx_lsb=False, autopull=False, autopush=False)
 
 # START: a word that is 0, then one with three ones and the address, then the R/W bit. Every byte after that: a word of nine bits, all of
 # them turned round (lane 2 is SDA turned round), the last is the acknowledge. It is 0 only if nobody wants more. START and STOP are noticed at every bit of it. Without `early` the address and the R/W bit come in one word.
@@ -30,9 +35,9 @@ idle:   wait fall l1
         jmp !pin l0 idle
 start:  clr rx
         push
-        in l0
-        in l0
-        in l0
+        in l3                           ; not the clock, although it is high now: a spike on it would make another number
+        in l3
+        in l3
         ld x {last}
 abit:   wait rise l0
         in l1
@@ -207,13 +212,18 @@ idle:   ldi  r5, 3                      ; every time: whatever happens to these 
         li   r6, {0xFD00 if early else 0xFA00}
 """
     text = head + (EARLY if early else LATE) + PLAY
-    return basm(text, origin=CODE)[0]
+    return basm(text, origin=CODE)
+
+
+def program(early=True):
+    """(words from address 0 on, places of the names)"""
+    code, labels = firmware(early)
+    return basm(f"li r7, {CODE}\njr r7")[0] + code, labels
 
 
 def image(devices, early=True):
     """The SRAM. `devices`: address -> list of (value, bits that can be written); the length is a power of two up to 32."""
-    code = firmware(early)
-    ram = basm(f"li r7, {CODE}\njr r7")[0] + code
+    ram, _ = program(early)
     assert len(ram) <= DEVICES, len(ram)
     ram += [0] * (512 - len(ram))
     at = REGISTERS
@@ -230,14 +240,12 @@ def start(b):
     b.write(R.glob(R.G_CTRL), 0x100 | 1 << EARS)
 
 
-def crowd(devices, early=True, running=True):
+def crowd(devices, early=True, running=True, listen=None):
     b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
     b.write(R.SRAM_BASE, image(devices, early))
-    lines = R.lane_in(R.uio(SCL), R.uio(SDA))
-    shift = R.shift_cfg(tx_bits=9, rx_bits=15, tx_lsb=False, rx_lsb=False, autopull=False, autopush=False)
-    listen = LISTEN.format(last=6, direction=DIRECTION) if early else LISTEN.format(last=7, direction="")
+    listen = listen or LISTEN.format(last=6, direction=DIRECTION) if early else LISTEN.format(last=7, direction="")
     for e, text in ((EARS, listen), (VOICE, ANSWER)):
-        b.setup_engine(e, assemble(text), div=1, shift=shift, lanecfg=R.lane_cfg({SDA: {"od"}, TURNED: {"inv_in"}}), lanein0=lines, lanein1=R.lane_in(R.uio(SDA)))
+        b.setup_engine(e, assemble(text), div=1, shift=SHIFT, lanecfg=LANES, lanein0=SEEN[0], lanein1=SEEN[1])
     b.write(R.glob(R.G_PINSEL) + R.uio(SDA), R.pinsel(VOICE, SDA))
     if running:
         start(b)

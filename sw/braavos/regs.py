@@ -19,7 +19,7 @@ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks m
 # Global CSRs
 G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
 CRC0, CRC1 = 0x90, 0xA0
-MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER, TWIN = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8, 0xBA
+MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, GUARD, TIMER, TWIN = 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB8, 0xBA      # GUARD: one for each engine
 CHIP_ID = 0xC401
 
 # Pin numbers for the crossbar

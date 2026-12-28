@@ -21,6 +21,8 @@ REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be
             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
+            ui_early="ui_h1", uio_early="uio_h1", twin_on="tw_on", twin_hold="tw_hold", twin_new="tw_new", twin_differ="tw_bad",
+            twin_read="tw_rd", twin_reading="tw_rd_on",
             by_byte1="rd_by_be1", by_byte2="rd_by_be2", by_feeder1="rd_by_f1", by_feeder2="rd_by_f2", value1="rd_q1", value2="rd_q2")
 
 _cache = {}
@@ -29,7 +31,7 @@ _cache = {}
 def load(src, cut):
     if (src, len(cut)) not in _cache:
         if "braavos_bit_engine" in cut:
-            _cache[src, len(cut)] = pins.chip(src, FILES, TOP, cut)
+            _cache[src, len(cut)] = pins.chip(src, [f for f in FILES if os.path.exists(os.path.join(src, f))], TOP, cut)
         else:                                                   # whole chip: half-clock pins in any setting
             files = [os.path.join(src, f) for f in FILES + [pins.PIN]]
             _cache[src, len(cut)] = Rtl([f for f in files if os.path.exists(f)], TOP, cut=cut)
@@ -52,7 +54,7 @@ def glue(src, lo, hi):
     queue = z3.And(fed & 0xFF9E == 0x800C)
     assume = [z3.Implies(r.inputs["u_feed.look_req"] == 1, z3.And(r.outputs["u_feed.bus_free"] == 1, r.inputs["u_feed.bus_req"] == 0)),
               z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
-              r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
+              r.state["rst"] == 0, r.state["ui_n"] == r.state["ui_s1"], r.state["uio_n"] == r.state["uio_s1"], z3.UGE(addr, lo), z3.ULE(addr, hi)]
 
     class Blocks:
         engine_read = staticmethod(lambda k, a: C.choose([eng(x, "csr_rdata") for x in range(4)], k))
@@ -67,20 +69,23 @@ def glue(src, lo, hi):
 
     def run():
         g = C.Glue(**{f: Sym(r.state[v]) for f, v in REGS.items()},
-                   pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)])
+                   pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)],
+                   guard=[Sym(r.state[f"grd_{k}_"]) for k in range(4)], guard_lanes=[Sym(r.state[f"grd_l_{k}_"]) for k in range(4)],
+                   guard_on=[bit(Sym(r.state["grd_on"]), k) for k in range(4)], guard_go=[bit(Sym(r.state["grd_go"]), k) for k in range(4)],
+                   twin_why=[Sym(r.state[f"tw_why_{p}_"]) for p in range(2)])
         host, byte = Port(), Port()
         for f, v in (("req", "bus_req"), ("we", "bus_we"), ("addr", "bus_addr"), ("data", "bus_wdata")):
             setattr(host, f, i["u_host." + v])
             setattr(byte, f, i["u_be." + v])
         host.spec = i["u_host.bus_spec"]
-        out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") for k in range(4)])
+        out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") & (g.held(k) ^ 15) for k in range(4)])
         b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata", "look_req", "look_addr")])
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
         is_ = lambda x, y: pick(x == y, 1, 0)
         data = g.read_data(i["sram.A_DOUT"])
         any_ = lambda name: pick(sum(eng(k, name) << k for k in range(4)) != 0, 1, 0)
         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
-                  | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"]) << 6) | (is_(g.timer, 0xFFFF) << 7))
+                  | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"] | pick(g.twin_differ != 0, 1, 0)) << 6) | (is_(g.timer, 0xFFFF) << 7))
         box = is_(a, C.MAILBOX)
         out_pairs = [
             ("uo_out", uo | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
@@ -106,19 +111,21 @@ def glue(src, lo, hi):
             ("ram read", g.ram_write ^ 1, o["sram.A_REN"]), ("ram addr", g.ram_addr, o["sram.A_ADDR"]),
             ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"])]
         for k in range(4):
-            e, mine = f"g_eng_{k}_.u_eng.", is_(a >> 5, k)
+            e, at = f"g_eng_{k}_.u_eng.", g.answers_to(k)
+            mine = is_(a >> 5, at)
             running = eng(k, "running")
             out_pairs += [
                 (e + "lane_in", g.lanes(eng(k, "lane_in_sel"), uo), o[e + "lane_in"]),
                 (e + "instr", i[f"g_store_{k}_.u_store.rdata"], o[e + "instr"]),
                 (e + "csr_we", wr & mine, o[e + "csr_we"]), (e + "csr_re", rd & mine, o[e + "csr_re"]),
                 (e + "csr_addr", a & 31, o[e + "csr_addr"]), (e + "csr_wdata", b.data, o[e + "csr_wdata"]),
-                (e + "g_start", (g.g_start >> k) & 1, o[e + "g_start"]), (e + "g_stop", (g.g_stop >> k) & 1, o[e + "g_stop"]),
-                (e + "rx_take", i["u_feed.rx_take"] >> k & 1, o[e + "rx_take"]), (e + "tx_clear", i["u_feed.tx_clear"] >> k & 1, o[e + "tx_clear"]),
-                (e + "tx_put", i["u_feed.tx_put"] >> k & 1, o[e + "tx_put"]), (e + "tx_answer", data, o[e + "tx_answer"]),
-                (e + "tx_sum", (i["u_crc0.tx_sum"] | i["u_crc1.tx_sum"]) >> k & 1, o[e + "tx_sum"]),
-                (e + "rx_sum", (i["u_crc0.rx_sum"] | i["u_crc1.rx_sum"]) >> k & 1, o[e + "rx_sum"]),
-                (f"store {k} we", b.writes_program(k), o[f"g_store_{k}_.u_store.we"]),
+                (e + "g_start", g.starts(k), o[e + "g_start"]), (e + "g_stop", (g.g_stop >> at) & 1, o[e + "g_stop"]),
+                (e + "rst", g.twin_reset(k), o[e + "rst"]),
+                (e + "rx_take", i["u_feed.rx_take"] >> at & 1, o[e + "rx_take"]), (e + "tx_clear", i["u_feed.tx_clear"] >> at & 1, o[e + "tx_clear"]),
+                (e + "tx_put", i["u_feed.tx_put"] >> at & 1, o[e + "tx_put"]), (e + "tx_answer", data, o[e + "tx_answer"]),
+                (e + "tx_sum", (i["u_crc0.tx_sum"] | i["u_crc1.tx_sum"]) >> at & 1, o[e + "tx_sum"]),
+                (e + "rx_sum", (i["u_crc0.rx_sum"] | i["u_crc1.rx_sum"]) >> at & 1, o[e + "rx_sum"]),
+                (f"store {k} we", b.writes_program(at), o[f"g_store_{k}_.u_store.we"]),
                 (f"store {k} waddr", b.addr & 31, o[f"g_store_{k}_.u_store.waddr"]),
                 (f"store {k} wdata", b.data, o[f"g_store_{k}_.u_store.wdata"]),
                 (f"store {k} raddr", pick(running, eng(k, "pc_o") & 31, g.store_addr & 31), o[f"g_store_{k}_.u_store.raddr"])]
@@ -131,22 +138,46 @@ def glue(src, lo, hi):
                          ("tx_sum_v", "tx_sum_v"), ("rx_sum_v", "rx_sum_v")):
                 out_pairs.append((c + p, sum(eng(k2, q) << k2 for k2 in range(4)), o[c + p]))
         word = C.choose([i[f"g_store_{k}_.u_store.rdata"] for k in range(4)], g.store_addr >> 5)
-        g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"])
+        joined = lambda parts: sum(v << sum(w for _, w in parts[:n]) for n, (v, w) in enumerate(parts))
+        rest = lambda k: joined([(eng(k, n), w) for n, w in (("pc_o", 6), *((n, 1) for n in (
+            "running", "irq", "rx_avail", "tx_space", "tx_crc_v", "rx_crc_v", "crc_init_tx", "crc_init_rx", "tx_sum_v", "rx_sum_v",
+            "tx_keep", "rx_keep", "tx_undo", "rx_undo")), ("tx_level", 3), ("rx_level", 3))]
+            + [(eng(k, d + "_crc_v") & eng(k, d + "_crc_bit"), 1) for d in ("tx", "rx")] + [(pick(eng(k, "rx_avail"), eng(k, "rx_head"), 0), 9)])
+        shown = lambda k: joined([(eng(k, n), w) for n, w in (("lane_out", 4), ("lane_oe", 4), ("lane_in_sel", 20))])
+        register = g.read_register(b, Blocks)
+        g.watch(uo, [eng(k, "running") for k in range(4)])
+        g.compare(b, [(shown(k), rest(k), eng(k, "csr_rdata"), eng(k, "rx_avail")) for k in range(4)])
+        g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"])
         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
         return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in REGS.items()]
+                + [(f"twin_why{p}", g.twin_why[p], r.next[f"tw_why_{p}_"]) for p in range(2)]
+                + [(f"guard{k}", g.guard[k], r.next[f"grd_{k}_"]) for k in range(4)] + [(f"guard_lanes{k}", g.guard_lanes[k], r.next[f"grd_l_{k}_"]) for k in range(4)]
+                + [(f, sum(v << k for k, v in enumerate(getattr(g, f))), r.next[n]) for f, n in (("guard_on", "grd_on"), ("guard_go", "grd_go"))]
                 + [(f"pinsel{p}", g.pinsel[p], r.next[f"pinsel_{p}_"]) for p in range(C.PINS)])
     return check_paths(run, assume)
 
 
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
-    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"}
+    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "twin_read"}
     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
-                 + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
+                 + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
+                 + [at[f"grd_{k}_"] == 0 for k in range(4)] + [at["grd_on"] == 0]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
                     ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+    return 0
+
+
+def low(src):
+    """A lane is driven low where it is enabled and its level is 0, and it is heard the way it is driven. run_store
+    is running, by a flop of its own that is always the opposite of run."""
+    r = pins.engine(src, cut=["braavos_fifo"])
+    o, opposite = r.outputs, lambda at: at["halt_s"] == ~at["run"]
+    valid(opposite({n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}))
+    valid(z3.And(opposite(r.next), o["run_store"] == o["running"]), [opposite(r.state)])
+    valid(z3.And([o["lane_low"] == o["lane_oe"] & ~o["lane_out"]] + [o["loop_" + n] == o["lane_" + n] for n in ("out", "oe")]))
     return 0
 
 
@@ -169,4 +200,5 @@ def open_drain(src):
 def jobs(src):
     return ([(f"top level wiring, registers {lo:#x}-{hi:#x}", glue, (src, lo, hi)) for lo, hi in
              ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xFF))]
-            + [("top level: reset", reset, (src,)), ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])
+            + [("top level: reset", reset, (src,)), ("an engine's copies of its pins agree", low, (src,)),
+               ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])

@@ -2,6 +2,7 @@
 switch does; a chip without the half-clock pins passes through unchanged."""
 
 import os
+import re
 import tempfile
 
 from lib.rtl import Rtl
@@ -20,7 +21,8 @@ def _load(src, files, top, cut, prefix):
     with tempfile.TemporaryDirectory() as d:
         wire = os.path.join(d, PIN)
         with open(wire, "w") as f:
-            f.write(WIRE)
+            # the pin crossbar's cells live in the same file and stay as they are
+            f.write(WIRE + "".join(re.findall(r"^module braavos_pick\b.*?^endmodule\n", open(os.path.join(src, PIN)).read(), re.S | re.M)))
         return Rtl(files + [wire], top, cut=cut, prefix=prefix)
 
 
@@ -33,4 +35,7 @@ def chip(src, files, top, cut, prefix=""):
     """The top level around engines that are cut out: with the switches off, the pins as the chip hears them
     are the pins (`half/` proves this for the engine)."""
     r = _load(src, files, top, cut, prefix)
-    return r.fix({n: r.inputs[n.replace(".loop_", ".lane_")] for n in r.inputs if ".loop_" in n})
+    twice = {n: r.inputs[n.replace(".loop_", ".lane_")] for n in r.inputs if ".loop_" in n}
+    twice.update({n: r.inputs[n[:-3] + "oe"] & ~r.inputs[n[:-3] + "out"] for n in r.inputs if n.endswith(".lane_low")})     # prove/top.py: low
+    twice.update({n: r.inputs[n.replace("run_store", "running")] for n in r.inputs if n.endswith(".run_store")})
+    return r.fix(twice)

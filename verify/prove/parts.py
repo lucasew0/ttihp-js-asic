@@ -82,7 +82,7 @@ def _generic(src, module, cls, regs, step, assume=(), extra=None, lists=(), para
 def crc(src, off=False, without=False):
     """`off`: a unit that can search, against the model of one that can't, as long as nobody switches the search on.
     `without`: the unit built without the search (CRC0)."""
-    regs = dict(cfg="cfg", poly="poly", init="init", crc="crc", tap_v="tap_v", tap_bit="tap_bit", tap_init="tap_ini",
+    regs = dict(cfg="cfg", poly="poly", init="init", crc="crc", tap_v="tap_v", tap_bit="tap_bit", tap_init="tap_ini", tap_sum="tap_sum",
                 feed="feed_sr", feed_left="feed_cnt")
     cls, where, params = Crc, (), ()
     if without:
@@ -94,8 +94,9 @@ def crc(src, off=False, without=False):
         else:
             regs["left"], cls = "left", functools.partial(Crc, can_search=1)
     return _generic(src, "braavos_crc", cls, regs, lambda m, i: m.step(
-        (i["tx_v"], i["tx_bit"]), (i["rx_v"], i["rx_bit"]), i["init_tx"], i["init_rx"], i["csr_we"], i["csr_addr"], i["csr_wdata"]), where,
-        extra=lambda m, r: [("read", m.read(Sym(r.inputs["csr_addr"])), r.outputs["csr_rdata"])], params=params)
+        (i["tx_v"], i["tx_bit"]), (i["rx_v"], i["rx_bit"]), i["init_tx"], i["init_rx"], i["csr_we"], i["csr_addr"], i["csr_wdata"], i["tx_sum_v"], i["rx_sum_v"]), where,
+        extra=lambda m, r: [("read", m.read(Sym(r.inputs["csr_addr"])), r.outputs["csr_rdata"]),
+                            ("tx_sum", m.sums()[0], r.outputs["tx_sum"]), ("rx_sum", m.sums()[1], r.outputs["rx_sum"])], params=params)
 
 
 BYTE_REGS = dict(phase="state", pc="pc", ir="ir", r="r", z="fz", c="fc", n="fn", dest="ld_rd", req="bus_req", we="bus_we",

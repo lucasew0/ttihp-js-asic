@@ -166,6 +166,20 @@ module tt_um_lucasew0_braavos (
   );
 
   // ------------------------------------------------------------------
+  // Twins (CSR 0xBA): engines 1 and 3 can copy engines 0 and 2. The copy takes every write, start, program word,
+  // guard, lookup and learned word meant for its original and hears the same wires, so the two must agree on every clock.
+  // The first difference is kept; with HOLD the pair also stays in reset, which lets its pins go.
+  // ------------------------------------------------------------------
+`ifdef TWIN
+  reg  [1:0]  tw_on, tw_hold, tw_bad, tw_new;
+  reg  [2:0]  tw_why [0:1];
+  wire [1:0]  tw_rst = tw_new | (tw_bad & tw_hold);
+`else
+  wire [1:0]  tw_on = 2'd0, tw_bad = 2'd0, tw_rst = 2'd0;
+`endif
+  wire [3:0]  e_as0 = {~tw_on[1], 1'b0, ~tw_on[0], 1'b0};          // bit 0 of the engine number each one answers to
+
+  // ------------------------------------------------------------------
   // Bit-program stores: 32 x 16 per engine. The host reads a store back through the engine's
   // fetch port, so only while that engine is halted. The read address is registered, which keeps
   // the shared bus off the fetch and execute path; the data joins the read pipeline in its second stage.
@@ -183,7 +197,7 @@ module tt_um_lucasew0_braavos (
   generate
     for (gs = 0; gs < 4; gs = gs + 1) begin : g_store
       braavos_store u_store (
-          .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
+          .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == {gs[1], e_as0[gs]})),
           .waddr(b_addr[4:0]), .wdata(b_wdata),
           .raddr(e_run_s[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
       );
@@ -235,42 +249,87 @@ module tt_um_lucasew0_braavos (
   genvar ge;
   generate
     for (ge = 0; ge < 4; ge = ge + 1) begin : g_eng
+      wire [1:0] me = {ge[1], e_as0[ge]};         // itself, or its original
       assign e_lin[ge] = { src_vec[e_isel[ge][19:15]], src_vec[e_isel[ge][14:10]],
                            src_vec[e_isel[ge][9:5]],   src_vec[e_isel[ge][4:0]] };
       assign e_lin_h[ge] = { src_vec_h[e_isel[ge][19:15]], src_vec_h[e_isel[ge][14:10]],
                              src_vec_h[e_isel[ge][9:5]],   src_vec_h[e_isel[ge][4:0]] };
 `ifdef GUARD
-      assign grd_m[ge] = {4{grd_on[ge]}} & grd_l[ge];
+      assign grd_m[ge] = {4{grd_on[me]}} & grd_l[me];
 `else
       assign grd_m[ge] = 4'd0;
 `endif
       assign e_loe[ge] = e_loe0[ge] & ~grd_m[ge];
       braavos_bit_engine u_eng (
-          .clk(clk), .rst(rst),
-          .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
-          .csr_re(csr_re & ~ca[7] & (ca[6:5] == ge)),
+          .clk(clk), .rst(rst | tw_rst[ge / 2]),
+          .csr_we(csr_we & ~ca[7] & (ca[6:5] == me)),
+          .csr_re(csr_re & ~ca[7] & (ca[6:5] == me)),
           .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata(e_rdata[ge]),
-          .g_start(g_start[ge]
+          .g_start(g_start[me]
 `ifdef GUARD
-                   | grd_go[ge]
+                   | grd_go[me]
 `endif
-                   ), .g_stop(g_stop[ge]),
+                   ), .g_stop(g_stop[me]),
           .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
           .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_low(e_low[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
-          .rx_head(f_head[9*ge +: 9]), .rx_take(f_take[ge]), .tx_clear(f_clear[ge]), .tx_put(f_put[ge]), .tx_answer(bus_rdata),
-          .tx_sum(sum_tx0[ge] | sum_tx1[ge]), .rx_sum(sum_rx0[ge] | sum_rx1[ge]), .tx_sum_v(txs_v[ge]), .rx_sum_v(rxs_v[ge]),
+          .rx_head(f_head[9*ge +: 9]), .rx_take(f_take[me]), .tx_clear(f_clear[me]), .tx_put(f_put[me]), .tx_answer(bus_rdata),
+          .tx_sum(sum_tx0[me] | sum_tx1[me]), .rx_sum(sum_rx0[me] | sum_rx1[me]), .tx_sum_v(txs_v[ge]), .rx_sum_v(rxs_v[ge]),
           .tx_keep(tx_keep[ge]), .rx_keep(rx_keep[ge]), .tx_undo(tx_undo[ge]), .rx_undo(rx_undo[ge]),
           .tx_level(tx_lvl[3*ge +: 3]), .rx_level(rx_lvl[3*ge +: 3]),
 `ifdef LEARN
-          .lrn_pop(lrn_pop[ge]), .lrn_word(lrn_word[ge]), .lrn_push(lrn_say & (lrn_eng == ge)),
-          .lrn_flush(lrn_flush & (lrn_eng == ge)), .lrn_wdata(lrn_pred[10:0]),
+          .lrn_pop(lrn_pop[me]), .lrn_word(lrn_word[ge]), .lrn_push(lrn_say & (lrn_eng == me)),
+          .lrn_flush(lrn_flush & (lrn_eng == me)), .lrn_wdata(lrn_pred[10:0]),
 `endif
           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
       );
     end
   endgenerate
+
+`ifdef TWIN
+  // Everything that leaves an engine is compared with what leaves its twin, all copies of the pins too. A register counts
+  // when it is read, and is compared a clock later (rd_q1, tw_rd). The head of an empty queue doesn't count.
+  wire [2:0]  tw_diff [0:1];
+  reg  [1:0]  tw_rd_on;
+  reg  [15:0] tw_rd, rd_q1;              // rd_q1: the read pipeline's first stage, below
+  genvar gt;
+  generate
+    for (gt = 0; gt < 2; gt = gt + 1) begin : g_twin
+      localparam A = 2 * gt, B = 2 * gt + 1;
+      assign tw_diff[gt] = {
+          tw_rd_on[gt] & (rd_q1 != tw_rd),
+          {e_pc[A], e_running[A], e_irq[A], e_rxa[A], e_txs[A], tx_v[A], tx_v[A] & tx_b[A], rx_v[A], rx_v[A] & rx_b[A], ini_tx[A], ini_rx[A],
+           txs_v[A], rxs_v[A], tx_keep[A], rx_keep[A], tx_undo[A], rx_undo[A], tx_lvl[3*A +: 3], rx_lvl[3*A +: 3], {9{e_rxa[A]}} & f_head[9*A +: 9]} !=
+          {e_pc[B], e_running[B], e_irq[B], e_rxa[B], e_txs[B], tx_v[B], tx_v[B] & tx_b[B], rx_v[B], rx_v[B] & rx_b[B], ini_tx[B], ini_rx[B],
+           txs_v[B], rxs_v[B], tx_keep[B], rx_keep[B], tx_undo[B], rx_undo[B], tx_lvl[3*B +: 3], rx_lvl[3*B +: 3], {9{e_rxa[B]}} & f_head[9*B +: 9]},
+          {e_out[A], e_oe[A], e_low[A], e_lout[A], e_loe0[A], e_isel[A]} != {e_out[B], e_oe[B], e_low[B], e_lout[B], e_loe0[B], e_isel[B]}};
+    end
+  endgenerate
+  integer ti;
+  always @(posedge clk) begin
+    tw_rd <= e_rdata[{ca[6], 1'b1}];
+    tw_new <= 2'd0;
+    for (ti = 0; ti < 2; ti = ti + 1) begin
+      tw_rd_on[ti] <= ~rst & ~tw_new[ti] & b_req & ~b_we & sel_csr & (ca[7:5] == 2 * ti) & ~(ca[4:0] == 5'd13 & ~e_rxa[2 * ti]);
+      if (rst | tw_new[ti]) begin
+        tw_bad[ti] <= 1'b0;
+        tw_why[ti] <= 3'd0;
+      end else if (tw_on[ti] & ~tw_bad[ti] & (tw_diff[ti] != 3'd0)) begin
+        tw_bad[ti] <= 1'b1;
+        tw_why[ti] <= tw_diff[ti];
+      end
+    end
+    if (rst) begin
+      tw_on <= 2'd0; tw_hold <= 2'd0;
+    end else if (csr_we && ca == 8'hBA) begin
+      // a pair that was or becomes twins is reset: both start from the same state
+      tw_on   <= b_wdata[1:0];
+      tw_hold <= b_wdata[5:4];
+      tw_new  <= b_wdata[1:0] | tw_on;
+    end
+  end
+`endif
 
   // ------------------------------------------------------------------
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
@@ -502,12 +561,19 @@ module tt_um_lucasew0_braavos (
     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
     else if (ca == 8'hB8) csr_rd = timer;
+`ifdef TWIN
+    else if (ca == 8'hBA) csr_rd = {tw_why[1], tw_why[0], tw_bad, 2'd0, tw_hold, 2'd0, tw_on};
+`endif
     else if (ca[7:4] == 4'hC) csr_rd = f_rdata;
   end
 
   // Read pipeline: data returns two cycles after the request
   reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1;
+`ifdef TWIN
+  reg [15:0] rd_q2;
+`else
   reg [15:0] rd_q1, rd_q2;
+`endif
   always @(posedge clk) begin
     if (rst) begin
       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
@@ -528,7 +594,7 @@ module tt_um_lucasew0_braavos (
   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,
   // [5] mailbox from host, [6] any bit-engine IRQ or a feeder channel done, [7] timer wrap
   // ------------------------------------------------------------------
-  assign be_events = {timer == 16'hFFFF, (|e_irq) | f_done, ~h2b_empty, |e_txs, e_rxa};
+  assign be_events = {timer == 16'hFFFF, (|e_irq) | (|tw_bad) | f_done, ~h2b_empty, |e_txs, e_rxa};
 
   // ------------------------------------------------------------------
   // Outputs

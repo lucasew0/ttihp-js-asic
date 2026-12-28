@@ -873,23 +873,26 @@ The question is time. After the last bit of an I2C address the device has one lo
 From PROVE (Krishnakumar, Fischer, Sabnani, AT&T, IEEE Trans. Communications 1994): it loads the state of the addressed channel while the rest of the packet is still coming in. The I2C address has seven bits and then one for reading or writing. So: start with the seventh bit,
 load the device and its register while the eighth is on its way, and only let the answer go when it has come.
 
-**Built** (`verify/crowd/`). One engine listens (START and STOP at any data bit), one answers, the byte-engine keeps the devices: 72 words of program for all of them. A device is **one word** (where its current register is, and its size) plus one word for each register (value, and which bits
+**Built** (`verify/crowd/`). One engine listens (START and STOP at any data bit), one answers, the byte-engine keeps the devices: 74 words of program for all of them. A device is **one word** (where its current register is, and its size) plus one word for each register (value, and which bits
 the bus may write). Every device has its own pointer that moves on and wraps. Room for all 112 addresses that I2C allows and 256 registers. The clock line is never held. Two engines stay free, and the host can change registers while the bus runs.
 
-**Results** (RTL simulation at 60 MHz; the controller uses the shortest times of the standard, data moves at any allowed moment).
+**Results** (RTL simulation at 60 MHz; the controller uses the shortest times of the standard and every shape of the clock that it allows, data moves at any allowed moment).
 
 | bus speed, 20 random buses each | loaded while the address arrives | the same program, started with the eighth bit |
 |---|---|---|
-| 400, 500 kHz | 20 of 20 | 20 of 20 |
-| 600 kHz to 1 MHz | 20 of 20 | **0 of 20** |
-| 1.1 MHz | 20 of 20 | 0 of 20 |
-| 1.2 MHz | 0 of 20 | 0 of 20 |
+| 400 to 600 kHz | 20 of 20 | 20 of 20 |
+| 700 kHz to 1 MHz | 20 of 20 | **0 of 20** |
+| 1.1 and 1.2 MHz | 20 of 20 | 0 of 20 |
+| 1.3 MHz | 0 of 20 | 0 of 20 |
 
 - **Random buses:** 600 of 600 right, half at 400 kHz and half at 1 MHz, 100 transactions each.
   In them: 1 to 112 devices, writes, reads and both in turn, scans, bytes broken off by a STOP or START, other real devices on the same bus, the chip joining while others talk, and the host changing a register during every transaction. At the end all registers and pointers are compared.
 - **Second opinion:** sigrok reads the same bytes at 1 MHz, and its decoder for the RTC-8564 clock chip takes one of 51 devices for that part and reads "31.12.26 23:59:30".
-- **Two faults that harder traffic found** in our first versions. A controller that gives up in the middle of a read and begins anew was talked over, because the answering engine went on with its byte. The first cure missed the case where that happens in the last bit of a byte: 4 of 600 buses showed it. Now the engine watches the line during the whole high phase, and each case has its test.
-- **Every instruction left out once:** 118 of 127 noticed. Of the other 9, one loads a value that is there already, and the rest do what a neighbour also does.
+- **Faults that harder traffic found** in our first versions, all fixed and with a test of their own. A controller that gives up in the middle of a read and begins anew was talked over; the first cure missed the case where that happens in the last bit of a byte (4 of 600 buses showed it).
+  A byte that breaks off in its last bit got an acknowledge too many.
+- **And one in our own judge:** the first controller held the clock low for 740 ns at 1 MHz, the standard allows 500. The first program needed 550 ns to acknowledge a written byte, too long for that. Now the engine that answers does it alone, 117 ns after the clock falls.
+- **On a chip with fetch-ahead** (optional change 14, in the combined chip) the first version reached 1.5 MHz instead of 1.1 (100 of 100 buses, run by another thread with its own seeds, with the first controller).
+- **Every instruction left out once:** 129 of 137 noticed. Of the other 8, one loads a value that is there already, and the rest do what a neighbour also does.
 
 **Not new, and what is.** Answering several addresses is common in microcontrollers: a second address register or a mask (STM32), a list in CircuitPython's I2CTarget; those that do it in software hold the clock meanwhile (CircuitPython says so; NXP's AN15087 plays three targets, one on each of three buses, and holds the clock too).
 Loading early is PROVE's. We have not found one that plays every address of a bus at 1 MHz without holding the clock, but the search was short and no first is claimed. In 380 saved READMEs of contest entries a keyword search found none.

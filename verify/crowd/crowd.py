@@ -19,17 +19,20 @@ from braavos.bitasm import assemble  # noqa: E402
 from braavos.byteasm import assemble as basm  # noqa: E402
 
 SCL, SDA = 0, 1                         # lanes and uio pins
+TURNED = 2                              # a lane that sees SDA turned round
 EARS, VOICE = 0, 1                      # engines
 CODE, DEVICES, REGISTERS = 3, 0x80, 0x100
 
-# A START gives a word of nine bits (two ones and the address), then a word with the R/W bit; without `early` one of ten bits (a one, a zero, the byte). Every byte after that: a word of
-# eight bits, and one with the acknowledge. START and STOP are noticed at any data bit.
+# START: a word that is 0, then one with three ones and the address, then the R/W bit. Every byte after that: a word of nine bits, all of
+# them turned round (lane 2 is SDA turned round), the last is the acknowledge. It is 0 only if nobody wants more. START and STOP are noticed at any data bit. Without `early` the address and the R/W bit come in one word.
 LISTEN = """
 idle:   wait fall l1
         jmp !pin l0 idle
 start:  clr rx
+        push
         in l0
-        in {mark}
+        in l0
+        in l0
         ld x {last}
 abit:   wait rise l0
         in l1
@@ -40,7 +43,7 @@ abit:   wait rise l0
 .wrap_target
         ld x 7
 dbit:   wait rise l0
-        in l1
+        in l2
         jmp pin l1 high
 low:    jmp !pin l0 next
         jmp !pin l1 low
@@ -50,9 +53,8 @@ high:   jmp !pin l0 next
         jmp pin l1 high
         jmp pin l0 start
 next:   jmp x-- dbit
-        push
         wait rise l0
-        in l1
+        in l2
         push
 .wrap
 """
@@ -62,15 +64,15 @@ DIRECTION = """
         push
 """
 
-# A word is an acknowledge bit and eight data bits. If the line is high in the first place nobody wants the rest.
-# If it is low where we let it go and the clock is high, the controller has given up and begins anew, or it is writing: then
-# no further word is waiting, and the next one will be the next acknowledge.
+# Reading: a word is an acknowledge bit and eight data bits. If the line is high in the first place nobody wants the rest. If it is low
+# where we let it go and the clock is high, the controller has given up and begins anew.
+# Writing (from `take` on): acknowledge, count eight bits, acknowledge, until the byte-engine sees a START and starts this program again.
 ANSWER = """
+        clr coll
         set l1=1
         pull                            ; at most two words were too many
         pull
 .wrap_target
-word:   clr coll
         pull block
         wait low l0
         out l1 tsr
@@ -86,23 +88,31 @@ high:   in l1
 fall:   jmp x-- bit
         set l1=1
 .wrap
-gone:   jmp pin l0 low
+gone:   jmp pin l0 off
         clr coll                        ; the clock fell in the same moment: this is the controller's acknowledge
         jmp fall
-low:    out l2 tsr                      ; a lane without a pin: thrown away
-        jmp !txempty low
-        jmp !txavail word
 off:    halt
+take:   wait low l0
+        set l1=0
+        wait rise l0
+        wait low l0
+        set l1=1
+        ld x 7
+count:  wait rise l0
+        wait low l0
+        jmp x-- count
+        jmp take
 """
 
 EARLY = """
 idle:   waitev 1
         in   r1, RX
-        add  r1, r6                     ; an address, and now 0x80 + address
+        add  r1, r6                     ; an address? then it is 0x80 + address now
         bcc  idle
-new:    out  r5, START
+        out  r5, START
         ld   r3, [r1]                   ; the device
         beq  idle
+        out  r7, ENTRY
         ld   r4, [r3]                   ; and its register, before we know whether it is wanted
         andi r4, 0xFF
         waitev 1
@@ -114,11 +124,12 @@ idle:   waitev 1
         in   r1, RX
         add  r1, r6                     ; 0x100 + twice the address + R/W
         bcc  idle
-new:    out  r5, START
+        out  r5, START
+        out  r7, ENTRY
         mov  r2, r1
         shri r1, 1
         ld   r3, [r1]
-        beq  idle
+        beq  nobody
         andi r2, 1
         beq  write
         ld   r4, [r3]
@@ -126,6 +137,7 @@ new:    out  r5, START
 """
 PLAY = """
         out  r4, TX                     ; acknowledge and first byte
+        out  r0, ENTRY
 read:   addi r4, r3, 1                  ; the next register of this device
         xor  r4, r3
         mov  r2, r3
@@ -133,24 +145,24 @@ read:   addi r4, r3, 1                  ; the next register of this device
         and  r4, r2
         xor  r3, r4
         ld   r4, [r3]
-        or   r4, r6
+        li   r2, 0x100
+        or   r4, r2
         out  r4, TX                     ; one byte ahead
         waitev 1
         in   r2, RX
-        add  r2, r6
-        bcs  again
-        waitev 1
-        in   r2, RX
-        beq  read
-        st   r3, [r1]
+        andi r2, 1
+        bne  read
+        st   r3, [r1]                   ; the last byte, or a START
         b    idle
 
-write:  out  r7, TX
+write:  out  r5, START                  ; at ENTRY: it acknowledges from now on
+        out  r0, ENTRY
         waitev 1
         in   r2, RX
-        add  r2, r6
-        bcs  again
-        out  r7, TX
+        beq  begin
+        shri r2, 1
+        ldi  r4, 0xFF
+        xor  r2, r4
         xor  r2, r3                     ; the first byte is the register's number
         mov  r4, r3
         shri r4, 9
@@ -159,11 +171,10 @@ write:  out  r7, TX
 more:   st   r3, [r1]
         waitev 1
         in   r2, RX
-        waitev 1
-        in   r2, RX
-        add  r2, r6
-        bcs  again
-        out  r7, TX
+        beq  begin
+        shri r2, 1
+        ldi  r4, 0xFF
+        xor  r2, r4
         ld   r4, [r3]
         xor  r2, r4
         mov  r5, r4
@@ -179,9 +190,9 @@ more:   st   r3, [r1]
         and  r4, r2
         xor  r3, r4
         b    more
-again:  st   r3, [r1]
-        mov  r1, r2
-        b    new
+begin:  out  r5, START                  ; no more acknowledges
+nobody: out  r0, ENTRY
+        b    idle
 """
 
 
@@ -190,9 +201,10 @@ def firmware(early=True):
 RX    = {R.eng(EARS, R.E_RXFIFO) & 0xFF}
 TX    = {R.eng(VOICE, R.E_TXFIFO) & 0xFF}
 START = {R.eng(VOICE, R.E_CTRL) & 0xFF}
+ENTRY = {R.eng(VOICE, R.E_START) & 0xFF}
         ldi  r5, 3
-        ldi  r7, 0xFF
-        li   r6, 0xFF00
+        ldi  r7, {assemble(ANSWER).labels["take"]}
+        li   r6, {0xFD00 if early else 0xFA00}
 """
     text = head + (EARLY if early else LATE) + PLAY
     return basm(text, origin=CODE)[0]
@@ -221,10 +233,11 @@ def start(b):
 def crowd(devices, early=True, running=True):
     b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
     b.write(R.SRAM_BASE, image(devices, early))
+    lines = R.lane_in(R.uio(SCL), R.uio(SDA))
     shift = R.shift_cfg(tx_bits=9, rx_bits=15, tx_lsb=False, rx_lsb=False, autopull=False, autopush=False)
-    listen = LISTEN.format(last=6, mark="l0", direction=DIRECTION) if early else LISTEN.format(last=7, mark="l1", direction="")
+    listen = LISTEN.format(last=6, direction=DIRECTION) if early else LISTEN.format(last=7, direction="")
     for e, text in ((EARS, listen), (VOICE, ANSWER)):
-        b.setup_engine(e, assemble(text), div=1, shift=shift, lanecfg=R.lane_cfg({SDA: {"od"}}), lanein0=R.lane_in(R.uio(SCL), R.uio(SDA)))
+        b.setup_engine(e, assemble(text), div=1, shift=shift, lanecfg=R.lane_cfg({SDA: {"od"}, TURNED: {"inv_in"}}), lanein0=lines, lanein1=R.lane_in(R.uio(SDA)))
     b.write(R.glob(R.G_PINSEL) + R.uio(SDA), R.pinsel(VOICE, SDA))
     if running:
         start(b)

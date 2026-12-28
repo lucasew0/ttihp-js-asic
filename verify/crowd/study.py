@@ -57,7 +57,7 @@ def places_to_spoil():
     from braavos.bitasm import assemble
     from crowd.crowd import ANSWER, DIRECTION, LISTEN
     out = [(R.SRAM_BASE + CODE + i, NOP) for i in range(len(firmware()))]
-    for e, text in ((EARS, LISTEN.format(last=6, mark="l0", direction=DIRECTION)), (VOICE, ANSWER)):
+    for e, text in ((EARS, LISTEN.format(last=6, direction=DIRECTION)), (VOICE, ANSWER)):
         out += [(R.BANK_BASE + e * R.STORE_WORDS + i, BIT_NOP) for i in range(len(assemble(text).words))]
     return out
 

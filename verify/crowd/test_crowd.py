@@ -42,6 +42,21 @@ def test_controller_gives_up(value):
         m.end()
 
 
+def test_byte_broken_off_in_its_last_bit():
+    """The START then has the ninth clock, where an acknowledge would be"""
+    for seed in range(20):
+        m = Master(crowd({0x31: [(0x11, 0xFF), (0x5A, 0xFF)]}), scaled(1), random.Random(seed))
+        m.begin()
+        assert m.byte(0x62) and m.byte(0) and m.byte(0x22)
+        for bit in (0, 1, 0, 1, 1, 0, 1):
+            m.bit(bit)
+        m.begin()
+        assert m.byte(0x62) and m.byte(0)
+        m.begin()
+        assert m.byte(0x63) and m.take(True) == 0x22 and m.take(False) == 0x5A
+        m.end()
+
+
 @decoder
 def test_sigrok_reads_the_same():
     rng = random.Random(3)

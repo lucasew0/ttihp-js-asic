@@ -7,13 +7,13 @@ from collections import deque
 
 from lib.board import CLOCK_NS, CSN, MOSI, R, SCK
 
-FAST = dict(period=2500.0, high=600.0, setup=100.0, start=600.0, stop=600.0, free=1300.0, rise=300.0, name="400 kHz")
-PLUS = dict(period=1000.0, high=260.0, setup=50.0, start=260.0, stop=260.0, free=500.0, rise=120.0, name="1 MHz")
+FAST = dict(period=2500.0, high=600.0, low=1300.0, setup=100.0, start=600.0, stop=600.0, free=1300.0, rise=300.0, name="400 kHz")
+PLUS = dict(period=1000.0, high=260.0, low=500.0, setup=50.0, start=260.0, stop=260.0, free=500.0, rise=120.0, name="1 MHz")
 
 
 def scaled(k):
     """The times of 1 MHz, all of them k times as long, except for what the wire needs"""
-    return {**PLUS, "period": 1000.0 * k, "high": 260.0 * k, "start": 260.0 * k, "stop": 260.0 * k, "free": 500.0 * k, "name": f"{1000 / k:.0f} kHz"}
+    return {**PLUS, "period": 1000.0 * k, "high": 260.0 * k, "low": 500.0 * k, "start": 260.0 * k, "stop": 260.0 * k, "free": 500.0 * k, "name": f"{1000 / k:.0f} kHz"}
 
 
 class Late(Exception):
@@ -57,8 +57,10 @@ class Master:
         """START or repeated START; SCL is low or the bus is free"""
         t = self.t
         self.sda = self.other = 1
+        least, most = t["high"], t["period"] - t["low"]
+        self.high = self.rng.choice((least, most, self.rng.uniform(least, most)))       # the clock may be high for so long, one shape for a message
         if not self.scl:
-            self.wait(t["period"] - t["high"])
+            self.wait(t["low"])
             self.scl = 1
         else:
             self.now = self.b.ns + self.rng.uniform(0, CLOCK_NS)
@@ -68,8 +70,9 @@ class Master:
         self.scl = 0
 
     def bit(self, v, other=1):
-        t, low = self.t, self.t["period"] - self.t["high"]
-        moment = self.rng.uniform(0, low - t["setup"] - (t["rise"] if v else 0) - CLOCK_NS) if self.hold else 0
+        t, high = self.t, self.high
+        low = t["period"] - high
+        moment = self.rng.uniform(0, low - t["setup"] - (t["rise"] if v else 0) - CLOCK_NS) if self.hold and self.rng.random() < .75 else 0
         self.wait(moment)
         self.sda, self.other = v, other
         self.wait(low - moment)
@@ -78,10 +81,10 @@ class Master:
         if self.b.ns - changed < t["setup"]:
             raise Late(f"data moved {self.b.ns - changed:.0f} ns before the clock")
         self.scl = 1
-        self.wait(t["high"] / 2)
+        self.wait(high / 2)
         got = self.line
-        self.wait(t["high"] / 2)
-        if v and self.waves["sda"][-1][0] != changed and self.waves["sda"][-1][0] > self.now - t["high"]:
+        self.wait(high / 2)
+        if v and self.waves["sda"][-1][0] != changed and self.waves["sda"][-1][0] > self.now - high:
             raise Late("data moved while the clock was high")
         self.scl = 0
         return got
@@ -103,14 +106,16 @@ class Master:
     def snatch(self):
         """Gives up in the middle of a byte that it reads: a START in the first bit in which the data line is high"""
         t = self.t
-        while True:
+        for _ in range(9):
             self.sda = 1
-            self.wait(t["period"] - t["high"])
+            self.wait(t["low"])
             self.scl = 1
             self.wait(t["start"])
             if self.line:
                 break
             self.scl = 0
+        else:
+            raise Late("the data line stays low")
         self.sda = 0
         self.wait(t["start"])
         self.scl = 0
@@ -119,7 +124,7 @@ class Master:
         t = self.t
         self.wait(100)
         self.sda, self.other = 0, 1
-        self.wait(t["period"] - t["high"] - 100)
+        self.wait(t["low"] - 100)
         self.scl = 1
         self.wait(t["stop"])
         self.sda = 1

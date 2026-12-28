@@ -829,3 +829,40 @@ after a broken packet; those are open.
 **Not new, and what is.** Mutating the *design* to grade a test bench is an industry method (US 8,359,559 rates checkers by faults put into the design; Brownell, Analog Devices, DVCon, asks who watches the watchmen in the same way), and many contest entries do it. Mutating the models is rarer: TEMPO does it, and in 380 saved READMEs a keyword search found no other. No first is claimed.
 
 Limits: one slip at a time; `sigrok.py`, the glue to the outside decoder, is left out; the tests were written with the list of unnoticed slips in view; a judge that misreads a standard in the same way as its test stays wrong.
+### The translator that nobody wrote (Dec 28 2026) keep, firmware only: 47-bridge.patch (after 37)
+
+**Idea.** Two devices are to be connected. One gives bytes, one takes them, each has its own habits (questions first, numbered messages, sessions, "busy", polling), and nobody has a description. A program asks each of them questions until it has its
+state machine, works out by itself what a go-between has to say to whom and when, and the chip then sits between the two and does it. If no go-between can be safe, it says so, and which device is to blame.
+From Rajagopal and Miller, *Synthesizing a Protocol Converter from Executable Protocol Traces* (IEEE Trans. Computers, 1991), which builds a converter from two machines that are given.
+
+**Built** (`verify/bridge/`).
+1. **Ask** (`ask.py`, with the learner of idea 7, AALpy). Given: the names of the messages and which of them carry a byte. Found out: what they mean and when they are allowed. 500 to 10,000 messages for the devices we made up, up to 320,000 for the drawn ones.
+2. **Work it out** (`solve.py`). The chip sends one message to one side and gets an answer, or nothing whole. It cannot know whether its message or the answer was lost, so the program keeps the set of all situations that are possible. A plan is safe if in every
+   one of them each byte is taken once and in order, no byte is reported as arrived before it has, and a way on is always left. The search is a game against the line and covers all plans: "none" is a proof, for the machines as learned.
+3. **Rehearse** (`refine.py`). The plan is tried with both devices. An answer that was not foreseen goes back to step 1. So the machines have to be right only where the plan goes.
+4. **Walk** (`walker.py`). The plan (4 to 22 states for the devices we made up) becomes a table in the chip's memory; a program of 89 words walks it. One engine is an SPI controller (any mode), two are a serial line; codes, speeds, bit order and polarity are drawn at random.
+   An answer that the device never gave while it was asked stops the chip and tells the host; nothing wrong is handed on.
+
+**What it finds out by itself.** A door that takes one byte per permission: the chip sends the byte, the answer is lost, it sends the byte again and hears NO. The plan reads this as "it has it already", because a door that had not taken the byte would still be open.
+A store that holds one byte per session: the chip sends the byte again and reads NO as "full, so it is in".
+Nobody told it either trick.
+
+**Results** (RTL simulation; each run also passed `check.py`, a second program that uses the devices themselves, not what was learned, and walks through every loss at every moment).
+
+| | clean line | every tenth message damaged |
+|---|---|---|
+| 8 talkers x 9 listeners that we made up, both ways round | 144 of 144 right on the chip | 28 of 72 pairs can be connected: 56 of 56 right on the chip. For 44 there is no safe plan |
+| 20 x 20 devices drawn at random, other ones than those used while building | 400 of 400 right on the chip | 265 safe plans found: 239 right on the chip, 26 too big for its memory. 94 have none, 41 undecided (search cut off) |
+| Control: the clean plan that says the same again when nothing whole comes | | fails for 27 of the 28 pairs |
+
+- **Who is to blame.** A talker without numbers can't tell a lost YES from none, and a listener that takes everything can't tell a repeat from a new byte. If one of these is in the pair, nothing in the middle can help. That is the old reason for the alternating bit; here it is found by the search.
+- **A mistake it caught.** While we built it, 2 of 30 drawn talkers were learned wrongly (the questions had missed a rare path) and the checker found it. Hence step 3; in the runs above it was needed for 20 and 14 pairs, and no finished plan was wrong.
+- **Planted mistakes:** of 100 changed plans 87 could be tried. The checker called 19 right, and all 19 were right on the chip; it called 68 wrong, and 62 of them went wrong on the chip within the bytes that were sent, 6 did not show it in that time.
+- **Cost:** 5.3 exchanges a byte on a clean line, 7.5 on the bad one (devices we made up); the largest plans do not fit into the 512 words that program and table share.
+
+**Not new, and what is.** Converters from given machines: Rajagopal and Miller 1991, Okumura, Lam; as a game: Passerone, de Alfaro, Henzinger, Sangiovanni-Vincentelli (ICCAD 2002, on-chip handshakes). Learning first and then making the go-between was the plan of the
+EU project CONNECT (around 2010) for web services and chat programs. We have not found one that works with a line that loses messages without telling which way, says which device makes it impossible, and runs on the wires in a small chip. No first is claimed;
+in 380 saved READMEs of contest entries a keyword search found no generated bridge.
+
+Limits: made-up devices in simulation, no real one; they speak only when spoken to (the chip is the controller on both sides), so no device that starts by itself; messages of a code and at most one byte with a check that finds every damage;
+the names of the messages must be known; a device must be put back to its start for each question; "none" means none with a chip that asks and waits, and rests on the machines as learned.

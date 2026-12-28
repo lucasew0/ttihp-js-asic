@@ -15,6 +15,9 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `twin/` | Turns over single bits while twin engines work, and counts what they notice | `python -m pytest twin` | 2 min |
 | `cable/` | Two chips on four wires plugged in any order, some broken, touching or slow, or pulled while they talk: nothing may be lost. With fetch ahead; `CABLE_SLOW=1` without | `python -m pytest cable`, `python cable/study.py` | 2.5 min, 3 min |
 | `paths/` | The rules of the link in `cable/` as a small model: every path it allows, and the model walking beside the two chips | `python -m pytest paths`, `python paths/rules.py`, `python paths/speeds.py`, `python paths/study.py` | 3.5 min, 5 s, 1 s, 3 min |
+| `teach/` | A device that brings its own driver: its first message is the program with which the chip then speaks the device's protocol. Random made-up protocols, harmful and damaged lessons. With fetch ahead and half-clock pins | `python -m pytest teach`, `python teach/study.py formats` | 1 min, 2 min |
+| `crowd/` | Many I2C devices played by one program, against a bus master that keeps and tests every time of the standard. With fetch ahead | `python -m pytest crowd`, `python crowd/study.py` | 1.5 min, 3 min |
+| `harmless/` | A proof that no signal on the wires can lead the programs of `crowd/` and `teach/` out of their own places | `python -m pytest harmless` | 0.5 min |
 | `radio/` | LoRa messages from an ordinary output pin, read by an independent LoRa receiver (gr-lora_sdr, see `radio/judge.py`). With fetch ahead; `RADIO_SLOW=1` without | `python -m pytest radio`, `python radio/study.py` | 3 min, 1 min |
 | `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |
 | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |

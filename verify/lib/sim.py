@@ -99,6 +99,7 @@ class Sim:
             getattr(self._lib, f).argtypes = [ctypes.c_void_p]
         d["_p"] = self._lib.make()
         self._lib.state_size.argtypes, self._lib.state_size.restype = [ctypes.c_void_p], ctypes.c_uint32
+        self._lib.edge.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         self._lib.clocks.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         self._lib.quiet.argtypes, self._lib.quiet.restype = [ctypes.c_void_p, ctypes.c_uint32], ctypes.c_uint32
         for f in ("state_get", "state_put"):
@@ -115,6 +116,10 @@ class Sim:
 
     def clock(self):
         self._lib.clock_(self._p)
+
+    def edge(self, level):
+        """Half a clock, for benches that look at the wires on half clocks: a rising edge (1), then a falling one (0)."""
+        self._lib.edge(self._p, level)
 
     def clocks(self, n):
         self._lib.clocks(self._p, n)

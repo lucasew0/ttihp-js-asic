@@ -1,6 +1,6 @@
 """python -m half: half-clock edges do what they say, and with them off the engine is the one it was.
 
-usage: python -m half --old DIR    (DIR: the Verilog before the change)"""
+usage: python -m half [--src DIR] [--old DIR]    (old DIR: the Verilog before the change; without it only the pin cell)"""
 
 import argparse
 import os
@@ -18,11 +18,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "src")
 
 
-def pin(broken):
+def pin(src, broken):
     with tempfile.TemporaryDirectory() as d:
         exe = os.path.join(d, "check")
         subprocess.run(["iverilog", "-g2012", "-o", exe] + ["-DBROKEN"] * broken
-                       + [os.path.join(SRC, "braavos_halfedge.v"), os.path.join(HERE, "pin.v")], check=True)
+                       + [os.path.join(src, "braavos_halfedge.v"), os.path.join(HERE, "pin.v")], check=True)
         out = subprocess.run(["vvp", "-n", exe], capture_output=True, text=True, check=True).stdout
     errors, late = map(int, re.search(r"errors (\d+), late changes (\d+)", out).groups())
     if not late or bool(errors) != broken:
@@ -67,9 +67,10 @@ def loose(old):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--old", required=True)
+    p.add_argument("--src", default=SRC)
+    p.add_argument("--old")
     a = p.parse_args()
-    sys.exit(0 if run_jobs([("a pin follows its lane, late ones by half a clock", pin, (False,)),
-                            ("control: a late change is seen", pin, (True,)),
-                            ("switched off, the engine is the one it was", same_when_off, (a.old,)),
-                            ("control: switched on, it differs", loose, (a.old,))]) else 1)
+    jobs = [("a pin follows its lane, late ones by half a clock", pin, (a.src, False)), ("control: a late change is seen", pin, (a.src, True))]
+    if a.old:
+        jobs += [("switched off, the engine is the one it was", same_when_off, (a.old,)), ("control: switched on, it differs", loose, (a.old,))]
+    sys.exit(0 if run_jobs(jobs) else 1)

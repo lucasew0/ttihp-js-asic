@@ -6,7 +6,9 @@ the same code on symbolic values to prove that the Verilog agrees for every stat
 the mutation run counts what each of those catches.
 
 `fixes=False` is the chip at v0.1-baseline (a477263); True adds stuffed bits as long as the loop,
-half-mode clock recovery, the differential Manchester fix and flags that survive a clear."""
+half-mode clock recovery, the differential Manchester fix and flags that survive a clear.
+`half_pins=True` is a chip with half-clock pins. The model has the inputs on half clocks and the registers; what the
+outputs do on the falling edge is `half/`."""
 
 from dataclasses import dataclass, field
 
@@ -32,6 +34,9 @@ class Config:
     in2: int = 0
     in3: int = 0
     ss: int = 0
+    half_out: int = 0       # half-clock pins: kept here, used by the pin cells only
+    late_lanes: int = 0
+    half_in: int = 0        # inputs on half clocks
     rf_mask: list = field(default_factory=lambda: [0] * 4)
     rf_match: list = field(default_factory=lambda: [0] * 4)
     rf_ctl: list = field(default_factory=lambda: [0] * 4)
@@ -131,8 +136,8 @@ def rx_word(cfg, rsr, count):
 
 
 class Engine:
-    def __init__(self, fixes=False, cfg=None, state=None):
-        self.fixes = fixes
+    def __init__(self, fixes=False, cfg=None, state=None, half_pins=False):
+        self.fixes, self.half_pins = fixes, half_pins
         self.cfg = cfg or Config()
         self.s = state or State()
 
@@ -157,7 +162,7 @@ class Engine:
     def ticking(self):
         return self.s.div <= 1
 
-    def advance_divider(self, lin, resync, running):
+    def advance_divider(self, lin, resync, running, earlier, resync_lane):
         s, cfg = self.s, self.cfg
         if not running:
             s.div, s.frac = 1, 0
@@ -168,7 +173,18 @@ class Engine:
         tick = self.ticking()
         half_mode = self.fixes and bit(cfg.ss, 3)
         restart = pick(half_mode, whole >> 1, whole)
-        if resync:
+        if cfg.half_in and (resync or edge):
+            # Time in 1/256 clocks since the edge. Where the pin had its new level half a clock ago already, the edge
+            # came in the first half of the clock. A tick on this clock whose sample is that new level has
+            # had its bit, so a whole tick more goes by.
+            tick_length = (whole << 8) | cfg.div_frac
+            at = pick(resync, resync_lane, lane)
+            first = bit(earlier, at) ^ bit(lin, at) ^ 1
+            left = pick(half_mode, tick_length >> 1, tick_length) + pick(first, 128, 256)
+            had_its_bit = pick(tick, bit(s.frac, 7), 0) & first & (resync ^ 1)
+            left = left + pick(had_its_bit, tick_length, 0)
+            s.div, s.frac = field_(left, 8, 16), field_(left, 0, 8)
+        elif resync:
             s.div, s.frac = restart, 0
         elif edge:
             # In half mode an edge on a tick is late: one and a half ticks to the next
@@ -185,8 +201,8 @@ class Engine:
         s, cfg = self.s, self.cfg
         return pick(s.pc == cfg.wrap_top, cfg.wrap_bot, (s.pc + 1) & 63)
 
-    def execute(self, instr, lin, fifo):
-        """One clock of the instruction. Changes the state and returns what leaves the engine."""
+    def execute(self, instr, lin, fifo, sample):
+        """One clock of the instruction. Changes the state and returns what leaves the engine. `sample` is what IN reads."""
         s, act = self.s, Actions()
         if not s.run:
             return act
@@ -216,7 +232,7 @@ class Engine:
             if op == OUT:
                 self.op_out(instr, fifo, act, wire)
             elif op == IN:
-                self.op_in(instr, lin, fifo, act, wire)
+                self.op_in(instr, sample, fifo, act, wire)
             elif op == SET:
                 mask, values = field_(instr, 4, 4), instr & 15
                 s.lanes = (s.lanes & (mask ^ 15)) | (values & mask)
@@ -503,6 +519,8 @@ class Engine:
             c.div_int = v
         elif addr == 4:
             c.div_frac = v & 255
+            if self.half_pins:
+                c.half_out, c.late_lanes, c.half_in = bit(v, 8), field_(v, 9, 4), bit(v, 13)
         elif addr == 5:
             c.shift = v & 0xFFF
         elif addr == 6:
@@ -551,7 +569,7 @@ class Engine:
         if addr == 3:
             return c.div_int
         if addr == 4:
-            return c.div_frac
+            return c.div_frac | (c.half_out << 8) | (c.late_lanes << 9) | (c.half_in << 13)
         if addr == 5:
             return c.shift
         if addr == 6:
@@ -588,11 +606,14 @@ class Engine:
         return 0
 
     # -- one clock -----------------------------------------------------------------------------
-    def step(self, instr, wires, fifo, we=0, addr=0, data=0, g_start=0, g_stop=0):
-        lin = self.lane_in(wires)
+    def step(self, instr, wires, fifo, we=0, addr=0, data=0, g_start=0, g_stop=0, earlier=0):
+        """`earlier`: the wires half a clock before."""
+        lin, lin_h = self.lane_in(wires), self.lane_in(earlier)
+        # On half clocks IN reads a clock back, or half a clock where the tick was due in the second half
+        sample = pick(self.cfg.half_in, pick(self.s.frac >= 128, lin_h, self.s.lin_d), lin)
         was_running = self.s.run
-        act = self.execute(instr, lin, fifo)
-        self.advance_divider(lin, act.resync, was_running)
+        act = self.execute(instr, lin, fifo, sample)
+        self.advance_divider(lin, act.resync, was_running, lin_h, field_(instr, 4, 2))
         self.s.lin_d = lin
         self.control(was_running, we, addr, data, g_start, g_stop)
         if we:

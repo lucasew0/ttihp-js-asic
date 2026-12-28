@@ -26,6 +26,10 @@ class Glue:
     ui2: int = 0
     uio1: int = 0
     uio2: int = 0
+    ui_early: int = 0       # what the falling edge heard, half a clock before ui1 and ui2
+    uio_early: int = 0
+    ui_early2: int = 0
+    uio_early2: int = 0
     pinsel: list = field(default_factory=lambda: [0] * PINS)
     byte_run: int = 0
     byte_reset: int = 0
@@ -66,7 +70,15 @@ class Glue:
 
     def lanes(self, select, uo):
         """The four lane inputs of an engine; sources: uio 0-7, uo 8-13, ui[4:0] 16-20, else 0"""
-        source = self.uio2 | (uo << 8) | ((self.ui2 & 31) << 16)
+        return self.selected(select, self.uio2, uo, self.ui2)
+
+    def lanes_earlier(self, select, uo):
+        """The same half a clock before. The chip hears its own output-only pins on whole clocks only."""
+        return self.selected(select, self.uio_early2, uo, self.ui_early2)
+
+    @staticmethod
+    def selected(select, uio, uo, ui):
+        source = uio | (uo << 8) | ((ui & 31) << 16)
         return sum(bit(source, field_(select, 5 * k, 5)) << k for k in range(4))
 
     # -- bus -----------------------------------------------------------------------------------
@@ -107,8 +119,11 @@ class Glue:
     def read_data(self, ram_out):
         return pick(self.from_ram2, ram_out, self.value2)
 
-    def clock(self, ui, uio, b, value, store_word, byte_halted):
-        """value: the register read by this access. store_word: from the program store at store_addr."""
+    def clock(self, ui, uio, b, value, store_word, byte_halted, falling=None):
+        """value: the register read by this access. store_word: from the program store at store_addr. falling: (ui, uio) on
+        the falling edge before this one; without it the pins stand still for whole clocks."""
+        self.ui_early2, self.uio_early2 = self.ui_early, self.uio_early
+        self.ui_early, self.uio_early = falling or (self.ui1, self.uio1)
         self.ui1, self.ui2 = ui, self.ui1
         self.uio1, self.uio2 = uio, self.uio1
         area = b.addr >> 14
@@ -170,7 +185,7 @@ class Chip:
         old = getattr(self, "glue", None)
         self.glue = Glue()
         if old:
-            for n in ("ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"):
+            for n in ("ui1", "ui2", "uio1", "uio2", "ui_early", "uio_early", "ui_early2", "uio_early2", "store_addr", "from_store"):
                 setattr(self.glue, n, getattr(old, n))
         self.engines = [E.Engine(self.fixes) for _ in range(4)]
         self.tx, self.rx = [Fifo() for _ in range(4)], [Fifo() for _ in range(4)]

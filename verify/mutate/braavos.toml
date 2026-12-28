@@ -2,7 +2,7 @@
 
 src = "../../src"
 copy = ["src", "sw", "test"]
-files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v"]
+files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v", "braavos_halfedge.v"]
 oracle = "proofs"                # a change that this layer accepts is no change, unless another layer objects
 
 [layers.first8]
@@ -44,13 +44,14 @@ limit = 600
 [layers.proofs]
 title = "Proofs"
 cwd = "{verify}"
-prefix = "{python} -m prove --src {dir}/src --jobs 1 --only"
+prefix = "{python} -m"
 v01 = true
-only."project.v" = ["'top level'", "open-drain"]
-only."braavos_bit_engine.v" = ["bit-engine", "'round trip'"]
-only."braavos_fifo.v" = ["FIFO"]
-only."braavos_byte_engine.v" = ["byte-engine"]
-only."braavos_crc.v" = ["CRC"]
-only."braavos_host_spi.v" = ["'host port'"]
+only."project.v" = ["prove --src {dir}/src --jobs 1 --only 'top level'", "prove --src {dir}/src --jobs 1 --only open-drain"]
+only."braavos_bit_engine.v" = ["prove --src {dir}/src --jobs 1 --only bit-engine", "prove --src {dir}/src --jobs 1 --only 'round trip'"]
+only."braavos_fifo.v" = ["prove --src {dir}/src --jobs 1 --only FIFO"]
+only."braavos_byte_engine.v" = ["prove --src {dir}/src --jobs 1 --only byte-engine"]
+only."braavos_crc.v" = ["prove --src {dir}/src --jobs 1 --only CRC"]
+only."braavos_host_spi.v" = ["prove --src {dir}/src --jobs 1 --only 'host port'"]
+only."braavos_halfedge.v" = ["half --src {dir}/src"]
 failed = '^FAILED|rror'
 limit = 1500

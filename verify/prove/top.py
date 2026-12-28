@@ -23,6 +23,13 @@ REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be
             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
             by_byte1="rd_by_be1", by_byte2="rd_by_be2", value1="rd_q1", value2="rd_q2")
 
+EARLY = dict(ui_early="ui_h1", uio_early="uio_h1", ui_early2="ui_h2", uio_early2="uio_h2")       # chips with half-clock pins only
+
+
+def registers(r):
+    return {**REGS, **EARLY} if "ui_h1" in r.state else REGS
+
+
 _cache = {}
 
 
@@ -61,7 +68,7 @@ def glue(src, lo, hi):
         assume.append((r.inputs[f + ".empty"] == 1) == (r.inputs[f + ".level"] == 0))
 
     def run():
-        g = C.Glue(**{f: Sym(r.state[v]) for f, v in REGS.items()},
+        g = C.Glue(**{f: Sym(r.state[v]) for f, v in registers(r).items()},
                    pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)])
         host, byte = Port(), Port()
         for f, v in (("req", "bus_req"), ("we", "bus_we"), ("addr", "bus_addr"), ("data", "bus_wdata")):
@@ -113,18 +120,23 @@ def glue(src, lo, hi):
                          ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx")):
                 out_pairs.append((c + p, sum(eng(k2, q) << k2 for k2 in range(4)), o[c + p]))
         word = C.choose([i[f"g_store_{k}_.u_store.rdata"] for k in range(4)], g.store_addr >> 5)
-        g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"])
+        half = "ui_h1" in r.state
+        if half:
+            out_pairs += [(f"g_eng_{k}_.u_eng.lane_in_h", g.lanes_earlier(eng(k, "lane_in_sel"), uo), o[f"g_eng_{k}_.u_eng.lane_in_h"]) for k in range(4)]
+            out_pairs += [("falling edge, ui", i["ui_in"], r.next["ui_n"]), ("falling edge, uio", i["uio_in"], r.next["uio_n"])]
+        falling = (Sym(r.state["ui_n"]), Sym(r.state["uio_n"])) if half else None
+        g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"], falling)
         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
-        return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in REGS.items()]
+        return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in registers(r).items()]
                 + [(f"pinsel{p}", g.pinsel[p], r.next[f"pinsel_{p}_"]) for p in range(C.PINS)])
     return check_paths(run, assume)
 
 
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
-    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"}
+    keep = {"ui1", "ui2", "uio1", "uio2", *EARLY, "store_addr", "from_store"}
     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
-    valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
+    valid(z3.And([at[v] == getattr(g, f) for f, v in registers(r).items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in

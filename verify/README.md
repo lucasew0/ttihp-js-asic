@@ -10,7 +10,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
-| `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half --old DIR` | 4 min |
+| `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 
 Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
@@ -19,8 +19,8 @@ For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR 
 
 ## How the proofs work
 
-`model/` describes the chip with its half-clock pins off, and `prove/` compares it with the Verilog in that state;
-`half/` shows what the pins do when they are on.
+`model/` knows the inputs on half clocks, and `prove/` compares them with the Verilog like everything else. What an output pin does on
+the falling edge is not in the model: `half/` tries the pin cell in every state, with every input.
 
 `lib/rtl.py` lets Yosys turn a Verilog module into two functions: (inputs, state) to outputs, and (inputs, state) to next
 state. `lib/sym.py` runs the Python model with symbols in place of numbers, once along every path, and Z3 must find no

@@ -15,6 +15,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half --old DIR` | 4 min |
+| `nottoday/` | Breaks an I2C device at random moments behind the program in [docs/not-today.md](../docs/not-today.md); the computer must not notice | `cd nottoday; python3 campaign.py random 0 6` | 1 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 
 Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.

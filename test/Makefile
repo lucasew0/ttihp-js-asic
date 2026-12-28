@@ -55,7 +55,7 @@ TOPLEVEL = tb
 # List test modules to run, separated by commas and without the .py suffix.
 # The bus tests are long, so gate level runs only the basic ones unless asked.
 ifneq ($(GATES),yes)
-COCOTB_TEST_MODULES ?= test,test_half,test_half_in,test_stuffing,test_usb_ls,test_eth10,test_can,test_jtag,test_swd,test_ps2,test_learn,test_guard,test_slow_divider
+COCOTB_TEST_MODULES ?= test,test_half,test_half_in,test_stuffing,test_usb_ls,test_eth10,test_can,test_jtag,test_swd,test_ps2,test_learn,test_guard,test_slow_divider,test_nottoday
 else
 COCOTB_TEST_MODULES ?= test,test_half,test_half_in
 endif

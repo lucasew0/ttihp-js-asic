@@ -3,13 +3,16 @@
 When they part, Hypothesis shrinks the case: fewer instructions, fewer settings, fewer clocks, until
 nothing can be left out, and prints it."""
 
+import os
+import random
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from braavos import regs as R
 from braavos.byteasm import assemble as basm
-from design import CHIP, ENGINE, FIXES, TOP, examples
+from design import CHIP, ENGINE, FIXES, GATES, TOP, examples
 from lib.sim import Sim
 from model.chip import Chip
 from model.engine import Engine, Fifos
@@ -116,8 +119,10 @@ def test_bit_engine(program, config, actions, loop):
 class Pair:
     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
 
-    def __init__(self, half=3):
-        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES), half
+    def __init__(self, half=3, power=1, defines=()):
+        if GATES:
+            os.environ["VERIFY_POWERUP"] = str(power)
+        self.chip, self.model, self.half = Sim(CHIP, TOP, defines), Chip(FIXES), half
         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
         for _ in range(4):
             self.clock(0)
@@ -201,7 +206,7 @@ def byte_program(draw):
 def board(draw):
     engines = draw(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings(),
                                       st.lists(st.integers(0, 20), min_size=4, max_size=4)), min_size=1, max_size=2))
-    return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
+    return dict(power=draw(st.integers(1, 2**31 - 1)), engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
                 byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xBF), min_size=6, max_size=6)),
                 crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
                 after=draw(st.lists(st.tuples(st.integers(1, 60), st.integers(0, 31), st.integers(0, 255), st.none() | word), max_size=12)))
@@ -211,7 +216,10 @@ def board(draw):
 @settings(max_examples=examples(150))
 def test_chip(b):
     """One or two engines, the byte-engine, the CRC unit and the host at once."""
-    p = Pair(half=2)
+    run_board(Pair(half=2, power=b["power"]), b)
+
+
+def run_board(p, b):
     for k, (program, config, sources) in enumerate(b["engines"]):
         e = (b["first"] + k) % 4
         p.write(R.BANK_BASE + 32 * e, program)
@@ -237,15 +245,31 @@ def test_chip(b):
     # What the pins do not show. Reads need SCK at clk / 8, writes do not.
     p.half = 4
     p.read(R.eng(e, R.E_STATUS), 1)
-    p.read(R.eng(e, R.E_RXFIFO), 1)
     p.read(R.glob(R.CRC0 + 5), 2)
-    p.read(R.glob(R.MBOX), 1)
+    if b.get("fifos", True):
+        p.read(R.eng(e, R.E_RXFIFO), 1)
+        p.read(R.glob(R.MBOX), 1)
     for a in b["registers"]:
         p.read(R.CSR_BASE + a, 1)
     if b["byte"]:
         p.write(R.glob(R.G_CTRL), [0x200])
         p.read(R.glob(R.BE_STAT), 1)
         assert p.read(R.SRAM_BASE + 128, 10) == p.model.ram[128:138]
+
+
+@given(board(), st.integers(0, 2**32 - 1))
+@settings(max_examples=examples(6))
+@pytest.mark.skipif(not GATES, reason="only the finished gates start at random")
+def test_dirty_start(b, fill):
+    """All storage starts at random too. The host loads the SRAM and the program stores, then everything must go as
+    usual. A read of an empty FIFO shows an old word, which nobody can know, so nothing here reads one."""
+    p, rng = Pair(half=2, power=b["power"], defines=("RANDOM_MEM",)), random.Random(fill)
+    p.write(R.SRAM_BASE, [rng.getrandbits(16) for _ in range(512)])
+    p.write(R.BANK_BASE, [rng.getrandbits(16) for _ in range(128)])
+    fifo = lambda a: a == 0xB0 or a < 0x80 and a & 31 in (R.E_TXFIFO, R.E_RXFIFO)
+    b["registers"] = [a for a in b["registers"] if not fifo(a) and not fifo(a + 1)]     # the chip fetches one word ahead
+    b["byte"] = b["byte"] and [w for w in b["byte"] if not (w >> 12 == 6 and fifo(w & 255))]
+    run_board(p, b | dict(fifos=False))
 
 
 @given(st.lists(st.tuples(st.integers(0, 0x1FF) | st.integers(0x4000, 0x407F), st.lists(word, min_size=1, max_size=5)),
@@ -262,6 +286,34 @@ def test_memories(writes, half):
     for addr, words in writes:
         words = words[:size(addr) - addr]
         assert p.read(addr, len(words)) == [memory[addr + i] for i in range(len(words))]
+
+
+@given(st.integers(0, 3), st.lists(word, min_size=8, max_size=16), word, st.integers(0, 12), st.integers(2, 4))
+@settings(max_examples=examples(30))
+def test_two_writers(engine, words, first, wait, half):
+    """The byte-engine and the host fill the same program store at once, so that some of their writes fall on
+    neighbouring clocks. Each must land in its own word with its own data. At the end both write the same four words."""
+    p, base = Pair(half), R.BANK_BASE + 32 * engine
+    p.write(R.SRAM_BASE, basm(f"""
+        li   r1, {base}
+        li   r2, {first}
+again:  st   r2, [r1+0]
+        st   r2, [r1+1]
+        xor  r2, r1
+        st   r2, [r1+2]
+        st   r2, [r1+3]
+        addi r2, r2, 7
+        b    again
+""")[0])
+    p.write(R.glob(R.G_CTRL), [0x100])
+    p.clock(n=20 + wait)
+    p.write(base + 16, words)
+    p.write(base, words[:4])                                            # the same words: the later clock wins
+    p.write(R.glob(R.G_CTRL), [0x200])
+    p.clock(n=20)
+    p.half = 4
+    assert p.read(base + 16, len(words)) == words
+    p.read(base, 4)                                                     # the model knows what the byte-engine wrote
 
 
 if __name__ == "__main__":

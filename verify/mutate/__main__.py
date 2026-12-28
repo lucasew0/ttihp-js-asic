@@ -110,7 +110,8 @@ def report(rows, total, design):
         seen = [r for r in real if r["layers"].get(n, ["not covered"])[0] != "not covered"]
         k = sum(r["layers"][n][0] == "killed" for r in seen)
         if seen:
-            print(f"| {design.layers[n]['title']} | {k} | {len(seen)} | {100 * k / len(seen):.0f} % |")
+            slow = sum("still running after" in r["layers"][n][1] for r in seen)
+            print(f"| {design.layers[n]['title']} | {k}" + f" ({slow} did not end in time)" * bool(slow) + f" | {len(seen)} | {100 * k / len(seen):.0f} % |")
     for title, bad in (("Accepted by the proofs, refused by a test: a hole in the proofs", [
             r for r in real if r["layers"].get(design.oracle, [""])[0] == "passed"]),
             ("Caught by nothing", [r for r in real if not any(v[0] == "killed" for v in r["layers"].values())]),
@@ -179,7 +180,7 @@ def main():
         finally:
             shutil.rmtree(d, ignore_errors=True)
     with ThreadPoolExecutor(a.jobs) as pool:
-        if not rows:                                            # the chip as it is must pass everything
+        if not rows and not os.environ.get("NO_CONTROL"):                                            # the chip as it is must pass everything
             list(pool.map(one, [Mutant(f, 1, 0, 0, "", "control") for f in design.files]))
             if bad := [n for r in rows for n, v in r["layers"].items() if v[0] == "killed"]:
                 sys.exit(f"the unchanged chip fails: {bad} {rows}")

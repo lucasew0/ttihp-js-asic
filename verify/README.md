@@ -11,6 +11,8 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+| `gates/` | Turns the netlist of a layout into something Verilator runs fast; `VERIFY_GATES=DIR` then fuzzes the finished gates, with a random power-up state | `python -m gates.netlist NETLIST CELLS DIR` | 1 min |
+| `night/` | All of the random tests in batches with new seeds, for hours or days, beside planted bugs; every batch can be repeated | `python -m night --seconds 3600 --log DIR` | as long as you like |
 
 Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or

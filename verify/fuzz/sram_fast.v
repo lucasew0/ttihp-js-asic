@@ -6,7 +6,17 @@ module RM_IHPSG13_1P_512x16_c2_bm_bist (
     input A_BIST_CLK, A_BIST_EN, A_BIST_MEN, A_BIST_WEN, A_BIST_REN, input [8:0] A_BIST_ADDR, input [15:0] A_BIST_DIN, A_BIST_BM
 );
   reg [15:0] mem [0:511];
-  always @(posedge A_CLK) if (A_MEN) begin
+  reg [2:0] age;
+`ifdef RANDOM_MEM
+  initial age = 3'd4;       // starts at random and takes whatever comes, like silicon
+`else
+  integer i;
+  initial for (i = 0; i < 512; i = i + 1) mem[i] = 16'd0;    // as in the golden model, also when the flops start at random
+  // Flops that start at random can write one word before the reset arrives. Real SRAM starts at random anyway,
+  // but the golden model starts at 0, so the first clocks (the tests hold reset for 4) do not write.
+  initial age = 3'd0;
+`endif
+  always @(posedge A_CLK) if (age != 3'd4) age <= age + 3'd1; else if (A_MEN) begin
     if (A_WEN) mem[A_ADDR] <= (A_DIN & A_BM) | (mem[A_ADDR] & ~A_BM);
     if (A_REN) A_DOUT <= mem[A_ADDR];
   end

@@ -3,6 +3,7 @@
     python3 campaign.py sweep  [first last]     one fixed job, broken at evenly spread moments, seven ways
     python3 campaign.py random [first last]     random jobs, devices, bus speeds; one to three failures each
     python3 campaign.py again  [first last]     a second failure at every moment of the rescue from the first
+    python3 campaign.py rewrite [first last]    random, but the job writes the same few registers again and again
     python3 campaign.py giveup [first last]     the device is away for longer than the chip is willing to wait
     python3 campaign.py healthy [first last]    random jobs without a failure: nothing may be restarted
 Each seed is one job. --core FILE tests another core.asm, --src DIR another chip."""
@@ -20,7 +21,7 @@ KINDS = {1: "no power", 2: "forgets all", 3: "SDA stuck", 4: "SCL stuck", 5: "ne
 CANARY = {"regs": (0x3F, 0xA5), "banks": (0x77, 0xA5)}
 
 
-def job(rng, kind, size):
+def job(rng, kind, size, few=False):
     """a script the way drivers write them: settings, polls, bursts, other addresses, pauses"""
     s = []
     for _ in range(size):
@@ -34,7 +35,7 @@ def job(rng, kind, size):
             continue
         elif kind == "regs":
             n = rng.choice([1, 1, 2, 3, 6])
-            a = rng.randrange(0, 0x3F - n)
+            a = rng.randrange(0, 0x3F - n) if not few else rng.randrange(4)
             if x < .5:
                 s.append(("w", 0x68, [a] + [rng.randrange(256) for _ in range(n)]))
                 if rng.random() < .15:
@@ -127,7 +128,7 @@ def one(a):
     if what == "sweep":
         kind, rng = "regs", random.Random(1)
         o = dict(type=0, seed=7, half=75, rise=18, stretch=0, dip=0, boot=20000)
-    script = job(rng, kind, 14 if what == "sweep" else rng.randrange(4, 14))
+    script = job(rng, kind, 14 if what in ("sweep", "rewrite") else rng.randrange(4, 14), what == "rewrite")
     im = lib.chips.image(chip, canary=canary(kind, o), mode=int(kind == "regs"), beat=4, tries=12, core=core)
     want = expect(kind, o, script)
     o.update(endpause=2000000, limit=limit)
@@ -135,7 +136,7 @@ def one(a):
     kills, rng = [], random.Random(seed + 10 ** 6)
     if what == "sweep":
         kills = [(rng.randrange(base["end"] + 3000), k) for k in KINDS for _ in range(6)]
-    elif what == "random":
+    elif what in ("random", "rewrite"):
         for _ in range(16):
             k = [rng.randrange(base["end"] + 3000), rng.choice([1, 2, 2, 2, 3, 4, 5, 6, 7])]
             for _ in range(rng.choice([0, 0, 1, 2])):
@@ -167,7 +168,7 @@ def one(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["sweep", "random", "healthy", "again", "giveup"])
+    p.add_argument("what", choices=["sweep", "random", "healthy", "again", "rewrite", "giveup"])
     p.add_argument("first", type=int, nargs="?", default=0)
     p.add_argument("last", type=int, nargs="?", default=40)
     p.add_argument("--core")

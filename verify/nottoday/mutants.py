@@ -40,6 +40,7 @@ def main():
             print("===", name, flush=True)
             try:
                 bad = campaign.main(["random", "0", "12", "--core", f.name, "--stop", "--limit", "20000000"]) \
+                    or campaign.main(["rewrite", "0", "8", "--core", f.name, "--stop", "--limit", "20000000"]) \
                     or campaign.main(["again", "0", "8", "--core", f.name, "--stop", "--limit", "20000000"])
             except RuntimeError as e:
                 bad = [e]

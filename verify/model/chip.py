@@ -237,8 +237,8 @@ class Access:
 
 
 class Chip:
-    def __init__(self, fixes=False, search=0):
-        self.fixes, self.search = fixes, search     # search: CRC1 can look for a flipped bit
+    def __init__(self, fixes=False, search=0, ahead=0):
+        self.fixes, self.search, self.ahead = fixes, search, ahead     # search: CRC1 can look for a flipped bit; ahead: the byte-engine can fetch ahead
         self.reset_pipe = [1, 1]
         self.ram, self.ram_out = [0] * 512, 0
         self.shown = self.driven = None
@@ -369,7 +369,8 @@ class Chip:
         if byte_reset:
             self.byte = ByteEngine()
         else:
-            self.byte.step(run, grant, returned & by_byte, data, events)
+            others = self.ahead and g.ram_on and g.ram_write and not g.by_byte1
+            self.byte.step(run, grant, returned & by_byte, data, events, g.ram_addr if others else None)
         g.clock(ui, uio, b, value, store_word, halted)
         resetting, self.reset_pipe = self.reset_pipe[1], [rst_n ^ 1, self.reset_pipe[0]]
         if resetting:

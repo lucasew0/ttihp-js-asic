@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 from braavos import regs as R
 from braavos.byteasm import assemble as basm
-from design import CHIP, ENGINE, HAS_TWINS, FIXES, SEARCH, TOP, examples
+from design import AHEAD, CHIP, ENGINE, HAS_TWINS, FIXES, SEARCH, TOP, examples
 from lib.sim import Sim
 from model.chip import Chip
 from model.engine import Engine, Fifos
@@ -126,7 +126,7 @@ class Pair:
     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
 
     def __init__(self, half=3):
-        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH), half
+        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH, AHEAD), half
         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
         for _ in range(4):
             self.clock(0)
@@ -213,7 +213,7 @@ def board(draw):
     return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
                 byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xCF), min_size=6, max_size=6)),
                 feeder=draw(st.dictionaries(st.integers(0, 3), st.tuples(st.sampled_from([0x80, 0x88]) | st.just(0), FEEDS,
-                                                                         st.integers(0, 511), st.integers(0, 40)), max_size=4)),
+                                                                         st.integers(0, 511) | st.integers(0, 30), st.integers(0, 40)), max_size=4)),
                 crc=draw(st.none() | st.tuples(CRC_CFG, word, word, word, word)),
                 guards=draw(st.dictionaries(st.integers(0, 3), GUARD, max_size=2)),
                 twin=draw(st.none() | st.tuples(st.sampled_from([1, 1, 3, 0x11, 0x31, 0x33]), st.booleans())),

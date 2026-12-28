@@ -39,6 +39,12 @@ VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
 
 endif
 
+# make UNSURE=8000 [UNSURE_SEED=2]: input changes in the last 8000 ps before a clock edge are seen
+# at random one clock late, as with real synchronisers and unequal pad delays
+ifneq ($(UNSURE),)
+COMPILE_ARGS += -DUNSURE=$(UNSURE) -DUNSURE_SEED=$(or $(UNSURE_SEED),1)
+endif
+
 # Allow sharing configuration between design and testbench via `include`:
 COMPILE_ARGS 		+= -I$(SRC_DIR)
 

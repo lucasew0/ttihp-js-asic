@@ -1,0 +1,1500 @@
+From f7afdb022d6b4fc0b144726b606e9e4fc5a3e829 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 04:34:39 +0000
+Subject: [PATCH] Twins: two bit-engines that do the same and are compared on
+ every clock
+
+Register TWIN makes engine 1 copy engine 0 and engine 3 copy engine 2. The first
+difference is kept, wakes the byte-engine and can let go of the pins.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md         |  14 ++-
+ docs/registers.md            |   5 +
+ src/project.v                |  72 +++++++++++--
+ sw/braavos/regs.py           |   2 +-
+ sw/braavos/spec.toml         |   9 ++
+ sw/c/braavos_regs.h          |  11 ++
+ verify/IDEAS.md              |  43 ++++++++
+ verify/README.md             |   1 +
+ verify/fuzz/test_lockstep.py |  24 +++--
+ verify/isolate/__main__.py   |  17 ++-
+ verify/model/chip.py         |  62 +++++++++--
+ verify/model/parts.py        |   4 +
+ verify/mutate/braavos.toml   |   9 +-
+ verify/prove/top.py          |  60 +++++++++--
+ verify/spec/test_spec.py     |   5 +-
+ verify/twin/conftest.py      |   5 +
+ verify/twin/duty.py          | 200 +++++++++++++++++++++++++++++++++++
+ verify/twin/flipchip.py      |  80 ++++++++++++++
+ verify/twin/flips.py         |  84 +++++++++++++++
+ verify/twin/resend.py        | 171 ++++++++++++++++++++++++++++++
+ verify/twin/test_twin.py     | 131 +++++++++++++++++++++++
+ 21 files changed, 970 insertions(+), 39 deletions(-)
+ create mode 100644 verify/twin/conftest.py
+ create mode 100644 verify/twin/duty.py
+ create mode 100644 verify/twin/flipchip.py
+ create mode 100644 verify/twin/flips.py
+ create mode 100644 verify/twin/resend.py
+ create mode 100644 verify/twin/test_twin.py
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 5604d4c..a3139ab 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -184,9 +184,21 @@ Host accesses win arbitration; the byte-engine waits a cycle.
+ CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
+ LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
+ Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
+-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
++select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, TWIN at 0xB4, timer at 0xB8.
+ Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
+ 
++### 7.1 Twins
++
++Four engines can be four jobs, or fewer jobs that watch themselves. With TWIN bit 0 engine 1 copies engine 0, with bit 1
++engine 3 copies engine 2. The copy takes every register write, start, stop and program word meant for its original and sees
++the same pins, so firmware is written and loaded as for one engine. On every clock the chip compares what leaves the two:
++lanes, program counter, flags, queue levels, bits for the CRC units, and each register while it is read. The first
++difference stays in TWIN, wakes the byte-engine (event 6) and, with HOLD, keeps the pair in reset: a wrong level lasts 2
++clocks, then the pins are let go. Write TWIN before the settings and the program: it resets the pair, and the two stores hold
++different words until the program is loaded. Only pins of the original belong in PINSEL.
++
++Not covered: what the two share (host port, bus, byte-engine and SRAM, CRC units, input synchronisers, PINSEL), and TWIN itself.
++
+ ## 8. Area estimate
+ 
+ First Yosys + ABC mapping to the sg13cmos5l typical library (Dec 18): about 441K um2
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..228ec1c 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -97,6 +97,11 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | 0x32 | HOST_IRQ | 0x0 | 0 | LEVEL | rw | level of uo[6] |
+ | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
+ |  |  |  | 9 | RUN | ro |  |
++| 0x34 | TWIN | 0x0 | 1:0 | ON | rw | bit 0: engine 1 copies engine 0, bit 1: engine 3 copies engine 2. The copy takes every write, start and program word meant for its original, and the two are compared on every clock. A write to TWIN resets both engines of a pair that is on or was on, so write it before the settings and the program |
++|  |  |  | 5:4 | HOLD | rw | a pair that differs also stays in reset, which lets go of its pins 2 clocks after they went wrong, until TWIN is written again |
++|  |  |  | 9:8 | DIFFER | ro | the pair has differed since TWIN was written; also raises event 6 of the byte-engine |
++|  |  |  | 12:10 | WHY_0 | ro | what the first difference of engines 0 and 1 was. Bit 0: pins, bit 1: program address, flags, queues or CRC bits, bit 2: a register that was being read |
++|  |  |  | 15:13 | WHY_2 | ro | the same for engines 2 and 3 |
+ | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+ 
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+diff --git a/src/project.v b/src/project.v
+index 75a5069..5f5de6c 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -127,6 +127,16 @@ module tt_um_lucasew0_braavos (
+       .A_BIST_BM  (16'd0)
+   );
+ 
++  // ------------------------------------------------------------------
++  // Twins: engines 1 and 3 can copy engines 0 and 2. The copy takes every write, start and program word
++  // meant for its original and sees the same wires, so the two must agree on every clock.
++  // The first difference is kept in TWIN; with HOLD the pair also stays in reset, which lets its pins go.
++  // ------------------------------------------------------------------
++  reg  [1:0]  tw_on, tw_hold, tw_bad, tw_new;
++  reg  [2:0]  tw_why [0:1];
++  wire [3:0]  e_low = {~tw_on[1], 1'b0, ~tw_on[0], 1'b0};          // bit 0 of the engine number each one answers to
++  wire [1:0]  tw_rst = tw_new | (tw_bad & tw_hold);
++
+   // ------------------------------------------------------------------
+   // Bit-program stores: 32 x 16 per engine. The host reads a store back through the engine's
+   // fetch port, so only while that engine is halted. The read address is registered, which keeps
+@@ -145,7 +155,7 @@ module tt_um_lucasew0_braavos (
+   generate
+     for (gs = 0; gs < 4; gs = gs + 1) begin : g_store
+       braavos_store u_store (
+-          .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
++          .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == {gs[1], e_low[gs]})),
+           .waddr(b_addr[4:0]), .wdata(b_wdata),
+           .raddr(e_running[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
+       );
+@@ -173,11 +183,11 @@ module tt_um_lucasew0_braavos (
+       assign e_lin[ge] = { src_vec[e_isel[ge][19:15]], src_vec[e_isel[ge][14:10]],
+                            src_vec[e_isel[ge][9:5]],   src_vec[e_isel[ge][4:0]] };
+       braavos_bit_engine u_eng (
+-          .clk(clk), .rst(rst),
+-          .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
+-          .csr_re(csr_re & ~ca[7] & (ca[6:5] == ge)),
++          .clk(clk), .rst(rst | tw_rst[ge / 2]),
++          .csr_we(csr_we & ~ca[7] & (ca[6:5] == {ge[1], e_low[ge]})),
++          .csr_re(csr_re & ~ca[7] & (ca[6:5] == {ge[1], e_low[ge]})),
+           .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata(e_rdata[ge]),
+-          .g_start(g_start[ge]), .g_stop(g_stop[ge]),
++          .g_start(g_start[{ge[1], e_low[ge]}]), .g_stop(g_stop[{ge[1], e_low[ge]}]),
+           .pc_o(e_pc[ge]), .running(e_running[ge]), .instr(e_instr[ge]),
+           .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
+           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
+@@ -187,6 +197,42 @@ module tt_um_lucasew0_braavos (
+     end
+   endgenerate
+ 
++  // ------------------------------------------------------------------
++  // Everything that leaves an engine is compared with what leaves its twin. A register counts when it is
++  // read, and is compared a clock later (rd_q1, tw_rd) to keep the read path short. The head of an empty
++  // queue doesn't count: it is whatever was there before.
++  // ------------------------------------------------------------------
++  wire [2:0]  tw_diff [0:1];
++  reg  [1:0]  tw_rd_on;
++  reg  [15:0] tw_rd, rd_q1;              // rd_q1: the read pipeline's first stage, below
++  genvar gt;
++  generate
++    for (gt = 0; gt < 2; gt = gt + 1) begin : g_twin
++      localparam A = 2 * gt, B = 2 * gt + 1;
++      assign tw_diff[gt] = {
++          tw_rd_on[gt] & (rd_q1 != tw_rd),
++          {e_pc[A], e_running[A], e_irq[A], e_rxa[A], e_txs[A], tx_v[A], tx_v[A] & tx_b[A], rx_v[A], rx_v[A] & rx_b[A], ini_tx[A], ini_rx[A]} !=
++          {e_pc[B], e_running[B], e_irq[B], e_rxa[B], e_txs[B], tx_v[B], tx_v[B] & tx_b[B], rx_v[B], rx_v[B] & rx_b[B], ini_tx[B], ini_rx[B]},
++          {e_out[A], e_oe[A]} != {e_out[B], e_oe[B]}};
++    end
++  endgenerate
++
++  integer ti;
++  always @(posedge clk) begin
++    tw_rd <= e_rdata[{ca[6], 1'b1}];
++    for (ti = 0; ti < 2; ti = ti + 1) begin
++      tw_rd_on[ti] <= ~rst & ~tw_new[ti] & b_req & ~b_we & sel_csr & (ca[7:5] == 2 * ti) &
++                      ~(ca[4:0] == 5'd13 & ~e_rxa[2 * ti]);
++      if (rst | tw_new[ti]) begin
++        tw_bad[ti] <= 1'b0;
++        tw_why[ti] <= 3'd0;
++      end else if (tw_on[ti] & ~tw_bad[ti] & (tw_diff[ti] != 3'd0)) begin
++        tw_bad[ti] <= 1'b1;
++        tw_why[ti] <= tw_diff[ti];
++      end
++    end
++  end
++
+   // ------------------------------------------------------------------
+   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
+   // ------------------------------------------------------------------
+@@ -248,11 +294,14 @@ module tt_um_lucasew0_braavos (
+     g_start <= 4'd0;
+     g_stop  <= 4'd0;
+     be_rst_req <= 1'b0;
++    tw_new  <= 2'd0;
+     if (rst) begin
+       for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
+       be_run   <= 1'b0;
+       host_irq <= 1'b0;
+       timer    <= 16'd0;
++      tw_on    <= 2'd0;
++      tw_hold  <= 2'd0;
+     end else begin
+       timer <= timer + 16'd1;
+       if (be_halted) be_run <= 1'b0;
+@@ -266,6 +315,12 @@ module tt_um_lucasew0_braavos (
+         end
+         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
+         if (ca == 8'hB2) host_irq <= b_wdata[0];
++        if (ca == 8'hB4) begin
++          // a pair that was or becomes twins is reset: both start from the same state
++          tw_on   <= b_wdata[1:0];
++          tw_hold <= b_wdata[5:4];
++          tw_new  <= b_wdata[1:0] | tw_on;
++        end
+         if (ca == 8'hB8) timer <= b_wdata;
+       end
+     end
+@@ -286,12 +341,13 @@ module tt_um_lucasew0_braavos (
+     else if (ca == 8'hB1) csr_rd = {8'd0, ~b2h_empty, ~h2b_empty, b2h_lvl, h2b_lvl};
+     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
+     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
++    else if (ca == 8'hB4) csr_rd = {tw_why[1], tw_why[0], tw_bad, 2'd0, tw_hold, 2'd0, tw_on};
+     else if (ca == 8'hB8) csr_rd = timer;
+   end
+ 
+   // Read pipeline: data returns two cycles after the request
+   reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1;
+-  reg [15:0] rd_q1, rd_q2;
++  reg [15:0] rd_q2;
+   always @(posedge clk) begin
+     if (rst) begin
+       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
+@@ -309,9 +365,9 @@ module tt_um_lucasew0_braavos (
+ 
+   // ------------------------------------------------------------------
+   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,
+-  // [5] mailbox from host, [6] any bit-engine IRQ, [7] timer wrap
++  // [5] mailbox from host, [6] any bit-engine IRQ or a pair of twins that differ, [7] timer wrap
+   // ------------------------------------------------------------------
+-  assign be_events = {timer == 16'hFFFF, |e_irq, ~h2b_empty, |e_txs, e_rxa};
++  assign be_events = {timer == 16'hFFFF, |{e_irq, tw_bad}, ~h2b_empty, |e_txs, e_rxa};
+ 
+   // ------------------------------------------------------------------
+   // Outputs
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..244f49c 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -19,7 +19,7 @@ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks m
+ # Global CSRs
+ G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
+ CRC0, CRC1 = 0x90, 0xA0
+-MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TWIN, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB8
+ CHIP_ID = 0xC401
+ 
+ # Pin numbers for the crossbar
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..f66b9f8 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -207,6 +207,15 @@ at = 0x33
+ reset = 0
+ fields = [["PC", 8, 0, "ro", ""], ["RUN", 9, 9, "ro", ""]]
+ 
++[[blocks.global.regs]]
++name = "TWIN"
++at = 0x34
++reset = 0
++fields = [["ON", 1, 0, "rw", "bit 0: engine 1 copies engine 0, bit 1: engine 3 copies engine 2. The copy takes every write, start and program word meant for its original, and the two are compared on every clock. A write to TWIN resets both engines of a pair that is on or was on, so write it before the settings and the program"],
++  ["HOLD", 5, 4, "rw", "a pair that differs also stays in reset, which lets go of its pins 2 clocks after they went wrong, until TWIN is written again"],
++  ["DIFFER", 9, 8, "ro", "the pair has differed since TWIN was written; also raises event 6 of the byte-engine"],
++  ["WHY_0", 12, 10, "ro", "what the first difference of engines 0 and 1 was. Bit 0: pins, bit 1: program address, flags, queues or CRC bits, bit 2: a register that was being read"], ["WHY_2", 15, 13, "ro", "the same for engines 2 and 3"]]
++
+ [[blocks.global.regs]]
+ name = "TIMER"
+ at = 0x38
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index bb23063..addf415 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -197,6 +197,17 @@
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_PC_MASK 0x01ffu
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_RUN_SHIFT 9u
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_RUN_MASK 0x0200u
++#define BRAAVOS_GLOBAL_TWIN (0x80b4u)
++#define BRAAVOS_GLOBAL_TWIN_ON_SHIFT 0u
++#define BRAAVOS_GLOBAL_TWIN_ON_MASK 0x0003u
++#define BRAAVOS_GLOBAL_TWIN_HOLD_SHIFT 4u
++#define BRAAVOS_GLOBAL_TWIN_HOLD_MASK 0x0030u
++#define BRAAVOS_GLOBAL_TWIN_DIFFER_SHIFT 8u
++#define BRAAVOS_GLOBAL_TWIN_DIFFER_MASK 0x0300u
++#define BRAAVOS_GLOBAL_TWIN_WHY_0_SHIFT 10u
++#define BRAAVOS_GLOBAL_TWIN_WHY_0_MASK 0x1c00u
++#define BRAAVOS_GLOBAL_TWIN_WHY_2_SHIFT 13u
++#define BRAAVOS_GLOBAL_TWIN_WHY_2_MASK 0xe000u
+ #define BRAAVOS_GLOBAL_TIMER (0x80b8u)
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_SHIFT 0u
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_MASK 0xffffu
+diff --git a/verify/IDEAS.md b/verify/IDEAS.md
+index b94c81f..777374f 100644
+--- a/verify/IDEAS.md
++++ b/verify/IDEAS.md
+@@ -634,3 +634,46 @@ In the 380 saved READMEs of contest entries we found no word about stuck gates o
+ Limits: only stuck cell outputs, no shorts, no slow gates, no inputs of single cells, no faults inside the SRAM macro or on the clock; netlist before layout; never played on a real board. The board has to hold the free pins still during a check.
+ 
+ **Also today: skip list, dropped without building.** The Propeller 2 can leave out instructions by a mask, so one program serves many variants. In more than 5,000 runs of made-up protocols none failed for lack of program space, so it solves no problem of ours.
++
++### Engines that check each other (Dec 27 2026, 8:32 PM Phoenix) works, optional chip change: 42-twin.patch (after 37)
++
++**Where it comes from.** Chips for cars run a program on two processors at once and compare them on every clock. Since 2018 Arm lets the user choose: two processors for two jobs, or a pair that checks itself
++([Split-Lock, Cortex-A76AE](https://developer.arm.com/community/arm-community-blogs/b/embedded-and-microcontrollers-blog/posts/comparing-lock-step-redundant-execution-versus-split-lock-technologies)); ETH Zurich and Bologna do it with groups of three open
++processors ([Rogenmoser et al., 2022](https://arxiv.org/abs/2205.12580)). Our chip has four equal engines. Why not let the user choose there: four jobs, or fewer jobs that watch themselves?
++
++**Built.** One register, TWIN (0xB4). With bit 0 engine 1 copies engine 0, with bit 1 engine 3 copies engine 2. The copy takes every setting, start and program word meant for its original, so **firmware stays as it is, but for one
++write at the start**. On every clock the chip compares what leaves the two: wires, program counter, flags, queue levels, bits for the CRC units, and every register while it is read. The first difference stays in TWIN with its kind, wakes the
++byte-engine and, if wanted, holds the pair in reset, which lets go of the wires. That path adds nothing in front of the output pins.
++
++**One stored bit turned over at a random moment while the chip works** (`verify/twin/flips.py`; four jobs: UART, SPI, Manchester, stuffed pair of wires; one engine sends, another listens, the CRC units follow; seed 2; every bit equally likely)
++
++| where the bit is | flips | did harm | of those not noticed |
++|---|---|---|---|
++| engine that works alone (control) | 3,000 | 289 | **289** |
++| engine with a copy | 3,000 | 386 | **0** |
++| the copy | 3,000 | 393 | **0** |
++| the rest of the chip | 3,000 | 474 | 467 |
++
++"Harm" is any wrong level, word or checksum; with a copy also a job that was stopped, so a pair stops more often than an engine alone goes wrong. A wrong level reached a wire in 35 of the 3,000 flips and was let go after 2 clocks (33 ns).
++Seed 1 (1,600 flips) gave the same picture: 44 of 44 unnoticed alone, 0 of 91 with a copy.
++
++**The chip repeats the message by itself** (`verify/twin/resend.py`). The byte-engine keeps the program, the settings and the message; when the pair differs, it loads both engines again and sends again. No host needed. Of 1,000 messages with one
++flip each in engine, copy, queues or program: all 1,000 arrived; 65 were sent again, at the
++worst 0.29 ms later. Without the copy, same firmware, 1,000 other flips: 18 were lost and nobody knew.
++
++**Checks.**
++- Proved: two engines that agree get the same on every input, so a pair never differs by itself; any difference on a wire, counter, flag or CRC bit is noticed on the next clock; a pair held in reset lets go of its wires a clock later.
++  The top-level wiring is again proved equal to the model (all register addresses).
++- 440 fresh made-up protocols (seeds twinM and fastTwinM), strict judge: 399 right with every engine doubled, 399 with TWIN off, 399 on merged v0.1, the same ones each time, and not one false alarm.
++- The chip's own tests: 75 of 75. Random runs against the model, pairs that agree and pairs made to differ: pass. Tests of its own: 14 of 14.
++- 41 breaks at random places in the new lines of `project.v` (seed 42; 60 were drawn, stopped for time): all noticed, 37 by tests or random runs, 4 only by the proofs. One of the 4 has a test now (an empty queue shows old words, which
++  must not count as a difference); of the other three, two leave out a reset that the simulator does by itself and one is in the timer event, which is older.
++- The proof that no block disturbs an engine (`verify/isolate/`) failed at first, rightly: a pair is a new channel. It is named there now, and with TWIN off the proof holds.
++
++**Cost:** 1.0 % more cells (447,162 to 451,710 um2). The compared register goes through a flop, so the longest path before layout does not run through the new logic. No layout.
++
++**Not a first, and what is.** Lockstep is old, and choosing it by a setting is Arm's idea. In the 380 saved READMEs of contest entries "lockstep" always means comparing a simulation with a model; none has engines on the chip that check each other
++(keyword search). We found no programmable pin engine with it elsewhere either, but one search is not proof, and a Bosch patent that turned up (US 9,367,516) could not be opened.
++
++**Limits.** Noticed, not repaired: the chip can't tell which of the two is wrong. It costs an engine per job. What the pair shares is not covered: host port, bus, byte-engine, memory, CRC units, input flops, the choice of pins. Single flips in simulation;
++nothing is said about how often they happen, and this is no safety certificate. The flip list leaves out the clock gates and the reset flops.
+diff --git a/verify/README.md b/verify/README.md
+index cd9b70b..a835f30 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -20,6 +20,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `under/` | A second message in the length of the clock's pulses, which ordinary SPI and I2C devices do not notice | `python -m pytest under` | 10 s |
+ | `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
+ | `silicon/` | Checks for a chip that comes back from the factory, through its SPI port alone; `faults.py` counts how many stuck gates they notice | `python -m pytest silicon`, `python silicon/checks.py FILE` | 1 min |
++| `twin/` | Two engines that do the same and are compared on every clock: one stored bit at a time is turned over while the chip works, and `resend.py` lets it repeat a broken message by itself | `python -m pytest twin`, `python twin/flips.py`, `python twin/resend.py` | 20 s, 1 min, 3 min |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+ | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+ 
+diff --git a/verify/fuzz/test_lockstep.py b/verify/fuzz/test_lockstep.py
+index 63bbe58..7bbdf29 100644
+--- a/verify/fuzz/test_lockstep.py
++++ b/verify/fuzz/test_lockstep.py
+@@ -4,7 +4,7 @@ When they part, Hypothesis shrinks the case: fewer instructions, fewer settings,
+ nothing can be left out, and prints it."""
+ 
+ import pytest
+-from hypothesis import given, settings
++from hypothesis import event, given, settings
+ from hypothesis import strategies as st
+ 
+ from braavos import regs as R
+@@ -187,7 +187,7 @@ def byte_program(draw):
+         if op in (4, 5):
+             w = w & 0xE00 | draw(st.integers(0, 63))                        # [r0 + imm]
+         elif op in (6, 7):
+-            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8]))
++            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB4, 0xB8]))
+             w = w & 0xE00 | port
+         elif op == 8:
+             w = draw(st.integers(0, 6)) << 8 | draw(st.integers(0, 2))      # short, forwards
+@@ -205,6 +205,7 @@ def board(draw):
+                 byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xBF), min_size=6, max_size=6)),
+                 crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
+                 search=draw(st.none() | st.tuples(st.integers(0x800, 0xFFF), word, word, word, word, word, word, st.integers(0, 0x3FFF))),
++                twin=draw(st.none() | st.tuples(st.sampled_from([1, 1, 3, 0x11, 0x31, 0x33]), st.booleans())),
+                 after=draw(st.lists(st.tuples(st.integers(1, 60), st.integers(0, 31), st.integers(0, 255), st.none() | word), max_size=12)))
+ 
+ 
+@@ -213,8 +214,15 @@ def board(draw):
+ def test_chip(b):
+     """One or two engines, the byte-engine, the CRC unit and the host at once."""
+     p = Pair(half=2)
+-    for k, (program, config, sources) in enumerate(b["engines"]):
+-        e = (b["first"] + k) % 4
++    twin, order = b["twin"], [(b["first"] + k) % 4 for k in range(len(b["engines"]))]
++    if twin:
++        if twin[1]:                                                     # what is left in the copy's store makes the two part
++            p.write(R.BANK_BASE + 32 * (order[0] | 1) + 2, [0x8010])
++            order = [e & 2 for e in order]
++        p.write(R.glob(R.TWIN), [twin[0]])
++    for e, (program, config, sources) in zip(order, b["engines"]):
++        if twin and twin[1]:
++            program = program[:2]
+         p.write(R.BANK_BASE + 32 * e, program)
+         for reg, v in config.items():
+             p.write(R.eng(e, reg), [v])
+@@ -228,8 +236,8 @@ def test_chip(b):
+         p.write(R.glob(R.CRC1), b["search"])
+     if b["byte"]:
+         p.write(R.SRAM_BASE, b["byte"])
+-    p.write(R.glob(R.G_CTRL), [(0x100 if b["byte"] else 0) | sum(1 << (b["first"] + k) % 4 for k in range(len(b["engines"])))])
+-    e = b["first"]
++    p.write(R.glob(R.G_CTRL), [(0x100 if b["byte"] else 0) | sum(1 << e for e in set(order))])
++    e = order[0]
+     for clocks, ui, low, send in b["after"]:
+         p.ui, p.low = ui, low
+         p.clock(n=clocks)
+@@ -244,6 +252,10 @@ def test_chip(b):
+     p.read(R.glob(R.CRC0 + 5), 2)
+     p.read(R.glob(R.CRC1 + 5), 3)
+     p.read(R.glob(R.MBOX), 1)
++    if twin:
++        differ = p.read(R.glob(R.TWIN), 1)[0] >> 8 & 3
++        event("twins differ" if differ else "twins agree")
++        assert differ == 0 or twin[1], "nothing was wrong"
+     for a in b["registers"]:
+         p.read(R.CSR_BASE + a, 1)
+     if b["byte"]:
+diff --git a/verify/isolate/__main__.py b/verify/isolate/__main__.py
+index 3415a5f..826df1d 100644
+--- a/verify/isolate/__main__.py
++++ b/verify/isolate/__main__.py
+@@ -19,10 +19,12 @@ p = argparse.ArgumentParser()
+ p.add_argument("--src", default=os.path.join(os.path.dirname(__file__), "..", "..", "src"))
+ p.add_argument("--jobs", type=int)
+ 
+-CHANNELS = ("bus access", "start or stop", "chip-internal wires")
++CHANNELS = ("bus access", "start or stop", "chip-internal wires", "twins")
+ 
++TWINS = {"tw_on", "tw_new", "tw_bad"}
+ 
+-def twins(src, e):
++
++def two_chips(src, e):
+     """Chip A, what engine `e` may see of it, and how to turn a term of chip A into chip B's."""
+     r = load(src, MEMORIES)
+     eng = f"g_eng_{e}_.u_eng."
+@@ -37,7 +39,7 @@ def twins(src, e):
+ 
+ 
+ def isolated(src, e, without=None):
+-    r, eng, low, pins, b = twins(src, e)
++    r, eng, low, pins, b = two_chips(src, e)
+     both = lambda f: [f, b(f)]
+     assume = []
+     if without != "bus access":
+@@ -50,6 +52,11 @@ def isolated(src, e, without=None):
+         for k in range(4):              # sources 8..13 listen to the output-only pins from inside
+             s = r.state[f"{eng}cfg_in{k}"]
+             assume.append(z3.Or(z3.ULT(s, 8), z3.UGT(s, 13)))
++    apart = []                          # a copy obeys its original, and a pair that differs is stopped
++    if without != "twins":
++        for n in TWINS & r.state.keys():
++            apart += both(z3.Extract(e // 2, e // 2, r.state[n]) == 0)
++    assume += apart
+     for n in sorted(low):
+         if n in r.next:
+             valid(r.next[n] == b(r.next[n]), assume)
+@@ -59,7 +66,7 @@ def isolated(src, e, without=None):
+     # and nobody rewrites its program unnoticed: a write needs a bus access to that store
+     req, we, addr = bus(r)
+     store = z3.And(req == 1, we == 1, z3.Extract(15, 7, addr) == 0x4000 >> 7, z3.Extract(6, 5, addr) == e)
+-    valid((r.outputs[f"g_store_{e}_.u_store.we"] == 1) == store)
++    valid((r.outputs[f"g_store_{e}_.u_store.we"] == 1) == store, apart)
+     # every pin routed to the engine
+     for i, n in enumerate(sorted(pins, key=lambda n: int(n.split("_")[1]))):
+         mine = assume + [z3.Extract(3, 2, r.state[n]) == e, z3.Extract(4, 4, r.state[n]) == 1]
+@@ -100,5 +107,5 @@ if __name__ == "__main__":
+     src = os.path.abspath(a.src)
+     load(src, MEMORIES)
+     jobs = [(f"engine {e}: no other block changes its state, its fetch or its pins", isolated, (src, e)) for e in range(4)]
+-    jobs += [(f"control: '{c}' is a real channel", controls, (src, 0, c)) for c in CHANNELS]
++    jobs += [(f"control: '{c}' is a real channel", controls, (src, 0, c)) for c in CHANNELS if c != "twins" or TWINS <= load(src, MEMORIES).state.keys()]
+     sys.exit(0 if run_jobs(jobs, a.jobs) else 1)
+diff --git a/verify/model/chip.py b/verify/model/chip.py
+index 5250e1f..828ec81 100644
+--- a/verify/model/chip.py
++++ b/verify/model/chip.py
+@@ -16,7 +16,7 @@ CHIP_ID = 0xC401
+ SRAM, PROGRAMS, REGISTERS = 0, 1, 2         # top two address bits
+ # Registers outside the engines
+ G_CTRL, G_ID, PINSEL, CRC0, CRC1 = 0x80, 0x81, 0x82, 0x90, 0xA0
+-MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TWIN, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB8
+ PINS = 14                                   # uio[7:0], then uo[5:0]
+ 
+ 
+@@ -33,6 +33,14 @@ class Glue:
+     g_stop: int = 0
+     host_irq: int = 0
+     timer: int = 0
++    # twins: pair 0 is engines 0 and 1, pair 1 engines 2 and 3
++    twin_on: int = 0
++    twin_hold: int = 0
++    twin_new: int = 0
++    twin_differ: int = 0
++    twin_read: int = 0      # the copy's register, a clock after the original's was read
++    twin_reading: int = 0   # pair whose registers these are, one bit each
++    twin_why: list = field(default_factory=lambda: [0, 0])
+     # SRAM command register
+     ram_on: int = 0
+     ram_write: int = 0
+@@ -69,6 +77,29 @@ class Glue:
+         source = self.uio2 | (uo << 8) | ((self.ui2 & 31) << 16)
+         return sum(bit(source, field_(select, 5 * k, 5)) << k for k in range(4))
+ 
++    # -- twins ---------------------------------------------------------------------------------
++    def answers_to(self, k):
++        """The engine number under which engine k is written, started and popped: a copy uses its original's."""
++        return k ^ bit(self.twin_on, k >> 1) if k & 1 else k
++
++    def twin_reset(self, k):
++        return bit(self.twin_new, k >> 1) | (bit(self.twin_hold, k >> 1) & bit(self.twin_differ, k >> 1))
++
++    def compare(self, b, engines):
++        """engines: for each its (pins, everything else that leaves it, register at this address, words received)"""
++        a, reads = b.addr & 255, b.valid & (b.we ^ 1) & pick(b.addr >> 14 == REGISTERS, 1, 0)
++        was_reading, self.twin_reading, new = self.twin_reading, 0, self.twin_new
++        unlike = pick(self.value1 == self.twin_read, 0, 1)
++        for p in range(2):
++            (pins, rest, _, words), other = engines[2 * p], engines[2 * p + 1]
++            stale = pick(a & 31 == 13, 1, 0) & pick(words == 0, 1, 0)   # an empty queue shows what was there before
++            self.twin_reading |= (reads & pick(a >> 5 == 2 * p, 1, 0) & (stale ^ 1) & (bit(new, p) ^ 1)) << p
++            why = pick(pins == other[0], 0, 1) | (pick(rest == other[1], 0, 1) << 1) | ((bit(was_reading, p) & unlike) << 2)
++            first = bit(self.twin_on, p) & (bit(self.twin_differ, p) ^ 1) & pick(why == 0, 0, 1)
++            self.twin_why[p] = pick(bit(new, p), 0, pick(first, why, self.twin_why[p]))
++            self.twin_differ = pick(bit(new, p), self.twin_differ & (3 ^ (1 << p)), self.twin_differ | (first << p))
++        self.twin_read = pick(bit(a, 6), engines[3][2], engines[1][2])
++
+     # -- bus -----------------------------------------------------------------------------------
+     def bus(self, host, byte):
+         """The access of this clock; the host goes first."""
+@@ -100,6 +131,8 @@ class Glue:
+             return self.host_irq
+         if a == BYTE_STATUS:
+             return blocks.byte_pc() | (self.byte_run << 9)
++        if a == TWIN:
++            return (self.twin_on | (self.twin_hold << 4) | (self.twin_differ << 8) | (self.twin_why[0] << 10) | (self.twin_why[1] << 13))
+         if a == TIMER:
+             return self.timer
+         return 0
+@@ -123,7 +156,7 @@ class Glue:
+         self.ram_addr, self.ram_data = b.addr & 511, b.data
+         self.timer = (self.timer + 1) & 0xFFFF
+         self.byte_run = self.byte_run & (byte_halted ^ 1)
+-        self.g_start = self.g_stop = self.byte_reset = 0
++        self.g_start = self.g_stop = self.byte_reset = self.twin_new = 0
+         if b.writes_register():
+             a, v = b.addr & 255, b.data
+             if a == G_CTRL:
+@@ -132,6 +165,9 @@ class Glue:
+             self.pinsel = [pick(a == PINSEL + p, v & 31, old) for p, old in enumerate(self.pinsel)]
+             self.host_irq = pick(a == HOST_IRQ, v & 1, self.host_irq)
+             self.timer = pick(a == TIMER, v, self.timer)
++            if a == TWIN:
++                self.twin_new = self.twin_on | (v & 3)
++                self.twin_on, self.twin_hold = v & 3, field_(v, 4, 2)
+ 
+ 
+ @dataclass
+@@ -217,20 +253,32 @@ class Chip:
+         store_word = word[g.store_addr >> 5]
+         events = (sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
+                   | (int(any(f.level < 4 for f in self.tx)) << 4) | (int(self.to_byte.level > 0) << 5)
+-                  | (int(any(e.s.irq for e in self.engines)) << 6) | (int(g.timer == 0xFFFF) << 7))
++                  | (int(any(e.s.irq for e in self.engines) or g.twin_differ > 0) << 6) | (int(g.timer == 0xFFFF) << 7))
+         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+ 
+         # engines and their FIFOs
+-        taps = []
++        taps, seen = [], []
+         for k, e in enumerate(self.engines):
+             sel = e.cfg.in0 | (e.cfg.in1 << 5) | (e.cfg.in2 << 10) | (e.cfg.in3 << 15)
+-            mine = a >> 5 == k
++            at = g.answers_to(k)
++            mine = a >> 5 == at
+             tx, rx = self.tx[k], self.rx[k]
++            state = (e.s.pc, e.s.run, e.s.irq, int(rx.level > 0), int(tx.level < 4))
++            pins, register, words = e.lane_out(), self.engine_read(k, a & 31), rx.level
+             act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4)),
+-                         wr & mine, a & 31, b.data, (g.g_start >> k) & 1, (g.g_stop >> k) & 1)
++                         wr & mine, a & 31, b.data, (g.g_start >> at) & 1, (g.g_stop >> at) & 1)
+             tx.step(wr and mine and a & 31 == 12, b.data, act.tx_pop)
+             rx.step(act.rx_push, act.rx_data, rd and mine and a & 31 == 13)
+             taps.append(act)
++            crc = [v for t in (act.tx_crc, act.rx_crc) for v in (t[0], t[0] & t[1])] + [act.crc_init_tx, act.crc_init_rx]
++            seen.append((pins, state + tuple(crc), register, words))
++        resets = [g.twin_reset(k) for k in range(4)]
++        g.compare(b, seen)
++        for k in range(4):
++            if resets[k]:
++                self.engines[k] = E.Engine(self.fixes)
++                self.tx[k].reset()
++                self.rx[k].reset()
+         mask = lambda f: sum(f(t) << k for k, t in enumerate(taps))
+         for k, c in enumerate(self.crcs):
+             c.step((mask(lambda t: t.tx_crc[0]), mask(lambda t: t.tx_crc[1])),
+@@ -246,7 +294,7 @@ class Chip:
+             if self.pending[k]:
+                 i, v = self.pending[k]
+                 self.programs[k][i] = v
+-            self.pending[k] = (b.addr & 31, b.data) if b.writes_program(k) else None
++            self.pending[k] = (b.addr & 31, b.data) if b.writes_program(g.answers_to(k)) else None
+         if g.ram_on:
+             if g.ram_write:
+                 self.ram[g.ram_addr] = g.ram_data
+diff --git a/verify/model/parts.py b/verify/model/parts.py
+index 2c967b0..de4fbf3 100644
+--- a/verify/model/parts.py
++++ b/verify/model/parts.py
+@@ -23,6 +23,10 @@ class Fifo:
+         """The oldest word. An empty FIFO shows an old one: do not rely on it."""
+         return self.words[0] if self.words else self.slots[self.wp]
+ 
++    def reset(self):
++        """Empty, but the old words are still there to be seen."""
++        self.words, self.wp = [], 0
++
+     def step(self, push, data, pop):
+         """A push into a full FIFO and a pop from an empty one do nothing."""
+         push = push and self.level < DEPTH
+diff --git a/verify/mutate/braavos.toml b/verify/mutate/braavos.toml
+index d75c472..6c3990a 100644
+--- a/verify/mutate/braavos.toml
++++ b/verify/mutate/braavos.toml
+@@ -47,13 +47,20 @@ commands = ["{python} -m pytest -q -x -p no:cacheprovider relations"]
+ failed = '^FAILED|^ERROR'
+ limit = 600
+ 
++[layers.twin]
++title = "Engines that check each other"
++cwd = "{verify}"
++commands = ["{python} -m pytest -q -x -p no:cacheprovider twin"]
++failed = '^FAILED|^ERROR'
++limit = 600
++
+ # Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
+ [layers.proofs]
+ title = "Proofs"
+ cwd = "{verify}"
+ prefix = "{python} -m prove --src {dir}/src --jobs 1 --only"
+ v01 = true
+-only."project.v" = ["'top level'", "open-drain"]
++only."project.v" = ["'top level'", "open-drain", "twins"]
+ only."braavos_bit_engine.v" = ["bit-engine", "'round trip'"]
+ only."braavos_fifo.v" = ["FIFO"]
+ only."braavos_byte_engine.v" = ["byte-engine"]
+diff --git a/verify/prove/top.py b/verify/prove/top.py
+index 1d8d900..b5141ff 100644
+--- a/verify/prove/top.py
++++ b/verify/prove/top.py
+@@ -20,6 +20,8 @@ REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be
+             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
+             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
+             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
++            twin_on="tw_on", twin_hold="tw_hold", twin_new="tw_new", twin_differ="tw_bad",
++            twin_read="tw_rd", twin_reading="tw_rd_on",
+             by_byte1="rd_by_be1", by_byte2="rd_by_be2", value1="rd_q1", value2="rd_q2")
+ 
+ _cache = {}
+@@ -57,7 +59,8 @@ def glue(src, lo, hi):
+ 
+     def run():
+         g = C.Glue(**{f: Sym(r.state[v]) for f, v in REGS.items()},
+-                   pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)])
++                   pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)],
++                   twin_why=[Sym(r.state[f"tw_why_{p}_"]) for p in range(2)])
+         host, byte = Port(), Port()
+         for f, v in (("req", "bus_req"), ("we", "bus_we"), ("addr", "bus_addr"), ("data", "bus_wdata")):
+             setattr(host, f, i["u_host." + v])
+@@ -70,7 +73,7 @@ def glue(src, lo, hi):
+         data = g.read_data(i["sram.A_DOUT"])
+         any_ = lambda name: pick(sum(eng(k, name) << k for k in range(4)) != 0, 1, 0)
+         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
+-                  | ((i["u_h2b.empty"] ^ 1) << 5) | (any_("irq") << 6) | (is_(g.timer, 0xFFFF) << 7))
++                  | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | pick(g.twin_differ != 0, 1, 0)) << 6) | (is_(g.timer, 0xFFFF) << 7))
+         box = is_(a, C.MAILBOX)
+         out_pairs = [
+             ("uo_out", uo | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
+@@ -88,15 +91,17 @@ def glue(src, lo, hi):
+             ("ram read", g.ram_write ^ 1, o["sram.A_REN"]), ("ram addr", g.ram_addr, o["sram.A_ADDR"]),
+             ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"])]
+         for k in range(4):
+-            e, mine = f"g_eng_{k}_.u_eng.", is_(a >> 5, k)
++            e, at = f"g_eng_{k}_.u_eng.", g.answers_to(k)
++            mine = is_(a >> 5, at)
+             running = eng(k, "running")
+             out_pairs += [
+                 (e + "lane_in", g.lanes(eng(k, "lane_in_sel"), uo), o[e + "lane_in"]),
+                 (e + "instr", i[f"g_store_{k}_.u_store.rdata"], o[e + "instr"]),
+                 (e + "csr_we", wr & mine, o[e + "csr_we"]), (e + "csr_re", rd & mine, o[e + "csr_re"]),
+                 (e + "csr_addr", a & 31, o[e + "csr_addr"]), (e + "csr_wdata", b.data, o[e + "csr_wdata"]),
+-                (e + "g_start", (g.g_start >> k) & 1, o[e + "g_start"]), (e + "g_stop", (g.g_stop >> k) & 1, o[e + "g_stop"]),
+-                (f"store {k} we", b.writes_program(k), o[f"g_store_{k}_.u_store.we"]),
++                (e + "g_start", (g.g_start >> at) & 1, o[e + "g_start"]), (e + "g_stop", (g.g_stop >> at) & 1, o[e + "g_stop"]),
++                (e + "rst", g.twin_reset(k), o[e + "rst"]),
++                (f"store {k} we", b.writes_program(at), o[f"g_store_{k}_.u_store.we"]),
+                 (f"store {k} waddr", b.addr & 31, o[f"g_store_{k}_.u_store.waddr"]),
+                 (f"store {k} wdata", b.data, o[f"g_store_{k}_.u_store.wdata"]),
+                 (f"store {k} raddr", pick(running, eng(k, "pc_o") & 31, g.store_addr & 31), o[f"g_store_{k}_.u_store.raddr"])]
+@@ -108,25 +113,62 @@ def glue(src, lo, hi):
+                          ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx")):
+                 out_pairs.append((c + p, sum(eng(k2, q) << k2 for k2 in range(4)), o[c + p]))
+         word = C.choose([i[f"g_store_{k}_.u_store.rdata"] for k in range(4)], g.store_addr >> 5)
+-        g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"])
++        leaves = lambda k: (eng(k, "pc_o"), eng(k, "running"), eng(k, "irq"), eng(k, "rx_avail"), eng(k, "tx_space"),
++                            *(x for d in ("tx", "rx") for x in (eng(k, d + "_crc_v"), eng(k, d + "_crc_v") & eng(k, d + "_crc_bit"))),
++                            eng(k, "crc_init_tx"), eng(k, "crc_init_rx"))
++        joined = lambda values, widths: sum(v << sum(widths[:n]) for n, (v, w) in enumerate(zip(values, widths)))
++        register = g.read_register(b, Blocks)
++        g.compare(b, [(eng(k, "lane_out") | (eng(k, "lane_oe") << 4), joined(leaves(k), [6] + [1] * 10), eng(k, "csr_rdata"), eng(k, "rx_avail"))
++                      for k in range(4)])
++        g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"])
+         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
+         return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in REGS.items()]
++                + [(f"twin_why{p}", g.twin_why[p], r.next[f"tw_why_{p}_"]) for p in range(2)]
+                 + [(f"pinsel{p}", g.pinsel[p], r.next[f"pinsel_{p}_"]) for p in range(C.PINS)])
+     return check_paths(run, assume)
+ 
+ 
+ def reset(src):
+     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
+-    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"}
++    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "twin_read"}
+     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
+     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
+-                 + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
++                 + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
+                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
+                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
+                     ["u_be", "u_host", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+     return 0
+ 
+ 
++def twins(src):
++    """Copies get the same as their originals on every input, so two that agree go on agreeing; whatever then
++    leaves one and not the other is noticed; and a pair in reset has let go of its pins a clock later."""
++    r = load(src, BLOCKS + MEMORIES)
++    for a, b in ((0, 1), (2, 3)):
++        on, old, new = (z3.Extract(a // 2, a // 2, r.state[n]) for n in ("tw_on", "tw_bad", "tw_new"))
++        e = lambda k: f"g_eng_{k}_.u_eng."
++        store = lambda k: f"g_store_{k}_.u_store."
++        answers = [n[len(e(a)):] for n in r.inputs if n.startswith(e(a))]
++        asked = [n[len(e(a)):] for n in r.outputs if n.startswith(e(a))]
++        assert len(answers) > 10 and len(asked) > 8
++        same = [r.inputs[e(a) + n] == r.inputs[e(b) + n] for n in answers] + [r.inputs[store(a) + "rdata"] == r.inputs[store(b) + "rdata"]]
++        assume = [on == 1, r.state["rst"] == 0]
++        valid(z3.And([r.outputs[e(a) + n] == r.outputs[e(b) + n] for n in asked]
++                     + [r.outputs[store(a) + n] == r.outputs[store(b) + n] for n in ("we", "waddr", "wdata", "raddr")]), assume + same)
++        bad = z3.Extract(a // 2, a // 2, r.next["tw_bad"])
++        reading = z3.Extract(a // 2, a // 2, r.state["tw_rd_on"])
++        valid(bad == 0, assume + same + [old == 0, z3.Or(reading == 0, r.state["rd_q1"] == r.state["tw_rd"])])
++        # and that last condition holds again on the next clock
++        valid(z3.Or(z3.Extract(a // 2, a // 2, r.next["tw_rd_on"]) == 0, r.next["rd_q1"] == r.next["tw_rd"]), assume + same)
++        for n in ("lane_out", "lane_oe", "pc_o", "running", "irq", "rx_avail", "tx_space", "tx_crc_v", "rx_crc_v", "crc_init_tx", "crc_init_rx"):
++            valid(bad == 1, assume + [new == 0, r.inputs[e(a) + n] != r.inputs[e(b) + n]])
++        whole = load(src, MEMORIES)
++        held = [z3.Extract(a // 2, a // 2, whole.state[n]) == 1 for n in ("tw_bad", "tw_hold")]
++        for k in (a, b):
++            valid(z3.And(whole.next[e(k) + "cfg_lane"] == 0, whole.next[e(k) + "run"] == 0, whole.next[e(k) + "lane_val"] == 15), held)
++    return 0
++
++
+ def open_drain(src):
+     """Whole chip, any state, any register contents: a pin whose lane is open-drain is never driven high,
+     a pin that nothing is routed to is never driven, and right after reset no pin is driven."""
+@@ -146,4 +188,4 @@ def open_drain(src):
+ def jobs(src):
+     return ([(f"top level wiring, registers {lo:#x}-{hi:#x}", glue, (src, lo, hi)) for lo, hi in
+              ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xFF))]
+-            + [("top level: reset", reset, (src,)), ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])
++            + [("top level: reset", reset, (src,)), ("twins stay equal, and a difference is noticed", twins, (src,)), ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])
+diff --git a/verify/spec/test_spec.py b/verify/spec/test_spec.py
+index 9d59b0b..80a5b73 100644
+--- a/verify/spec/test_spec.py
++++ b/verify/spec/test_spec.py
+@@ -144,7 +144,7 @@ def test_unlisted_addresses_read_zero(chip):
+ def test_writable_fields(chip):
+     """Ones, zeros and random words: rw fields read back, every bit that the spec does not name reads 0."""
+     rng = random.Random(1)
+-    plain = [r for r in ALL if any(f.access == "rw" for f in r.fields)]
++    plain = [r for r in ALL if any(f.access == "rw" for f in r.fields) and r.name != "TWIN"]
+     for turn in range(6):
+         wrote = {}
+         for r in rng.sample(plain, len(plain)):
+@@ -158,3 +158,6 @@ def test_writable_fields(chip):
+             if r.name == "CFG" and r.port >> 3 == R.CRC0 >> 3 or r.name == "CFG" and not SEARCH:
+                 want &= 0x7FF                                   # only the second checksum unit can search
+             assert got == want, (r.name, r.index, hex(v), hex(got))
++    for v in (0xFFFF, 0x0012, 0x0021, 0):     # by itself, since it resets engines
++        chip.write(R.CSR_BASE + R.TWIN, v)
++        assert chip.read(R.CSR_BASE + R.TWIN) == v & 0x33
+diff --git a/verify/twin/conftest.py b/verify/twin/conftest.py
+new file mode 100644
+index 0000000..05d209c
+--- /dev/null
++++ b/verify/twin/conftest.py
+@@ -0,0 +1,5 @@
++import os
++import sys
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [HERE, os.path.join(HERE, "..")]
+diff --git a/verify/twin/duty.py b/verify/twin/duty.py
+new file mode 100644
+index 0000000..04f303f
+--- /dev/null
++++ b/verify/twin/duty.py
+@@ -0,0 +1,200 @@
++"""Jobs that keep two pairs of engines busy: engine 0 sends, engine 2 listens to the same wires, the host feeds one and
++empties the other. With twins=True engines 1 and 3 copy them. `Bench.play` runs a job with at most one stored bit turned over."""
++
++import os
++import sys
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "../../sw")]
++
++import flipchip  # noqa: E402
++from braavos import regs as R  # noqa: E402
++from braavos.bitasm import assemble  # noqa: E402
++from lib.sim import Sim  # noqa: E402
++
++OUT = R.lane_cfg({k: {"oe"} for k in range(4)})
++UO = [R.uo(k) for k in range(4)]                                    # lane k of the sender is pin uo[k], and read back from there
++
++
++def job(send, listen, send_div, listen_div, word=16, lsb=True, crc=None, **code):
++    shift = lambda **kw: R.shift_cfg(word, word, tx_lsb=lsb, rx_lsb=lsb, **kw)
++    return dict(programs={0: assemble(send), 2: assemble(listen)}, word=word, crc=crc,
++                settings={0: dict(div=send_div, shift=shift(autopull="pull" not in send, autopush=False), sscfg=code.pop("sscfg", 0),
++                                  code=R.code_cfg(tx=code.get("line", "raw"), **{k: v for k, v in code.items() if k != "line"})),
++                          2: dict(div=listen_div, shift=shift(autopull=False, autopush="push" not in listen),
++                                  code=R.code_cfg(rx=code.get("line", "raw"), **{k: v for k, v in code.items() if k != "line"}))})
++
++
++JOBS = {
++    # start bit, 8 bits, stop bit
++    "uart": job("""
++        set l0=1
++.wrap_target
++        pull block
++        out l0 0 [6]
++        ld x 7
++bit:    out l0 tsr crc [6]
++        jmp x-- bit
++        out l0 1 [7]
++.wrap""", """
++.wrap_target
++        wait fall l0 resync [7]
++        nop [2]
++        ld x 7
++bit:    in l0 crc [6]
++        jmp x-- bit
++        push block
++        clr err rx
++.wrap""", 3, 3, word=8, crc=(8, 0x07)),
++    # data on lane 0, clock on lane 1: the listener samples when the clock rises
++    "spi": job("""
++        set l0=0 l1=0
++.wrap_target
++        out l0 tsr crc side 0 [3]
++        nop side 1 [3]
++.wrap""", """
++.wrap_target
++        wait rise l1
++        in l0 crc
++.wrap""", 3, 1, lsb=False, sscfg=1, crc=(16, 0x1021)),
++    # Manchester: a start pulse, then two halves a bit
++    "manchester": job("""
++        set l0=0
++.wrap_target
++        pull block
++        set l0=1 [3]
++        set l0=0 [3]
++        ld x 15
++bit:    out l0 tsr crc [2]
++        jmp x-- bit
++        set l0=0 [7]
++        nop [7]
++.wrap""", """
++.wrap_target
++        wait rise l0 resync [7]
++        nop
++        ld x 15
++bit:    in l0 dec crc [2]
++        jmp x-- bit
++        push block
++        clr err rx
++        wait low l0
++.wrap""", 4, 4, line="manchester", crc=(32, 0x04C11DB7)),
++    # a zero turns the level over, a seventh bit goes in after six ones; both wires of a pair
++    "stuffed": job("""
++        set l0=1 l1=0
++.wrap_target
++        pull block
++        mode txstuff
++        set l0=0 l1=1 [5]
++        ld x 15
++bit:    out l0 tsr crc [4]
++        jmp x-- bit
++        set l0=1 l1=0 [7]
++        nop [7]
++.wrap""", """
++.wrap_target
++        wait fall l0 resync
++        mode rxdestuff
++        nop [7]
++        ld x 15
++bit:    in l0 dec crc [4]
++        jmp x-- bit
++        push block
++        clr err rx
++        wait high l0 [7]
++.wrap""", 4, 4, line="nrzi", stuff_n=6, ones_only=True, sscfg=R.SS_DIFF, crc=(16, 0x8005)),
++}
++PINS = [R.uo(k) for k in range(4)]                                   # lane k of the sender drives uo[k]; the listener hears uo[0] and uo[1]
++
++
++class Bench:
++    def __init__(self, src, work):
++        files, self.places = flipchip.build(src, work)
++        self.s = Sim(files, "flip_top")
++        self.fresh = self.s.snapshot()
++
++    # the chip, a clock at a time
++    def clock(self, n=1):
++        s = self.s
++        for _ in range(n):
++            if self.flip and self.n == self.flip[0]:
++                s.on, (s.block, s.what, s.nth) = 1, self.flip[1:]
++                s.clock()
++                s.on = 0
++            else:
++                s.clock()
++            self.n += 1
++            pins = (s.uo_out & 63, s.uio_out, s.uio_oe)
++            if pins != self.pins[-1][1]:
++                self.pins.append((self.n, pins))
++            if s.differ and not self.noticed:
++                self.noticed = self.n
++
++    def transfer(self, data):
++        s, out = self.s, []
++        s.ui_in = 0
++        self.clock(4)
++        for byte in data:
++            v = 0
++            for i in range(7, -1, -1):
++                s.ui_in = (byte >> i & 1) << 5
++                self.clock(4)
++                v = v << 1 | s.uo_out >> 7
++                s.ui_in = (byte >> i & 1) << 5 | 1 << 7
++                self.clock(4)
++            out.append(v)
++        s.ui_in = 0
++        self.clock(4)
++        s.ui_in = 1 << 6
++        self.clock(4)
++        return out
++
++    def write(self, addr, *words):
++        self.transfer([2, addr >> 8, addr & 255] + [b for w in words for b in (w >> 8, w & 255)])
++
++    def read(self, addr):
++        d = self.transfer([3, addr >> 8, addr & 255, 0, 0, 0])
++        return d[4] << 8 | d[5]
++
++    # a job
++    def setup(self, name, twin):
++        s = self.s
++        s.restore(self.fresh)
++        self.n, self.flip, self.noticed, self.pins = 0, None, 0, [(0, None)]
++        s.on, s.uio_in, s.ui_in, s.rst_n = 0, 255, 1 << 6, 0
++        self.clock(4)
++        s.rst_n = 1
++        self.clock(4)
++        self.load(name, twin)
++        self.ready, self.started = s.snapshot(), self.n
++
++    def load(self, name, twin):
++        j = JOBS[name]
++        if twin:
++            self.write(R.glob(R.TWIN), twin)
++        for e, c in j["settings"].items():
++            self.write(R.BANK_BASE + 32 * e, *j["programs"][e].words)
++            p = j["programs"][e]
++            self.write(R.eng(e, R.E_START), p.start, p.wrap_target << 8 | p.wrap, c["div"], 0, c["shift"], c["code"],
++                       R.lane_cfg({k: {"oe"} for k in range(4)}) if e == 0 else 0, R.lane_in(PINS[0], PINS[1]), 0, c.get("sscfg", 0))
++        self.write(R.glob(R.G_PINSEL + PINS[0]), R.pinsel(0, 0), R.pinsel(0, 1))
++        if j["crc"]:
++            width, poly = j["crc"]
++            for unit, tap in ((R.CRC0, 0), (R.CRC1, 2 << 7 | 1 << 9)):
++                self.write(R.glob(unit), width - 1 | 1 << 6 | tap, poly & 0xFFFF, poly >> 16, 0, 0, 0, 0)
++        self.write(R.glob(R.G_CTRL), 0b0101)
++
++    def play(self, words, flip=None):
++        """After `setup`: four words at a time go in, come out at the other end and are read. flip = (clock, block, what, nth)"""
++        self.s.restore(self.ready)
++        self.n, self.flip, self.noticed, self.pins = self.started, flip, 0, [(0, None)]
++        got = []
++        for at in range(0, len(words), 4):
++            for w in words[at:at + 4]:
++                self.write(R.eng(0, R.E_TXFIFO), w)
++            for w in words[at:at + 4]:
++                self.clock(300)
++                got.append(self.read(R.eng(2, R.E_RXFIFO)))
++        sums = [self.read(R.glob(u + k)) for u in (R.CRC0, R.CRC1) for k in (5, 6)]
++        return self.pins[1:], got, sums
+diff --git a/verify/twin/flipchip.py b/verify/twin/flipchip.py
+new file mode 100644
+index 0000000..aaf1a46
+--- /dev/null
++++ b/verify/twin/flipchip.py
+@@ -0,0 +1,80 @@
++"""The chip with a way to turn over one stored bit: a copy of the Verilog in which every register listens to
++`flip_top`. Nothing is added to src/. `build(src, work)` returns (files, [(block, register, word, bits)])."""
++
++import os
++import re
++
++TOP = "tt_um_lucasew0_braavos"
++FILES = ["braavos_bit_engine.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_fifo.v", "braavos_host_spi.v",
++         "braavos_store.v", "project.v"]
++# every instance gets a number; the queues of engine k are 10 + 2 k and 11 + 2 k
++NAMES = {0: "top", 9: "byte", 18: "host", 19: "crc0", 20: "crc1", 21: "to_byte", 22: "to_host"}
++NAMES.update({1 + k: f"engine{k}" for k in range(4)} | {5 + k: f"store{k}" for k in range(4)})
++NAMES.update({10 + 2 * k: f"engine{k}.tx" for k in range(4)} | {11 + 2 * k: f"engine{k}.rx" for k in range(4)})
++KIND = {**{k: "braavos_fifo" for k in (*range(10, 18), 21, 22)}, **{k: "braavos_bit_engine" for k in range(1, 5)},
++        **{k: "braavos_store" for k in range(5, 9)}, 0: "project", 9: "braavos_byte_engine", 18: "braavos_host_spi",
++        19: "braavos_crc", 20: "braavos_crc"}
++
++
++def registers(text):
++    """[(name, bits, words or None, first word)] of what the file assigns with <="""
++    text = re.sub(r"//.*|/\*.*?\*/", "", text)
++    text = re.sub(r"\bfunction\b.*?\bendfunction\b", "", text, flags=re.S)
++    clocked = set(re.findall(r"(?:^|[;:)]|\bbegin\b|\belse\b)\s*(\w+)\s*(?:\[[^=;]*?\])?\s*<=", text, flags=re.M))
++    out = []
++    for width, names in re.findall(r"^\s*reg\s*(?:\[(\d+):0\])?\s*([^;]*);", text, flags=re.M):
++        for item in names.split(","):
++            m = re.fullmatch(r"\s*(\w+)\s*(?:\[(\d+):(\d+)\])?\s*", item)
++            if m and m[1] in clocked:
++                out.append((m[1], int(width or 0) + 1, int(m[3]) - int(m[2]) + 1 if m[2] else None, int(m[2] or 0)))
++    return out
++
++
++def build(src, work):
++    os.makedirs(work, exist_ok=True)
++    regs, files = {}, []
++    for f in FILES:
++        text, kind = open(os.path.join(src, f)).read(), f[:-2]
++        flat, code = [], ""
++        for name, bits, words, first in registers(text):
++            for w in range(words or 1):
++                target = f"{name}[{first + w}]" if words else name
++                spot = f"[flip_top.nth[{max(1, (bits - 1).bit_length()) - 1}:0]]" if bits > 1 else ""
++                code += f"      {len(flat)}: {target}{spot} <= ~{target}{spot};\n"
++                flat.append((target, bits))
++        if kind == "braavos_store":
++            # a program word is a latch: what is read is turned over instead, until the word is written again
++            for w in range(32):
++                flat.append((f"word {w}", 16))
++            text = text.replace("  assign rdata = mem[raddr];", "  reg [4:0] f_w; reg [15:0] f_m = 0;\n  assign rdata = mem[raddr] ^ (raddr == f_w ? f_m : 16'd0);")
++            text = text.replace("endmodule", "  always @(negedge clk) if (flip_top.on && flip_top.block == F && flip_top.what >= 3) begin\n"
++                                "    f_w <= flip_top.what - 3; f_m <= 16'd1 << flip_top.nth; end else if (we_q && waddr_q == f_w) f_m <= 16'd0;\nendmodule", 1)
++            assert len(flat) == 35
++        regs[kind] = flat
++        block = (f"\n  always @(negedge clk) if (flip_top.on && flip_top.block == F) case (flip_top.what)\n{code}      default: ;\n    endcase\n")
++        text = text.replace("endmodule", block + "endmodule", 1)
++        if kind == "project":
++            text = text.replace(f"module {TOP} (", f"module {TOP} #(parameter F = 0) (")
++            for a, b in (("braavos_host_spi u_host", 18), ("braavos_byte_engine u_be", 9), ("braavos_fifo u_h2b", 21), ("braavos_fifo u_b2h", 22),
++                         ("braavos_bit_engine u_eng", "1 + ge"), ("braavos_store u_store", "5 + gs"), ("braavos_crc u_crc1", 20)):
++                assert text.count(a) == 1, a
++                text = text.replace(a, a.replace(" ", f" #(.F({b})) "))
++            text = text.replace("braavos_crc #(.SEARCH(0)) u_crc0", "braavos_crc #(.SEARCH(0), .F(19)) u_crc0")
++        else:
++            text = re.sub(rf"module {kind}\s*(#\()?", lambda m: f"module {kind} #(parameter F = 0{', ' if m[1] else ') '}", text, count=1)
++        text = text.replace("braavos_fifo u_txf", "braavos_fifo #(.F(8 + 2 * F)) u_txf").replace("braavos_fifo u_rxf", "braavos_fifo #(.F(9 + 2 * F)) u_rxf")
++        files.append(os.path.join(work, f))
++        open(files[-1], "w").write(text)
++    files.append(os.path.join(work, "flip_top.v"))
++    open(files[-1], "w").write(f"""module flip_top (
++  input wire clk, input wire [7:0] ui_in, input wire [7:0] uio_in, input wire rst_n,
++  input wire on, input wire [7:0] block, input wire [7:0] what, input wire [7:0] nth,
++  output wire [7:0] uo_out, output wire [7:0] uio_out, output wire [7:0] uio_oe, output wire [1:0] differ);
++  {TOP} chip (.clk(clk), .ui_in(ui_in), .uio_in(uio_in), .rst_n(rst_n), .ena(1'b1), .uo_out(uo_out), .uio_out(uio_out), .uio_oe(uio_oe));
++  assign differ = chip.tw_bad;
++endmodule
++""")
++    files.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../fuzz/sram_fast.v"))
++    # rst itself resets the chip, as the pin would
++    places = [(b, i, name, bits) for b, kind in KIND.items() for i, (name, bits) in enumerate(regs[kind]) if name not in ("rst", "rst_a")]
++    return files, places
+diff --git a/verify/twin/flips.py b/verify/twin/flips.py
+new file mode 100644
+index 0000000..d0ca5c4
+--- /dev/null
++++ b/verify/twin/flips.py
+@@ -0,0 +1,84 @@
++"""python twin/flips.py [--count N] [--seed S] [--jobs J] [--work DIR]: turn over one stored bit while the chip works. Who notices?
++
++Each run is a job of duty.py with one stored bit turned over at a random moment, compared with the same run left alone:
++wires on every clock, the words the host gets and the checksums. Four cases: engines and their copies, or each engine alone;
++the bit in an engine that works (its registers, queues and program), or anywhere else in the chip."""
++
++import argparse
++import collections
++import multiprocessing as mp
++import os
++import random
++import re
++import tempfile
++
++import duty
++
++SRC = os.environ.get("VERIFY_SRC", os.path.join(duty.HERE, "../../src"))
++HOLD = 0x33                                                         # both pairs, and let the pins go at the first difference
++
++
++def place(rng, places, engines):
++    """A stored bit, every bit equally likely: (block, register, bit), and its name. engines: "02", "13" or "" for the rest of the chip"""
++    def mine(block):
++        m = re.match(r"(?:engine|store)(\d)", flip_name(block))
++        return m[1] in engines if m and engines else not m and not engines
++    block, what, name, bits = rng.choices(*zip(*((p, p[3]) for p in places if mine(p[0]))))[0]
++    return (block, what, rng.randrange(bits)), f"{flip_name(block)}.{name}"
++
++
++def flip_name(block):
++    return duty.flipchip.NAMES[block]
++
++
++def wrong_pins(a, b):
++    """The first clock on which the two differ, or 0"""
++    for x, y in zip(a, b):
++        if x != y:
++            return min(x[0], y[0])
++    return min(a[len(b):] + b[len(a):])[0] if len(a) != len(b) else 0
++
++
++def work(job):
++    seed, count, folder = job
++    rng, out, bench = random.Random(seed), [], duty.Bench(SRC, os.path.join(folder, str(seed)))
++    names = list(duty.JOBS)
++    for k in range(count):
++        name, case = names[k % len(names)], ("twins", "alone", "copy", "rest")[k // len(names) % 4]
++        bench.setup(name, 0 if case == "alone" else HOLD)
++        words = [rng.getrandbits(duty.JOBS[name]["word"]) for _ in range(8)]
++        pins, got, sums = bench.play(words)
++        assert got == words and not bench.noticed, (name, case, words, got)
++        end = bench.n
++        spot, where = place(rng, bench.places, {"twins": "02", "alone": "02", "copy": "13", "rest": ""}[case])
++        when = rng.randrange(bench.started + 1, end - 400)
++        pins2, got2, sums2 = bench.play(words, (when, *spot))
++        first = wrong_pins(pins, pins2)
++        out.append(dict(job=name, case=case, where=where, when=when, pins=first, data=got != got2 or sums != sums2, noticed=bench.noticed,
++                        off=next((n for n, p in pins2 if n > bench.noticed > 0 and p[0] & 3 == 3), 0)))
++    return out
++
++
++def report(runs):
++    for case, title in (("alone", "engine alone"), ("twins", "engine with a copy"), ("copy", "in the copy"), ("rest", "in the rest of the chip")):
++        r = [x for x in runs if x["case"] == case]
++        wrong = [x for x in r if x["pins"] or x["data"]]
++        silent = [x for x in r if (x["pins"] or x["data"]) and not x["noticed"]]
++        count = collections.Counter("nothing happened" if not (x["pins"] or x["data"] or x["noticed"]) else "wrong, not noticed" if not x["noticed"]
++                                    else "noticed before the wires went wrong, or without" if not x["pins"] or x["noticed"] <= x["pins"]
++                                    else "noticed after" for x in r)
++        late = [x["noticed"] - x["pins"] for x in r if x["noticed"] and x["pins"] and x["noticed"] > x["pins"]]
++        print(f"{title}: {len(r)} flips, {len(wrong)} did harm, {len(silent)} of those not noticed | {dict(count)}"
++              + (f" | clocks from wrong wire to notice: {dict(sorted(collections.Counter(late).items()))}" if late else ""))
++        if case == "twins" and silent:
++            print("   ", *silent[:5], sep="\n    ")
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("--count", type=int, default=1600)
++    p.add_argument("--seed", type=int, default=1)
++    p.add_argument("--jobs", type=int, default=4)
++    a = p.parse_args()
++    with tempfile.TemporaryDirectory() as folder, mp.Pool(a.jobs) as pool:
++        report(sum(pool.map(work, [(1000 * a.seed + k, a.count // a.jobs, folder) for k in range(a.jobs)]), []))
+diff --git a/verify/twin/resend.py b/verify/twin/resend.py
+new file mode 100644
+index 0000000..019d601
+--- /dev/null
++++ b/verify/twin/resend.py
+@@ -0,0 +1,171 @@
++"""python twin/resend.py [--count N] [--seed S]: a message goes out while one stored bit is turned over. Does it arrive?
++
++The byte-engine keeps the program, the settings and the message. It loads engine 0 (engine 1 copies it) and sends; when the
++two differ, it loads them again and sends the message again, without the host. Control: the same without the copy."""
++
++import argparse
++import random
++import tempfile
++
++import duty
++from braavos import regs as R
++from braavos.bitasm import assemble
++from braavos.byteasm import assemble as basm
++from flips import SRC, place
++
++SEND = assemble("""
++        set l0=1
++.wrap_target
++        pull block
++        out l0 0 [5]
++        ld x 7
++bit:    nop
++        out l0 tsr [5]
++        jmp x-- bit
++        out l0 1 [7]
++.wrap""")
++BIT = 8 * 3                                                         # clocks
++FIRMWARE = """
++        STATUS = 0x0B
++        TXFIFO = 0x0C
++        GCTRL = 0x80
++        TWIN = 0xB4
++        HOST_IRQ = 0xB2
++again:  li   r1, MODE               ; both engines start afresh
++        out  r1, TWIN
++        li   r2, 0x4000             ; the program
++        li   r3, PROGRAM
++        li   r4, SIZE
++        call copy
++        li   r2, 0x8001             ; the settings
++        li   r3, SETTINGS
++        ldi  r4, 10
++        call copy
++        ldi  r1, 1
++        out  r1, GCTRL
++        li   r4, 160                ; three characters of silence end what was broken off
++quiet:  addi r4, r4, -1
++        bne  quiet
++        li   r3, MESSAGE
++        li   r4, COUNT
++next:   in   r1, TWIN               ; do they still agree?
++        shri r1, 8
++        andi r1, 1
++        bne  again
++        in   r1, STATUS
++        andi r1, 0x40
++        bne  next                   ; queue full
++        ld   r1, [r3+0]
++        out  r1, TXFIFO
++        addi r3, r3, 1
++        addi r4, r4, -1
++        bne  next
++        li   r4, 420                ; until the last character is out
++last:   in   r1, TWIN
++        shri r1, 8
++        andi r1, 1
++        bne  again
++        addi r4, r4, -1
++        bne  last
++        ldi  r1, 1
++        out  r1, HOST_IRQ
++        halt
++copy:   ld   r1, [r3+0]
++        st   r1, [r2+0]
++        addi r2, r2, 1
++        addi r3, r3, 1
++        addi r4, r4, -1
++        bne  copy
++        ret
++"""
++
++
++def crc8(data):
++    c = 0
++    for b in data:
++        c ^= b
++        for _ in range(8):
++            c = (c << 1 ^ (0x07 if c & 0x80 else 0)) & 0xFF
++    return c
++
++
++def frames(pins, end):
++    """What an ordinary serial receiver hears on uo[0]: messages, divided by silence of more than two characters"""
++    edges = [(n, p[0] & 1) for n, p in pins]
++    level = lambda t: next((v for n, v in reversed(edges) if n <= t), 1)
++    out, now, t, last = [], [], next((n for n, v in edges if v), 0), 0
++    falls = [n for (n, v), (_, before) in zip(edges[1:], edges) if before and not v]
++    for n in falls:
++        if n < t:
++            continue
++        if level(n + BIT // 2):                                     # a spike, no start bit
++            continue
++        if now and n - last > 20 * BIT:
++            out.append(now)
++            now = []
++        byte = sum(level(n + BIT // 2 + BIT * (k + 1)) << k for k in range(8))
++        now.append(byte if level(n + BIT // 2 + 9 * BIT) else None)
++        t = last = n + 9 * BIT + BIT // 2
++    return out + [now]
++
++
++class Sender(duty.Bench):
++    def start(self, message, twins):
++        s = self.s
++        s.restore(self.fresh)
++        self.n, self.flip, self.noticed, self.pins = 0, None, 0, [(0, None)]
++        s.on, s.uio_in, s.ui_in, s.rst_n = 0, 255, 1 << 6, 0
++        self.clock(4)
++        s.rst_n = 1
++        self.clock(4)
++        data = message + [crc8(message)]
++        settings = [SEND.start, SEND.wrap_target << 8 | SEND.wrap, 3, 0, R.shift_cfg(8, 8, autopull=False, autopush=False), 0,
++                    R.lane_cfg({0: {"oe"}}), 0, 0, 0]
++        at = 0x100
++        names = dict(MODE=0x11 if twins else 0, PROGRAM=at, SIZE=len(SEND.words), SETTINGS=at + 32, MESSAGE=at + 48, COUNT=len(data))
++        self.write(0, *basm(FIRMWARE, consts=names)[0])
++        self.write(at, *SEND.words)
++        self.write(at + 32, *settings)
++        self.write(at + 48, *data)
++        self.write(R.glob(R.G_PINSEL + R.uo(0)), R.pinsel(0, 0))
++        self.write(R.glob(R.G_CTRL), 0x100)
++        self.ready, self.started = s.snapshot(), self.n
++
++    def send(self, flip=None, limit=40000):
++        """(clocks, messages with the right check byte, clock on which a difference was seen)"""
++        self.s.restore(self.ready)
++        self.n, self.flip, self.noticed, self.pins = self.started, flip, 0, [(0, (63, 0, 0))]
++        while not self.s.uo_out >> 6 & 1 and self.n < self.started + limit:
++            self.clock(8)
++        self.clock(200)
++        heard = [f for f in frames(self.pins, self.n) if len(f) > 1 and None not in f and crc8(f[:-1]) == f[-1]]
++        return self.n - self.started, [f[:-1] for f in heard], self.noticed
++
++
++def trial(bench, rng, count, twins):
++    lost = again = done = 0
++    slow = []
++    for _ in range(count):
++        message = [rng.getrandbits(8) for _ in range(8)]
++        bench.start(message, twins)
++        calm, heard, seen = bench.send()
++        assert heard == [message] and not seen, (message, heard, seen)
++        spot, where = place(rng, bench.places, "01" if twins else "0")
++        clocks, heard, seen = bench.send((rng.randrange(bench.started + 1500, bench.started + calm - 200), *spot))
++        lost += message not in heard
++        again += bool(seen)
++        done += clocks < 40000
++        if seen:
++            slow.append(clocks - calm)
++    return dict(sent=count, lost=lost, sent_again=again, firmware_finished=done, longest_delay=max(slow, default=0))
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("--count", type=int, default=400)
++    p.add_argument("--seed", type=int, default=1)
++    a = p.parse_args()
++    with tempfile.TemporaryDirectory() as folder:
++        b = Sender(SRC, folder)
++        for twins in (True, False):
++            print("with a copy   " if twins else "without a copy", trial(b, random.Random(a.seed), a.count, twins))
+diff --git a/verify/twin/test_twin.py b/verify/twin/test_twin.py
+new file mode 100644
+index 0000000..b5b93be
+--- /dev/null
++++ b/verify/twin/test_twin.py
+@@ -0,0 +1,131 @@
++"""Two engines that do the same and are compared on every clock (register TWIN)."""
++
++import random
++
++import pytest
++
++import duty
++import flips
++import resend
++from braavos import regs as R
++
++
++@pytest.fixture(scope="module")
++def bench(tmp_path_factory):
++    return duty.Bench(flips.SRC, str(tmp_path_factory.mktemp("chip")))
++
++
++def words(name, seed, n=8):
++    rng = random.Random(f"{name}{seed}")
++    return [rng.getrandbits(duty.JOBS[name]["word"]) for _ in range(n)]
++
++
++def spot(bench, block, register, bit):
++    return next((b, i, bit) for b, i, name, _ in bench.places if (duty.flipchip.NAMES[b], name) == (block, register))
++
++
++@pytest.mark.parametrize("name", duty.JOBS)
++def test_a_copy_changes_nothing_on_the_wires(bench, name):
++    runs = []
++    for twin in (0, 0x03, 0x33):
++        bench.setup(name, twin)
++        pins, got, sums = bench.play(words(name, 1))
++        assert got == words(name, 1) and sums[0] == sums[2] != 0 and not bench.noticed
++        runs.append([(n - bench.started, p) for n, p in pins])
++    assert runs[0] == runs[1] == runs[2]
++
++
++@pytest.mark.parametrize("name", duty.JOBS)
++def test_no_harm_goes_unnoticed(bench, name):
++    """25 bits turned over in each engine that works; without copies some of them do harm and nothing says so."""
++    rng, silent = random.Random(name), {}
++    for twin in (0, flips.HOLD):
++        bench.setup(name, twin)
++        calm = bench.play(words(name, 2))
++        silent[twin] = 0
++        for _ in range(50):
++            where, _ = flips.place(rng, bench.places, "02")
++            seen = bench.play(words(name, 2), (rng.randrange(bench.started + 1, bench.n - 400), *where))
++            silent[twin] += (flips.wrong_pins(calm[0], seen[0]) > 0 or calm[1:] != seen[1:]) and not bench.noticed
++    assert silent[flips.HOLD] == 0 < silent[0]
++
++
++def test_pins_let_go(bench):
++    """A wire that goes wrong is let go two clocks later, and stays so."""
++    bench.setup("uart", 0x11)
++    calm, _, _ = bench.play(words("uart", 3))
++    when = next(n for n, p in calm if n > bench.started + 1500 and p[0] & 1) + 3
++    pins, _, _ = bench.play(words("uart", 3), (when, *spot(bench, "engine0", "lane_val", 0)))
++    after = [(n - when, p[0] & 1) for n, p in pins if n > when - 1]
++    assert after[0] == (1, 0) and after[1] == (3, 1) and len([x for x in after if x[0] > 3]) == 0, after[:4]
++    assert bench.noticed == when + 2
++    # what the first difference was, and that the other pair went on
++    v = bench.read(R.glob(R.TWIN))
++    assert v & 0x3FF == 0x111 and v >> 10 & 7 & 1
++
++
++def test_without_hold_it_goes_on_and_says_so(bench):
++    bench.setup("spi", 0x03)
++    calm, _, _ = bench.play(words("spi", 4))
++    # a bit of the copy: the wires stay right
++    pins, got, _ = bench.play(words("spi", 4), (bench.started + 2000, *spot(bench, "engine1", "lane_val", 0)))
++    assert pins == calm and got == words("spi", 4) and bench.noticed
++    v = bench.read(R.glob(R.TWIN))
++    assert v & 0x333 == 0x103 and v >> 10 & 7
++
++
++def test_a_register_that_reads_wrong(bench):
++    """Settings that no wire shows are compared when they are read, a clock later."""
++    bench.setup("uart", 0x03)
++    bench.play([1])
++    bench.flip = (bench.n + 1, *spot(bench, "engine0", "rf_match[2]", 3))
++    bench.clock(200)
++    assert not bench.noticed
++    bench.read(R.eng(0, R.E_REFLEX + 4))
++    assert bench.noticed and bench.read(R.glob(R.TWIN)) >> 10 & 7 == 4
++
++
++def test_writing_twin_makes_a_new_start(bench):
++    """Two engines with different pasts become twins without the reset pin; so does a pair that has differed."""
++    bench.setup("manchester", 0)
++    bench.play(words("manchester", 5))
++    bench.write(R.BANK_BASE + 32, *[0x8010] * 32)                       # a program and words of its own in engine 1
++    bench.write(R.eng(1, R.E_TXFIFO), 0x1234)
++    bench.write(R.eng(1, R.E_DIV_INT), 77)
++    for _ in range(2):
++        s, n = bench.s, bench.n
++        bench.load("manchester", flips.HOLD)
++        bench.noticed = 0                                               # a difference from before counts until TWIN is written
++        bench.ready, bench.started = s.snapshot(), bench.n
++        bench.read(R.eng(0, R.E_RXFIFO))                                # empty: shows what each queue held before
++        bench.read(R.eng(2, R.E_RXFIFO))
++        assert not bench.noticed
++        want = words("manchester", 6)
++        _, got, _ = bench.play(want)
++        assert got == want and not bench.noticed and bench.read(R.eng(1, R.E_DIV_INT)) == 4 and bench.n > n
++        bench.flip = (bench.n + 1, *spot(bench, "engine1", "pc", 0))
++        bench.clock(20)
++        assert bench.noticed and not bench.read(R.eng(0, R.E_CTRL))
++
++
++def test_only_the_copy_moves(bench):
++    """Engine 1's own addresses write nothing while it is a copy, and engines 2 and 3 are left in peace."""
++    bench.setup("uart", 0x01)
++    bench.write(R.eng(1, R.E_DIV_INT), 99)
++    bench.write(R.eng(3, R.E_DIV_INT), 55)
++    assert [bench.read(R.eng(k, R.E_DIV_INT)) for k in range(4)] == [3, 3, 3, 55] and not bench.noticed
++
++
++def test_the_chip_sends_again_by_itself(tmp_path):
++    bench, rng = resend.Sender(flips.SRC, str(tmp_path)), random.Random(5)
++    message = [rng.getrandbits(8) for _ in range(8)]
++    results = {}
++    for twins in (True, False):
++        bench.start(message, twins)
++        calm, heard, _ = bench.send()
++        assert heard == [message]
++        where = spot(bench, "engine0", "tsr", 5)
++        first = next(n for n, p in bench.pins if n > bench.started + 1500 and not p[0] & 1)
++        clocks, heard, seen = bench.send((first + 230 + 2 * resend.BIT, *where))
++        results[twins] = message in heard, bool(seen), clocks > calm
++    assert results == {True: (True, True, True), False: (False, False, False)}
+-- 
+2.43.0
+

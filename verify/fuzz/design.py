@@ -12,6 +12,8 @@ CHIP = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "bra
                                        "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v")]
 CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))
 ENGINE = CHIP[1:3]
+CHIP += [os.path.join(SRC, f) for f in sorted(os.listdir(SRC)) if f.endswith(".v") and f != "sram_bb.v" and os.path.join(SRC, f) not in CHIP]
+SEARCH = int("SEARCH" in open(CHIP[4]).read())         # CRC1 can look for a flipped bit
 
 # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
 # FUZZ_FIRST=1 stops at the first failure without looking for the smallest one (for mutation testing)

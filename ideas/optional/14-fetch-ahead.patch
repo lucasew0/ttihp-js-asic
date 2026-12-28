@@ -1,0 +1,971 @@
+From 3cbfbb276a1c1b3ee0c3957a7d33751f31d520d7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 02:03:48 +0000
+Subject: [PATCH] byte-engine: fetches ahead when asked to, 2 to 4 times as
+ fast
+
+A queue of three instructions, emptied by jumps and by writes to words
+already fetched. Off after reset, and then the same as before on every
+clock (proved). GCTRL bit 11 switches it on, bit 12 off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md          |  11 +-
+ docs/registers.md             |   2 +
+ src/braavos_byte_engine.v     | 165 +++++++++++++----------
+ src/project.v                 |  15 ++-
+ sw/braavos/spec.toml          |   3 +-
+ sw/c/braavos_regs.h           |   4 +
+ verify/README.md              |   1 +
+ verify/fetchahead/__init__.py |   0
+ verify/fetchahead/__main__.py | 237 ++++++++++++++++++++++++++++++++++
+ verify/fetchahead/pair.cpp    |  59 +++++++++
+ verify/fetchahead/pair.v      |  43 ++++++
+ verify/fetchahead/run.sh      |   9 ++
+ verify/fetchahead/streams.py  | 128 ++++++++++++++++++
+ verify/fetchahead/twin.v      |  17 +++
+ verify/fetchahead/watch.v     |  30 +++++
+ 15 files changed, 646 insertions(+), 78 deletions(-)
+ create mode 100644 verify/fetchahead/__init__.py
+ create mode 100644 verify/fetchahead/__main__.py
+ create mode 100644 verify/fetchahead/pair.cpp
+ create mode 100644 verify/fetchahead/pair.v
+ create mode 100755 verify/fetchahead/run.sh
+ create mode 100644 verify/fetchahead/streams.py
+ create mode 100644 verify/fetchahead/twin.v
+ create mode 100644 verify/fetchahead/watch.v
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index a777c5c..30d030f 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -146,10 +146,17 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+ 
+ ## 6. Byte-engine
+ 
+-16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle (2 to 3
+-clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
++16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle: 5 clocks per
++instruction, 6 for ST and OUT, 8 for LD and IN, about 10 MIPS at 60 MHz. Code and data share one
+ `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
+ 
++Writing 1 to BYTE_FAST in GCTRL (0x80, bit 11; the program can do it itself) lets it fetch ahead: 4 clocks for 3
++instructions, 2 for ST and OUT, 4 for LD, IN and a taken jump, one more whenever the host has the bus. Memory behaves as if
++nothing were fetched early: a write to a word already fetched, by the program or the host, fetches it again. BYTE_SLOW (bit 12)
++goes back to the timing above, clock for clock. Firmware that counts on the slow timing must wait where it did not have
++to: after feeding a CRC unit (its BUSY bit), before reading a CRC that a bit-engine feeds (2 clocks behind the bit), and for
++answers that may not come too soon (USB).
++
+ | op[15:12] | name | fields |
+ |---|---|---|
+ | 0 | ALU rd, rs | [11:9] rd, [8:6] rs, [2:0] fn: add sub and or xor shl shr mov |
+diff --git a/docs/registers.md b/docs/registers.md
+index d4d19d8..750dc46 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -85,6 +85,8 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 8 | BYTE_RUN | rc | write 1 to run the byte-engine; reads show whether it runs |
+ |  |  |  | 9 | BYTE_STOP | wo |  |
+ |  |  |  | 10 | BYTE_RESET | wo | back to address 0 |
++|  |  |  | 11 | BYTE_FAST | wo | the byte-engine fetches ahead, about twice as fast |
++|  |  |  | 12 | BYTE_SLOW | wo | one instruction at a time, as after reset |
+ | 0x01 | ID | 0xc401 | 15:0 | ID | ro |  |
+ | 0x02 (+1 each, 14) | PINSEL | 0x0 | 1:0 | LANE | rw | lane that drives this pin (0-7 uio, 8-13 uo[0-5]) |
+ |  |  |  | 3:2 | ENGINE | rw |  |
+diff --git a/src/braavos_byte_engine.v b/src/braavos_byte_engine.v
+index ef88bce..21b5fea 100644
+--- a/src/braavos_byte_engine.v
++++ b/src/braavos_byte_engine.v
+@@ -2,15 +2,21 @@
+  * SPDX-License-Identifier: Apache-2.0
+  * BRAAVOS byte-engine: 16-bit load/store machine, 8 registers (r0 = 0), flags Z C N.
+  * Code and data share the SRAM (bus addresses 0x0000-0x01FF); IN/OUT reach the CSR
+- * bus (0x8000 | port). Multi-cycle: fetch, then execute, then an optional bus access.
++ * bus (0x8000 | port). Fetches ahead: up to DEPTH instructions wait in a queue, an instruction runs in one
++ * clock, a load, store, IN or OUT takes the bus next. A taken jump, or a write by anyone to a word that may
++ * already have been fetched, empties the queue, so programs see memory exactly as if nothing were fetched early.
++ * With `fast` off, as after reset, it fetches only when all else is done: clock for clock the timing of v0.1.
+  * See docs/architecture.md section 6 for the ISA.
+  */
+ `default_nettype none
+ 
+-module braavos_byte_engine (
++module braavos_byte_engine #(
++    parameter DEPTH = 3
++) (
+     input  wire        clk,
+     input  wire        rst,
+     input  wire        run,
++    input  wire        fast,        // 0: fetch one instruction at a time, as slowly as v0.1 did
+ 
+     output reg         bus_req,
+     output reg         bus_we,
+@@ -20,21 +26,29 @@ module braavos_byte_engine (
+     input  wire        bus_rvalid,
+     input  wire [15:0] bus_rdata,
+ 
++    input  wire        host_we,     // the host wrote SRAM on the last clock, at host_wa
++    input  wire [8:0]  host_wa,
+     input  wire [7:0]  events,
+     output reg         halted,      // one-cycle pulse when HALT executes
+     output wire [8:0]  pc_o
+ );
+-  localparam S_FETCH = 3'd0, S_FWAIT = 3'd1, S_EXEC = 3'd2, S_MEM = 3'd3, S_MWAIT = 3'd4, S_WAITEV = 3'd5;
+-
+-  reg [2:0]  state;
+-  reg [8:0]  pc;
+-  reg [15:0] ir;
++  reg [8:0]  pc;            // address of q[0], the next instruction to run
++  reg [15:0] q [0:DEPTH-1];
++  reg [1:0]  have;          // words in q
++  reg        f1, f2;        // a fetch granted one, two clocks ago that is still wanted (reads take two clocks)
++  reg        d1, d2;        // the same for a load or IN
++  reg        data;          // the request on the bus is a load, store, IN or OUT, not a fetch
++  reg        loading;       // a load or IN waits for its value
+   reg [15:0] r [1:7];
+   reg        fz, fc, fn;
+   reg [2:0]  ld_rd;
+   reg        hlt;           // set by HALT, cleared once run drops
++  reg        slept;         // slow only: the WAITEV in q[0] has stood there for a clock
++
++  wire [15:0] ir = q[0];
+ 
+-  assign pc_o = pc;
++  wire [8:0] pc1 = pc + 9'd1;
++  assign pc_o = (~fast & have != 2'd0) ? pc1 : pc;       // slow: counted on when the word arrives, as in v0.1
+ 
+   wire [3:0] op  = ir[15:12];
+   wire [2:0] rd  = ir[11:9];
+@@ -69,7 +83,7 @@ module braavos_byte_engine (
+       4'd1:  begin alu = {1'b0, vs} + {1'b0, s6}; wr_en = 1'b1; wr_val = alu[15:0]; set_flags = 1'b1; set_c = 1'b1; end
+       4'd2:  begin wr_en = 1'b1; wr_val = {8'd0, i8}; end
+       4'd3:  begin wr_en = 1'b1; wr_val = {i8, vd[7:0]}; end
+-      4'd9:  begin wr_en = 1'b1; wr_val = {7'd0, pc}; end                        // JAL link (pc already +1)
++      4'd9:  begin wr_en = 1'b1; wr_val = {7'd0, pc1}; end                // JAL link
+       4'd12: begin alu = {1'b0, vd} - {9'd0, i8}; set_flags = 1'b1; set_c = 1'b1; end
+       4'd13: begin alu = {1'b0, vd & {8'd0, i8}}; wr_en = 1'b1; wr_val = alu[15:0]; set_flags = 1'b1; end
+       4'd14: begin
+@@ -94,77 +108,88 @@ module braavos_byte_engine (
+     endcase
+   end
+ 
++  wire       on      = run & ~hlt;
++  wire       goes_on = on | ~fast;                 // slow: an instruction already asked for still runs after a stop
++  wire       granted = bus_req & bus_gnt;
++  wire       mem_op  = (op[3:2] == 2'b01);
++  wire       go      = goes_on & (have != 2'd0) & ~(bus_req & data) & ~loading & ~(op == 4'd11 && ((events & i8) == 8'd0 || !(fast | slept)));
++  wire       jump    = go & ((op == 4'd8 && br_taken) || op == 4'd9 || op == 4'd10);
++
++  // a write to a word that may have been fetched already
++  wire [8:0] own_gap  = bus_addr[8:0] - pc;
++  wire [8:0] host_gap = host_wa - pc;
++  wire       own_hit  = granted & bus_we & (bus_addr[15:14] == 2'b00) & (own_gap < DEPTH);
++  wire       host_hit = host_we & (host_gap < DEPTH);
++  wire       flush    = jump | own_hit | host_hit | ~goes_on;
++
++  wire [8:0] pc_n = !go ? pc :
++                    !jump ? pc1 :
++                    op == 4'd8 ? pc1 + {i8[7], i8} :
++                    op == 4'd9 ? ir[8:0] : vs[8:0];
++
++  wire       fetched = granted & ~data;
++  wire [1:0] have_n  = flush ? 2'd0 : have + {1'b0, f2} - {1'b0, go};
++  wire [2:0] ahead   = flush ? 3'd0 : {1'b0, have_n} + {2'd0, f1} + {2'd0, fetched};   // words from pc_n on, had or coming
++  wire [1:0] slot    = have - {1'b0, go};                                  // where the arriving word goes
++
++  wire _unused = &{bus_rvalid, 1'b0};       // reads take two clocks, always
++
++  // slow: nothing in the queue, on its way or on the bus, so the last instruction is over and done with
++  wire       quiet   = (have == 2'd0) & ~f1 & ~f2 & ~loading & ~(bus_req & bus_gnt) & ~(bus_req & data);
++
+   integer i;
+   always @(posedge clk) begin
+     if (rst) begin
+-      state <= S_FETCH; pc <= 9'd0; ir <= 16'd0;
++      pc <= 9'd0; have <= 2'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
+       fz <= 1'b0; fc <= 1'b0; fn <= 1'b0; ld_rd <= 3'd0;
+       bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
+-      halted <= 1'b0; hlt <= 1'b0;
++      halted <= 1'b0; hlt <= 1'b0; slept <= 1'b0;
++      for (i = 0; i < DEPTH; i = i + 1) q[i] <= 16'd0;
+       for (i = 1; i < 8; i = i + 1) r[i] <= 16'd0;
+     end else begin
+       halted <= 1'b0;
+       if (!run) hlt <= 1'b0;
+-      case (state)
+-        S_FETCH: begin
+-          if (bus_req && bus_gnt) begin
+-            bus_req <= 1'b0;
+-            state   <= S_FWAIT;
+-          end else if (run && !hlt) begin
+-            bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {7'd0, pc};
+-          end else begin
+-            bus_req <= 1'b0;
+-          end
+-        end
+-        S_FWAIT: begin
+-          if (bus_rvalid) begin
+-            ir    <= bus_rdata;
+-            pc    <= pc + 9'd1;
+-            state <= S_EXEC;
+-          end
+-        end
+-        S_EXEC: begin
+-          state <= S_FETCH;
+-          if (wr_en && rd != 3'd0 && op != 4'd9) r[rd] <= wr_val;
+-          if (set_flags) begin
+-            fz <= (alu[15:0] == 16'd0);
+-            fn <= alu[15];
+-            if (set_c) fc <= alu[16];
+-          end
+-          case (op)
+-            4'd4: begin bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= vs + s6; ld_rd <= rd; state <= S_MEM; end
+-            4'd5: begin bus_req <= 1'b1; bus_we <= 1'b1; bus_addr <= vs + s6; bus_wdata <= vd; state <= S_MEM; end
+-            4'd6: begin bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {8'h80, i8}; ld_rd <= rd; state <= S_MEM; end
+-            4'd7: begin bus_req <= 1'b1; bus_we <= 1'b1; bus_addr <= {8'h80, i8}; bus_wdata <= vd; state <= S_MEM; end
+-            4'd8: if (br_taken) pc <= pc + {i8[7], i8};
+-            4'd9: begin
+-              if (rd != 3'd0) r[rd] <= {7'd0, pc};
+-              pc <= ir[8:0];
+-            end
+-            4'd10: pc <= vs[8:0];
+-            4'd11: state <= S_WAITEV;
+-            4'd15: if (ir[0]) begin halted <= 1'b1; hlt <= 1'b1; end
+-            default: ;
+-          endcase
+-        end
+-        S_MEM: begin
+-          if (bus_gnt) begin
+-            bus_req <= 1'b0;
+-            state   <= bus_we ? S_FETCH : S_MWAIT;
+-          end
+-        end
+-        S_MWAIT: begin
+-          if (bus_rvalid) begin
+-            if (ld_rd != 3'd0) r[ld_rd] <= bus_rdata;
+-            fz <= (bus_rdata == 16'd0);
+-            fn <= bus_rdata[15];
+-            state <= S_FETCH;
+-          end
+-        end
+-        default: begin // S_WAITEV
+-          if ((events & i8) != 8'd0) state <= S_FETCH;
++
++      slept <= (have != 2'd0) & (op == 4'd11) & ~go;
++
++      // queue
++      pc   <= pc_n;
++      have <= have_n;
++      f1   <= fetched & ~flush;
++      f2   <= f1 & ~flush;
++      d1   <= granted & data & ~bus_we;
++      d2   <= d1;
++      for (i = 0; i < DEPTH; i = i + 1)
++        if (f2 && slot == i[1:0]) q[i] <= bus_rdata;
++        else if (go && i < DEPTH - 1) q[i] <= q[(i + 1) % DEPTH];
++
++      // bus: the program's own access first, then the next fetch
++      if (go && mem_op) begin
++        bus_req <= 1'b1; bus_we <= op[0]; data <= 1'b1;
++        bus_addr <= op[1] ? {8'h80, i8} : vs + s6;
++        bus_wdata <= vd; ld_rd <= rd; loading <= ~op[0];
++      end else if (!(bus_req && data && !bus_gnt)) begin
++        bus_req <= on & (fast ? ahead < DEPTH : quiet);
++        bus_we <= 1'b0; data <= 1'b0;
++        bus_addr <= {7'd0, pc_n + {6'd0, ahead}};
++      end
++
++      // run one instruction
++      if (go) begin
++        if (wr_en && rd != 3'd0) r[rd] <= wr_val;
++        if (set_flags) begin
++          fz <= (alu[15:0] == 16'd0);
++          fn <= alu[15];
++          if (set_c) fc <= alu[16];
+         end
+-      endcase
++        if (op == 4'd15 && ir[0]) begin halted <= 1'b1; hlt <= 1'b1; end
++      end
++      if (d2) begin
++        if (ld_rd != 3'd0) r[ld_rd] <= bus_rdata;
++        fz <= (bus_rdata == 16'd0);
++        fn <= bus_rdata[15];
++        loading <= 1'b0;
++      end
+     end
+   end
+ endmodule
+diff --git a/src/project.v b/src/project.v
+index e9b607b..c09711e 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -59,14 +59,17 @@ module tt_um_lucasew0_braavos (
+   wire [15:0] be_addr, be_wdata;
+   wire        be_gnt = be_req & ~h_req;           // host wins
+   wire [7:0]  be_events;
+-  reg         be_run, be_rst_req;
++  reg         be_run, be_rst_req, be_fast;
+   wire        be_halted;
+   wire [8:0]  be_pc;
++  reg         sram_men, sram_wen, sram_by_be;
++  reg  [8:0]  sram_addr;
+ 
+   braavos_byte_engine u_be (
+-      .clk(clk), .rst(rst | be_rst_req), .run(be_run),
++      .clk(clk), .rst(rst | be_rst_req), .run(be_run), .fast(be_fast),
+       .bus_req(be_req), .bus_we(be_we), .bus_addr(be_addr), .bus_wdata(be_wdata),
+       .bus_gnt(be_gnt), .bus_rvalid(bus_rvalid & rd_by_be2), .bus_rdata(bus_rdata),
++      .host_we(sram_wen & ~sram_by_be), .host_wa(sram_addr),
+       .events(be_events), .halted(be_halted), .pc_o(be_pc)
+   );
+ 
+@@ -91,17 +94,16 @@ module tt_um_lucasew0_braavos (
+   // ------------------------------------------------------------------
+   // SRAM (inputs registered, as the macro requires)
+   // ------------------------------------------------------------------
+-  reg         sram_men, sram_wen;
+-  reg  [8:0]  sram_addr;
+   reg  [15:0] sram_din;
+   wire [15:0] sram_dout;
+ 
+   always @(posedge clk) begin
+     if (rst) begin
+-      sram_men <= 1'b0; sram_wen <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
++      sram_men <= 1'b0; sram_wen <= 1'b0; sram_by_be <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
+     end else begin
+       sram_men  <= b_req & sel_sram;
+       sram_wen  <= b_req & sel_sram & b_we;
++      sram_by_be <= b_by_be;
+       sram_addr <= b_addr[8:0];
+       sram_din  <= b_wdata;
+     end
+@@ -251,6 +253,7 @@ module tt_um_lucasew0_braavos (
+     if (rst) begin
+       for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
+       be_run   <= 1'b0;
++      be_fast  <= 1'b0;
+       host_irq <= 1'b0;
+       timer    <= 16'd0;
+     end else begin
+@@ -263,6 +266,8 @@ module tt_um_lucasew0_braavos (
+           if (b_wdata[8])  be_run <= 1'b1;
+           if (b_wdata[9])  be_run <= 1'b0;
+           be_rst_req <= b_wdata[10];
++          if (b_wdata[11]) be_fast <= 1'b1;
++          if (b_wdata[12]) be_fast <= 1'b0;
+         end
+         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
+         if (ca == 8'hB2) host_irq <= b_wdata[0];
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 4efad3f..d925a8f 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -168,7 +168,8 @@ name = "GCTRL"
+ at = 0x00
+ reset = 0
+ fields = [["ENGINES", 3, 0, "rc", "write 1 to start these engines on the same clock; reads show which run"], ["STOP", 7, 4, "wo", "stop these engines"],
+-  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"]]
++  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"],
++  ["BYTE_FAST", 11, 11, "wo", "the byte-engine fetches ahead, about twice as fast"], ["BYTE_SLOW", 12, 12, "wo", "one instruction at a time, as after reset"]]
+ 
+ [[blocks.global.regs]]
+ name = "ID"
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index 52c6952..90b66d0 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -167,6 +167,10 @@
+ #define BRAAVOS_GLOBAL_GCTRL_BYTE_STOP_MASK 0x0200u
+ #define BRAAVOS_GLOBAL_GCTRL_BYTE_RESET_SHIFT 10u
+ #define BRAAVOS_GLOBAL_GCTRL_BYTE_RESET_MASK 0x0400u
++#define BRAAVOS_GLOBAL_GCTRL_BYTE_FAST_SHIFT 11u
++#define BRAAVOS_GLOBAL_GCTRL_BYTE_FAST_MASK 0x0800u
++#define BRAAVOS_GLOBAL_GCTRL_BYTE_SLOW_SHIFT 12u
++#define BRAAVOS_GLOBAL_GCTRL_BYTE_SLOW_MASK 0x1000u
+ #define BRAAVOS_GLOBAL_ID (0x8081u)
+ #define BRAAVOS_GLOBAL_ID_ID_SHIFT 0u
+ #define BRAAVOS_GLOBAL_ID_ID_MASK 0xffffu
+diff --git a/verify/README.md b/verify/README.md
+index ed5849f..9c819c9 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -11,6 +11,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+ | `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
+ | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
++| `fetchahead/` | The byte-engine that fetches ahead: proofs against the golden model and against the engine before the change, random programs beside the old one, and made-up streams that show what the speed buys | `python -m fetchahead --old DIR`, `fetchahead/run.sh DIR`, `python fetchahead/streams.py` (DIR: the Verilog before the change) | 10 s, 20 s, 2 min |
+ | `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+ | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+diff --git a/verify/fetchahead/__init__.py b/verify/fetchahead/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/verify/fetchahead/__main__.py b/verify/fetchahead/__main__.py
+new file mode 100644
+index 0000000..3183aff
+--- /dev/null
++++ b/verify/fetchahead/__main__.py
+@@ -0,0 +1,237 @@
++"""python -m fetchahead: the byte-engine that fetches ahead does what the instruction set says, whatever the clocks do.
++
++1. fresh: the instruction it runs is the word that stands in memory at that moment, after every earlier store of the
++   program, and after every host write except one made on the clock just before. For any address and any traffic.
++2. effect: running an instruction, or a loaded value coming in, changes the registers, the flags, the program counter and
++   the bus request exactly as the golden model (verify/model/byte_engine.py) says; on every other clock nothing changes.
++3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks.
++4. slow (with --old DIR, the Verilog before the change): with fetching ahead off, as after reset, the bus and the host see
++   the same on every clock as before the change, for all inputs.
++The controls break the engine and must break a proof."""
++
++import argparse
++import os
++import re
++import sys
++import tempfile
++
++import z3
++
++from lib.prove import Counterexample, check_paths, run_jobs, valid
++from lib.rtl import Rtl
++from lib.sym import Sym
++from model import byte_engine as M
++from prove.parts import OPS
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++SRC = os.path.join(HERE, "..", "..", "src")
++REGS = dict(z="fz", c="fc", n="fn", dest="ld_rd", req="bus_req", we="bus_we", addr="bus_addr", data="bus_wdata",
++            halted="halted", stopped="hlt")
++DEPTH = 3
++
++
++def load(src):
++    text = open(os.path.join(src, "braavos_byte_engine.v")).read()
++    for a, b in ((r"(output wire \[8:0\]  pc_o)", r"\1, output wire go_o, output wire [15:0] ir_o, output wire [8:0] at_o"),
++                 (r"(  assign pc_o = )", r"  assign go_o = go, ir_o = ir, at_o = pc;\n\1")):
++        text, n = re.subn(a, b, text)
++        assert n == 1, a
++    with tempfile.TemporaryDirectory() as d:
++        path = os.path.join(d, "engine.v")
++        open(path, "w").write(text)
++        return Rtl([path, os.path.join(HERE, "watch.v")], "watch")
++
++
++def bv(x, w=9):
++    return z3.ZeroExt(w - x.size(), x) if x.size() < w else x
++
++
++def invariant(r, s):
++    """What holds on every clock: which address each word in the queue and each word on its way belongs to."""
++    u = lambda n: s["u." + n]
++    at, word = r.inputs["at"], s["word"]
++    just = z3.And(s["host_we"] == 1, s["host_wa"] == at)            # written by the host a clock ago: dropped now
++    have, f1, f2, d1, d2 = u("have"), u("f1"), u("f2"), u("d1"), u("d2")
++    good = lambda where, w: z3.Implies(where == at, z3.Or(w == word, just))
++    n = lambda b: z3.If(b, z3.BitVecVal(1, 9), z3.BitVecVal(0, 9))
++    asks = z3.And(u("bus_req") == 1, u("data") == 0)
++    own = z3.And(u("bus_req") == 1, u("data") == 1)
++    total = bv(have) + bv(f1) + bv(f2)
++    out = [z3.ULE(total + n(asks), DEPTH), z3.Implies(own, z3.ULT(total, DEPTH)),
++           f1 & d1 == 0, f2 & d2 == 0,
++           z3.Implies(f2 == 1, good(u("pc") + bv(have), s["d2"])),
++           z3.Implies(f1 == 1, good(u("pc") + bv(have) + bv(f2), s["d1"])),
++           z3.Implies(asks, z3.And(u("bus_we") == 0, u("bus_addr") == z3.ZeroExt(7, u("pc") + total))),
++           (u("loading") == 1) == z3.Or(z3.And(own, u("bus_we") == 0), d1 == 1, d2 == 1),
++           z3.Implies(own, d1 | d2 == 0), d1 & d2 == 0]
++    for k in range(DEPTH):
++        out.append(z3.Implies(z3.UGT(have, k), good(u("pc") + k, u(f"q_{k}_"))))
++    return z3.And(out)
++
++
++def later(r, inv, assume):
++    """`inv` on the next clock"""
++    return z3.substitute(inv, *[(r.state[n], r.next[n]) for n in r.state])
++
++
++def fresh(src):
++    r = load(src)
++    inv = invariant(r, r.state)
++    valid(z3.substitute(later(r, inv, ()), (r.inputs["rst"], z3.BitVecVal(1, 1))))
++    valid(later(r, inv, ()), [inv, r.inputs["rst"] == 0])
++    just = z3.And(r.state["host_we"] == 1, r.state["host_wa"] == r.inputs["at"])
++    valid(z3.Or(r.outputs["ir"] == r.state["word"], just), [inv, r.outputs["go"] == 1, r.outputs["pc"] == r.inputs["at"]])
++    return 0
++
++
++def slow(src, old):
++    text = open(os.path.join(old, "braavos_byte_engine.v")).read().replace("module braavos_byte_engine", "module old_byte_engine")
++    with tempfile.TemporaryDirectory() as d:
++        path = os.path.join(d, "old.v")
++        open(path, "w").write(text)
++        r = Rtl([path, os.path.join(src, "braavos_byte_engine.v"), os.path.join(HERE, "twin.v")], "twin")
++
++    def same(s):
++        o, n = (lambda x: s["o." + x]), (lambda x: s["n." + x])
++        phase, op = o("state"), z3.Extract(15, 12, n("q_0_"))
++        empty = z3.And(n("have") == 0, n("f1") == 0, n("f2") == 0)
++        idle = z3.And(n("loading") == 0, n("d1") == 0, n("d2") == 0)
++        off = n("bus_req") == 0
++        holds = z3.And(n("have") == 1, n("f1") == 0, n("f2") == 0, idle, off, n("q_0_") == o("ir"), o("pc") == n("pc") + 1, n("hlt") == 0)
++        steady = z3.And(o("pc") == n("pc"), o("bus_req") == n("bus_req"))
++        lines = z3.And(o("bus_we") == n("bus_we"), o("bus_addr") == n("bus_addr"))
++        dest = z3.Or(n("bus_we") == 1, o("ld_rd") == n("ld_rd"))
++        by_phase = [
++            z3.And(empty, idle, steady, z3.Or(off, z3.And(n("data") == 0, n("bus_we") == 0, lines, n("hlt") == 0))),
++            z3.And(n("have") == 0, n("f1") ^ n("f2") == 1, n("f1") == s["v1"], n("f2") == s["v2"], idle, off, steady, n("hlt") == 0),
++            z3.And(holds, n("slept") == 0),
++            z3.And(empty, n("bus_req") == 1, n("data") == 1, steady, lines, dest, n("loading") == ~n("bus_we"), n("d1") == 0, n("d2") == 0,
++                   z3.Or(n("bus_we") == 0, o("bus_wdata") == n("bus_wdata")), n("hlt") == 0),
++            z3.And(empty, off, steady, n("loading") == 1, n("d1") ^ n("d2") == 1, n("d1") == s["v1"], n("d2") == s["v2"],
++                   o("ld_rd") == n("ld_rd"), n("hlt") == 0),
++            z3.And(holds, n("slept") == 1, op == 11)]
++        out = [z3.ULE(phase, 5), o("bus_req") == n("bus_req"), z3.Implies(z3.And(phase != 1, phase != 4), z3.And(s["v1"] == 0, s["v2"] == 0))]
++        out += [z3.Implies(phase == k, c) for k, c in enumerate(by_phase)] + [z3.Implies(z3.Or(phase == 2, phase == 5), n("have") == 1)]
++        out += [o(x) == n(x) for x in ("fz", "fc", "fn", "hlt", "halted", *(f"r_{k}_" for k in range(1, 8)))]
++        return z3.And(out)
++    now = same(r.state)
++    after = z3.substitute(now, *[(r.state[n], r.next[n]) for n in r.state])
++    valid(z3.substitute(after, (r.inputs["rst"], z3.BitVecVal(1, 1))))
++    valid(after, [now, r.inputs["rst"] == 0])
++    valid(r.outputs["bus0"] == r.outputs["bus1"], [now])
++    return 0
++
++
++def _model(r, **kw):
++    u = lambda n: Sym(r.state["u." + n])
++    return M.ByteEngine(r=[0] + [u(f"r_{k}_") for k in range(1, 8)], **{**{f: u(v) for f, v in REGS.items()}, **kw})
++
++
++def _regs(r, m, names):
++    nx = lambda n: r.next["u." + n]
++    return [(f"r{k}", m.r[k], nx(f"r_{k}_")) for k in range(1, 8)] + [(f, getattr(m, f), nx(REGS[f])) for f in names]
++
++
++def effect(src, op):
++    """The instruction `op` runs, whatever else is in the engine."""
++    r = load(src)
++    ir, i = r.outputs["ir"], {n: Sym(v) for n, v in r.inputs.items()}
++    assume = [r.inputs["rst"] == 0, r.outputs["go"] == 1, z3.Extract(15, 12, ir) == op, invariant(r, r.state)]
++
++    def run():
++        m = _model(r, phase=M.EXECUTE, ir=Sym(ir), pc=(Sym(r.outputs["pc"]) + 1) & 511, req=0)
++        m.step(i["run"], 0, 0, 0, i["events"])
++        out = _regs(r, m, ("z", "c", "n", "halted", "stopped")) + [("pc", m.pc, r.next["u.pc"])]
++        if op in (4, 5, 6, 7):
++            out += _regs(r, m, ("req", "we", "addr"))[7:] + [("own", 1, r.next["u.data"])]
++            out += _regs(r, m, ("data",) if op in (5, 7) else ("dest",))[7:]
++        else:
++            out.append(("no access", 0, r.next["u.data"] & r.next["u.bus_req"]))
++        if op == 11:                                        # it only counts as run once an event is there
++            m.phase = M.SLEEP
++            m.step(1, 0, 0, 0, i["events"])
++            out.append(("woken", M.pick(m.phase == M.FETCH, 1, 0), z3.BitVecVal(1, 1)))
++        return out
++    return check_paths(run, assume)
++
++
++def between(src):
++    """No instruction runs: a loaded value lands as the model says, or nothing changes; the program's own access waits."""
++    r = load(src)
++    i = {n: Sym(v) for n, v in r.inputs.items()}
++    idle = [r.inputs["rst"] == 0, r.outputs["go"] == 0, invariant(r, r.state)]
++    d2 = r.state["u.d2"]
++
++    def value():
++        m = _model(r, phase=M.BUS_WAIT, req=0)
++        m.step(i["run"], 0, 1, Sym(r.state["d2"]), i["events"])
++        return _regs(r, m, ("z", "c", "n", "stopped"))
++
++    def nothing():
++        m = _model(r, phase=M.SLEEP)
++        m.step(i["run"], 0, 0, 0, 0)
++        return _regs(r, m, ("z", "c", "n", "stopped", "halted"))
++    n = check_paths(value, idle + [d2 == 1]) + check_paths(nothing, idle + [d2 == 0])
++    valid(z3.And(r.next["u.pc"] == r.state["u.pc"], r.next["u.ld_rd"] == r.state["u.ld_rd"]), idle)
++    # an access of the program keeps the bus lines still until it is granted, and is asked for once
++    own, waits = z3.And(r.state["u.bus_req"] == 1, r.state["u.data"] == 1), r.inputs["h_req"] == 1
++    still = z3.And([r.next["u." + x] == r.state["u." + x] for x in ("bus_req", "bus_we", "bus_addr", "bus_wdata", "data")])
++    valid(still, idle + [own, waits])
++    valid(z3.Or(r.next["u.data"] == 0, r.next["u.bus_req"] == 0), idle + [own, r.inputs["h_req"] == 0])
++    # and nothing runs while it waits or while a value is on its way
++    valid(r.outputs["go"] == 0, [invariant(r, r.state), z3.Or(own, r.state["u.d1"] == 1, r.state["u.d2"] == 1)])
++    return n
++
++
++def lively(src):
++    r = load(src)
++    easy = {"rst": 0, "run": 1, "fast": 1, "h_req": 0, "events": 255}
++    inv = [invariant(r, r.state), r.state["u.hlt"] == 0]
++    # the address and the data of the words don't matter here; a WAITEV that waits for nothing never wakes
++    wakes = lambda ir: z3.Not(z3.And(z3.Extract(15, 12, ir) == 11, z3.Extract(7, 0, ir) == 0))
++    st, ran, ok = dict(r.state), [], []
++    for _ in range(6):
++        sub = [(r.state[n], st[n]) for n in r.state] + [(r.inputs[n], z3.BitVecVal(v, r.inputs[n].size())) for n, v in easy.items()]
++        at = lambda t: z3.simplify(z3.substitute(t, *sub))
++        have = at(r.state["u.have"])
++        ran.append(at(r.outputs["go"]) == 1)
++        ok.append(z3.Or(have == 0, wakes(at(r.outputs["ir"]))))
++        st = {n: at(t) for n, t in r.next.items()}
++    valid(z3.Or(ran), inv + ok)
++    return 0
++
++
++BREAK = {
++    "a store into the queue goes unnoticed": (r"jump \| own_hit", "jump"),
++    "a host write goes unnoticed": (r"\| host_hit ", ""),
++    "a word on its way survives a jump": (r"f2   <= f1 & ~flush", "f2   <= f1"),
++    "an instruction runs a clock before the loaded value is there": (r"data\) & ~loading ", "data) & ~(loading & ~d2) "),
++    "one address too few is watched for the host": (r"host_gap < DEPTH", "host_gap < DEPTH-1"),
++}
++
++
++def control(src, what):
++    text = open(os.path.join(src, "braavos_byte_engine.v")).read()
++    new, n = re.subn(*BREAK[what], text)
++    assert n == 1, what
++    with tempfile.TemporaryDirectory() as d:
++        open(os.path.join(d, "braavos_byte_engine.v"), "w").write(new)
++        try:
++            fresh(d)
++            between(d)
++        except Counterexample:
++            return 0
++    raise Counterexample("the proofs still pass")
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("--src", default=SRC)
++    p.add_argument("--old")
++    src, old = vars(p.parse_args()).values()
++    load(src)
++    jobs = [("fresh", fresh, (src,)), ("effect: between instructions", between, (src,)), ("lively", lively, (src,))]
++    jobs += [(f"effect: {n}", effect, (src, k)) for k, n in enumerate(OPS)]
++    jobs += [(f"control: {c}", control, (src, c)) for c in BREAK]
++    jobs += [("slow: the same as before the change", slow, (src, old))] if old else []
++    sys.exit(0 if run_jobs(jobs, 4) else 1)
+diff --git a/verify/fetchahead/pair.cpp b/verify/fetchahead/pair.cpp
+new file mode 100644
+index 0000000..b4e4e7d
+--- /dev/null
++++ b/verify/fetchahead/pair.cpp
+@@ -0,0 +1,59 @@
++// usage: pair SEED PROGRAMS CLOCKS [slow]. slow: fetching ahead is off, and both must do the same on every clock.
++// Prints one line of totals, or the first difference and exits 1.
++#include "Vpair.h"
++#include "verilated.h"
++#include <array>
++#include <cstdio>
++#include <cstdlib>
++#include <deque>
++#include <random>
++double sc_time_stamp() { return 0; }
++typedef std::array<unsigned, 8> Row;  // kind + 5 words of state, or kind + address/data
++int main(int argc, char **argv) {
++  unsigned long seed = strtoul(argv[1], 0, 0); int programs = atoi(argv[2]), clocks = atoi(argv[3]);
++  std::mt19937_64 R(seed); auto rnd = [&](unsigned n) { return (unsigned)(R() % n); };
++  bool slow = argc > 4; Vpair d; d.fast = !slow; long n0 = 0, n1 = 0, compared = 0, patched = 0, taken = 0;
++  auto tick = [&] { d.clk = 0; d.eval(); d.clk = 1; d.eval(); };
++  for (int p = 0; p < programs; p++) {
++    d.rst = 1; d.run0 = d.run1 = 0; d.stall0 = d.stall1 = 0; d.load = 1;
++    int style = rnd(3);
++    for (int a = 0; a < 512; a++) {
++      unsigned w = rnd(65536); if (style && a < 32 && !rnd(3)) w = 0x5000 | rnd(4096); if (a > 31 && style && !rnd(8)) w = 0x9000 | rnd(32); unsigned op = w >> 12;
++      if (style && op == 5) w = (w & 0xE00) | (rnd(4) ? rnd(7) << 6 | rnd(64) : ((a + rnd(5)) & 31));  // stores into the code just ahead
++      if (style && op == 8 && rnd(2)) w = 0x8000 | rnd(7) << 8 | ((rnd(24) - 12) & 255);     // short branches
++      if (style == 2 && op == 10) w = 0x9000 | rnd(8) << 9 | rnd(512);
++      if (op == 15 && rnd(4)) w = 0xF000;
++      d.la = a; d.ld = w; tick();
++    }
++    d.load = 0; tick(); d.rst = 0;
++    unsigned s0 = rnd(3) * 30, s1 = rnd(3) * 30, stop = rnd(2) ? 0 : 3;
++    std::deque<Row> q0, q1; int off0 = 2, off1 = 2;
++    for (int t = 0; t < clocks; t++) {
++      d.clk = 0;
++      d.stall0 = rnd(100) < s0; d.stall1 = rnd(100) < s1;
++      if (off0) off0--; else if (rnd(100) < stop) off0 = 1 + rnd(12);
++      if (off1) off1--; else if (rnd(100) < stop) off1 = 1 + rnd(12);
++      if (slow && d.h0) off0 = 2 + rnd(5); else if (d.h0) off0 = 1 + rnd(6);
++      if (d.h1) off1 = 1 + rnd(6);
++      d.run0 = !off0; d.run1 = !off1;
++      d.ev0 = rnd(4) ? 0 : rnd(256); d.ev1 = rnd(4) ? 0 : rnd(256);
++      if (slow) { d.stall1 = d.stall0; off1 = off0; d.run1 = d.run0; d.ev1 = d.ev0; }
++      d.eval();
++      if (slow && d.apart) { printf("APART seed %lu program %d clock %d\n", seed, p, t); return 1; }
++      if (d.put0) q0.push_back({1, d.w0}); if (d.put1) q1.push_back({1, d.w1});
++      if (d.ran0) { n0++; q0.push_back({2, d.was0[0], d.was0[1], d.was0[2], d.was0[3], d.was0[4]}); }
++      if (d.ran1) { n1++; q1.push_back({2, d.was1[0], d.was1[1], d.was1[2], d.was1[3], d.was1[4]}); }
++      while (!q0.empty() && !q1.empty()) {
++        if (q0.front() != q1.front()) {
++          printf("DIFFER seed %lu program %d clock %d after %ld\n", seed, p, t, compared);
++          for (auto &q : {q0.front(), q1.front()}) { for (unsigned x : q) printf(" %08x", x); printf("\n"); }
++          return 1;
++        }
++        compared++; if (q0.front()[0] == 1 && q0.front()[1] >> 30 == 0) patched++;
++        q0.pop_front(); q1.pop_front();
++      }
++      d.clk = 1; d.eval();
++    }
++  }
++  printf("same: %ld steps compared, %ld stores to memory; instructions run old %ld new %ld (%.2f times)\n", compared, patched, n0, n1, (double)n1 / n0);
++}
+diff --git a/verify/fetchahead/pair.v b/verify/fetchahead/pair.v
+new file mode 100644
+index 0000000..613cabc
+--- /dev/null
++++ b/verify/fetchahead/pair.v
+@@ -0,0 +1,43 @@
++// Two byte-engines, the old and the new, each with its own memory and its own delays, running the same program.
++// Every instruction either one runs is written down; the C++ side compares the two lists.
++`default_nettype none
++module port #(parameter SEED = 0) (
++    input wire clk, input wire rst, input wire load, input wire [8:0] la, input wire [15:0] ld, input wire stall,
++    input wire req, input wire we, input wire own, input wire [15:0] addr, input wire [15:0] wdata,
++    output wire gnt, output wire rvalid, output wire [15:0] rdata);
++  reg [15:0] m [0:511];
++  reg [15:0] nth, d1, d2;
++  reg v1, v2;
++  assign gnt = req & ~stall, rvalid = v2, rdata = d2;
++  // an IN returns a number that depends on how many INs came before it, not on the clock
++  wire [15:0] mixed = (nth * 16'h9E37) ^ (nth >> 3) ^ addr;
++  always @(posedge clk) begin
++    if (load) m[la] <= ld;
++    v1 <= gnt & ~we & ~rst; v2 <= v1 & ~rst; d2 <= d1;
++    d1 <= addr[15:14] == 2'b00 ? m[addr[8:0]] : nth[2:0] == 3'd0 ? 16'd0 : mixed;
++    if (gnt & we & ~rst & addr[15:14] == 2'b00) m[addr[8:0]] <= wdata;
++    if (rst) nth <= 16'd1; else if (gnt & own & addr[15:14] != 2'b00) nth <= nth + 16'd1;
++  end
++endmodule
++
++module pair (
++    input wire clk, input wire rst, input wire load, input wire [8:0] la, input wire [15:0] ld,
++    input wire stall0, input wire stall1, input wire fast, input wire run0, input wire run1, input wire [7:0] ev0, input wire [7:0] ev1,
++    output wire ran0, output wire ran1, output wire [140:0] was0, output wire [140:0] was1,
++    output wire put0, output wire put1, output wire [31:0] w0, output wire [31:0] w1, output wire h0, output wire h1,
++    output wire apart);      // the two buses differ on this clock
++  wire q0, q1, e0, e1, g0, g1, v0, v1; wire [15:0] a0, a1, o0, o1, i0, i1;
++  wire own0 = a.state == 3'd3, own1 = b.data;
++  port p0 (clk, rst, load, la, ld, stall0, q0, e0, own0, a0, o0, g0, v0, i0);
++  port p1 (clk, rst, load, la, ld, stall1, q1, e1, own1, a1, o1, g1, v1, i1);
++  old_byte_engine a (.clk(clk), .rst(rst), .run(run0), .bus_req(q0), .bus_we(e0), .bus_addr(a0), .bus_wdata(o0),
++      .bus_gnt(g0), .bus_rvalid(v0), .bus_rdata(i0), .events(ev0), .halted(h0), .pc_o());
++  braavos_byte_engine b (.clk(clk), .rst(rst), .run(run1), .fast(fast), .bus_req(q1), .bus_we(e1), .bus_addr(a1), .bus_wdata(o1),
++      .bus_gnt(g1), .bus_rvalid(v1), .bus_rdata(i1), .host_we(1'b0), .host_wa(9'd0), .events(ev1), .halted(h1), .pc_o());
++  assign ran0 = a.state == 3'd2, ran1 = b.go;
++  wire [8:0] at0 = a.pc - 9'd1;
++  assign was0 = {at0, a.ir, a.fz, a.fc, a.fn, a.r[1], a.r[2], a.r[3], a.r[4], a.r[5], a.r[6], a.r[7], 1'b0};
++  assign was1 = {b.pc, b.ir, b.fz, b.fc, b.fn, b.r[1], b.r[2], b.r[3], b.r[4], b.r[5], b.r[6], b.r[7], 1'b0};
++  assign apart = q0 != q1 || (q0 && (e0 != e1 || a0 != a1 || (e0 && o0 != o1))) || h0 != h1;
++  assign put0 = g0 & e0, put1 = g1 & e1, w0 = {a0, o0}, w1 = {a1, o1};
++endmodule
+diff --git a/verify/fetchahead/run.sh b/verify/fetchahead/run.sh
+new file mode 100755
+index 0000000..9ac0da2
+--- /dev/null
++++ b/verify/fetchahead/run.sh
+@@ -0,0 +1,9 @@
++#!/bin/sh
++# run.sh OLD_SRC [NEW_SRC] [SEEDS] [PROGRAMS] [CLOCKS] [slow]: the byte-engine that fetches ahead against the one it replaces
++set -e
++here=$(cd "$(dirname "$0")" && pwd); old=$1; new=${2:-$here/../../src}; d=$(mktemp -d)
++sed 's/module braavos_byte_engine/module old_byte_engine/' "$old/braavos_byte_engine.v" > "$d/old.v"
++cp "$new/braavos_byte_engine.v" "$here/pair.v" "$here/pair.cpp" "$d"
++cd "$d"
++verilator -Wno-fatal -Wno-lint --cc --exe --build -O3 -CFLAGS -O2 --top-module pair pair.v old.v braavos_byte_engine.v pair.cpp > log 2>&1 || { tail -20 log; exit 1; }
++seq 1 "${3:-4}" | xargs -P 4 -I{} ./obj_dir/Vpair {} "${4:-400}" "${5:-4000}" $6
+diff --git a/verify/fetchahead/streams.py b/verify/fetchahead/streams.py
+new file mode 100644
+index 0000000..d9cd175
+--- /dev/null
++++ b/verify/fetchahead/streams.py
+@@ -0,0 +1,128 @@
++"""python verify/fetchahead/streams.py [--seeds N] [--first S]: made-up streams that the byte-engine has to compute on the fly.
++
++A stream is drawn at random: one or two lines, 8 to 16 bits to a word, bits first or last, and a chain of steps that makes
++every word from the one before (count, key, table, turn the bytes round, running checksum). Sometimes an engine also reads
++the first line back, and the byte-engine sums up what it hears. No gap is allowed anywhere: every bit of every line is
++checked in its place, against a stream computed in Python. The bit time shrinks until the chip can't keep up.
++The firmware is the same for every chip (VERIFY_SRC); it asks for speed with a bit that an older chip ignores."""
++
++import argparse
++import json
++import multiprocessing
++import os
++import random
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../heldout"))
++from bench import UIO, Bench, R, basm  # noqa: E402
++
++WORDS, FAST, TIMES = 100, 1 << 11, (24, 16, 12, 10, 8, 7, 6, 5, 4, 3, 2)
++TABLE = 12                                      # its 16 words, and two notes of the program behind them
++
++
++def draw(rng):
++    steps = rng.sample(["key", "count", "table", "swap", "sum", "turn"], rng.randint(0, 4))
++    return dict(lines=rng.randint(1, 2), word=rng.randint(8, 16), lsb=rng.random() < 0.5, steps=steps, hears=rng.random() < 0.5,
++                seed=rng.getrandbits(16), add=rng.getrandbits(16) | 1, key=rng.getrandbits(16), table=[rng.getrandbits(16) for _ in range(16)])
++
++
++def words(f):
++    """The stream as arithmetic, one word after the other, shared out over the lines in turn."""
++    s, n, total, out = f["seed"], 0, 0, []
++    for _ in range(3 * WORDS * f["lines"]):                     # it runs on until the bench stops it
++        s = v = (s + f["add"]) & 0xFFFF
++        for step in f["steps"]:
++            if step == "key":
++                v ^= f["key"]
++            elif step == "count":
++                n += 1
++                v = (v + n) & 0xFFFF
++            elif step == "table":
++                v ^= f["table"][v & 15]
++            elif step == "swap":
++                v = (v >> 8 | v << 8) & 0xFFFF
++            elif step == "sum":
++                total = (total + v) & 0xFFFF
++                v = total
++            else:
++                v = (v << 3 | v >> 13) & 0xFFFF
++        out.append(v)
++    return out
++
++
++def firmware(f):
++    """r1 stream, r2 step, r3 key, r4 count, r5 sum, r6 and r7 free. The rest lives in memory."""
++    code = {"key": "xor r6, r3", "count": "addi r4, r4, 1\n add r6, r4", "sum": "add r5, r6\n mov r6, r5",
++            "table": f"mov r7, r6\n andi r7, 15\n ld r7, [r7+{TABLE}]\n xor r6, r7",
++            "swap": "mov r7, r6\n shri r7, 8\n shli r6, 8\n or r6, r7", "turn": "mov r7, r6\n shri r7, 13\n shli r6, 3\n or r6, r7"}
++    text = f" li r7, {FAST}\n out r7, 0x80\n li r1, {f['seed']}\n li r2, {f['add']}\n li r3, {f['key']}\n ldi r4, 0\n ldi r5, 0\n b top\n"
++    text += "".join(" .word 0\n" for _ in range(30 - 12)) + "top:\n"              # words 12 to 27 the table, 28 and 29 the program's own notes
++    for e in range(f["lines"]):
++        text += " add r1, r2\n mov r6, r1\n " + "\n ".join(code[s] for s in f["steps"])
++        text += f"\nw{e}: in r7, {32 * e + 11}\n andi r7, 0x40\n bne w{e}\n out r6, {32 * e + 12}\n"
++    if f["hears"]:                                              # engine 2: add up what came in, count the words
++        text += (" in r7, 75\n andi r7, 0x20\n beq done\n in r7, 77\n ld r6, [r0+28]\n add r6, r7\n st r6, [r0+28]\n"
++                 " ld r6, [r0+29]\n addi r6, r6, 1\n st r6, [r0+29]\ndone:\n")
++    code, _ = basm(text + " b top\n")
++    assert len(code) < 256 and code[28] == 0
++    return code
++
++
++def play(f, ticks):
++    b = Bench(1)
++    for e in range(f["lines"]):
++        b.engine(e, " wait txavail\n set l0=0\n.wrap_target\n out l0 tsr\n.wrap", ticks * 1000 / 60, out={0: UIO + e},
++                 bits=f["word"] & 15, lsb=f["lsb"])
++    if f["hears"]:
++        b.engine(2, " wait fall l0 resync\n.wrap_target\n in l0\n.wrap", ticks * 1000 / 60, read={0: UIO},
++                 rx_bits=f["word"] & 15, lsb=f["lsb"], autopush=True)
++    b.write(R.SRAM_BASE, firmware(f))
++    b.write(R.SRAM_BASE + TABLE, f["table"])
++    b.record()
++    b.write(R.glob(R.G_CTRL), 0x507)
++    b.clock(WORDS * f["word"] * ticks + 1000)
++    want, n = words(f), f["word"]
++    for e in range(f["lines"]):
++        level, moves = 1, []
++        for t, v in b.pins:
++            if v >> e & 1 != level:
++                level ^= 1
++                moves.append(t)
++        if not moves:
++            return False
++        bits, at, k = [], 0, 0                                  # the level in the middle of every bit after the start bit
++        for i in range((WORDS - 1) * n):
++            mid = moves[0] + ticks * (i + 1) + ticks / 2
++            while k < len(moves) and moves[k] <= mid:
++                k += 1
++            bits.append(1 ^ (k & 1))
++        for j, w in enumerate(want[e::f["lines"]][:WORDS - 1]):
++            w = [w >> i & 1 for i in (range(n) if f["lsb"] else reversed(range(n)))]
++            if bits[j * n:(j + 1) * n] != w:
++                return False
++        if any((t - moves[0]) % ticks for t in moves if t < moves[0] + ticks * WORDS * n):
++            return False
++    if f["hears"]:                                              # what was summed so far is the sum of the first words of line 0
++        while b.read(R.glob(R.G_CTRL)) & 0x100:
++            b.write(R.glob(R.G_CTRL), 0x2F0)
++        total, count = b.read(R.SRAM_BASE + 28), b.read(R.SRAM_BASE + 29)
++        if b.read(R.eng(2, R.E_STATUS)) & 4 or count < WORDS - 12:
++            return False
++        first = want[::f["lines"]]
++        return any(total == sum(w & (1 << n) - 1 for w in first[:c]) & 0xFFFF for c in (count, count + 1))
++    return True
++
++
++def one(seed):
++    f = draw(random.Random(f"streams {seed}"))
++    return seed, {k: f[k] for k in ("lines", "word", "steps", "hears")}, [t for t in TIMES if play(f, t)]
++
++
++if __name__ == "__main__":
++    a = argparse.ArgumentParser()
++    a.add_argument("--seeds", type=int, default=100)
++    a.add_argument("--first", type=int, default=1)
++    a = a.parse_args()
++    with multiprocessing.Pool(4) as p:
++        for row in p.imap(one, range(a.first, a.first + a.seeds)):
++            print(json.dumps(row), flush=True)
+diff --git a/verify/fetchahead/twin.v b/verify/fetchahead/twin.v
+new file mode 100644
+index 0000000..d89d468
+--- /dev/null
++++ b/verify/fetchahead/twin.v
+@@ -0,0 +1,17 @@
++// The byte-engine before the change and the new one with fetching ahead off, on one bus.
++`default_nettype none
++module twin (
++    input wire clk, input wire rst, input wire run, input wire stall, input wire [15:0] rdata, input wire [7:0] events,
++    output wire [42:0] bus0, output wire [42:0] bus1);
++  wire q0, q1, w0, w1, h0, h1;
++  wire [8:0]  p0, p1;
++  wire [15:0] a0, a1, d0, d1;
++  reg  v1, v2;                                              // reads take two clocks; both ask for the same ones
++  always @(posedge clk) begin v1 <= ~rst & q0 & ~w0 & ~stall; v2 <= ~rst & v1; end
++  old_byte_engine o (.clk(clk), .rst(rst), .run(run), .bus_req(q0), .bus_we(w0), .bus_addr(a0), .bus_wdata(d0),
++      .bus_gnt(q0 & ~stall), .bus_rvalid(v2), .bus_rdata(rdata), .events(events), .halted(h0), .pc_o(p0));
++  braavos_byte_engine n (.clk(clk), .rst(rst), .run(run), .fast(1'b0), .bus_req(q1), .bus_we(w1), .bus_addr(a1), .bus_wdata(d1),
++      .bus_gnt(q1 & ~stall), .bus_rvalid(v2), .bus_rdata(rdata), .host_we(1'b0), .host_wa(9'd0), .events(events), .halted(h1), .pc_o(p1));
++  // program counter, request, halted, then address, write and data where they mean something
++  assign bus0 = {p0, q0, h0, q0 ? a0 : 16'd0, q0 & w0 ? d0 : 16'd0}, bus1 = {p1, q1, h1, q1 ? a1 : 16'd0, q1 & w1 ? d1 : 16'd0};
++endmodule
+diff --git a/verify/fetchahead/watch.v b/verify/fetchahead/watch.v
+new file mode 100644
+index 0000000..ef3dfd3
+--- /dev/null
++++ b/verify/fetchahead/watch.v
+@@ -0,0 +1,30 @@
++// The byte-engine with the chip's bus and one word of memory, at any address `at` that never changes.
++// Whatever happens at the other addresses is an input, so the proof covers all 512 words.
++`default_nettype none
++module watch (
++    input wire clk, input wire rst, input wire run, input wire fast, input wire [7:0] events,
++    input wire h_req, input wire h_we, input wire [15:0] h_addr, input wire [15:0] h_wdata,
++    input wire [15:0] other,                                    // what a read anywhere else returns
++    input wire [8:0] at,
++    output wire kept, output wire halted, output wire go, output wire [8:0] pc, output wire [15:0] ir);
++  reg [15:0] word, d1, d2;
++  reg        v1, v2, host_we;
++  reg [8:0]  host_wa;
++  wire        req, we;
++  wire [15:0] a, wd;
++  wire        gnt  = req & ~h_req;
++  wire        use_ = h_req | gnt;
++  wire        w    = h_req ? h_we : we;
++  wire [15:0] ad   = h_req ? h_addr : a;
++  wire        hit  = ad[15:14] == 2'b00 && ad[8:0] == at;
++  always @(posedge clk) begin
++    v1 <= ~rst & gnt & ~w; v2 <= ~rst & v1;
++    d1 <= hit ? word : other; d2 <= d1;
++    if (use_ && w && hit) word <= h_req ? h_wdata : wd;
++    host_we <= ~rst & h_req & h_we & (h_addr[15:14] == 2'b00); host_wa <= h_addr[8:0];
++  end
++  braavos_byte_engine u (.clk(clk), .rst(rst), .run(run), .fast(fast), .bus_req(req), .bus_we(we), .bus_addr(a), .bus_wdata(wd),
++      .bus_gnt(gnt), .bus_rvalid(v2), .bus_rdata(d2), .host_we(host_we), .host_wa(host_wa), .events(events), .halted(halted), .pc_o(),
++      .go_o(go), .ir_o(ir), .at_o(pc));      // three outputs that __main__.py adds to a copy, for the proof only
++  assign kept = ^{host_we, host_wa};                          // so that the control without host_hit keeps them
++endmodule
+-- 
+2.43.0
+

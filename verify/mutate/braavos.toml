@@ -40,6 +40,21 @@ only."braavos_store.v" = ["test_memories", "test_chip"]
 failed = '^FAILED|^ERROR'
 limit = 600
 
+[layers.pairs]
+title = "Every pair of situations"
+cwd = "{verify}"
+only."braavos_bit_engine.v" = ["{python} -m pytest -q -x -p no:cacheprovider unseen -k every_pair"]
+only."braavos_fifo.v" = ["{python} -m pytest -q -x -p no:cacheprovider unseen -k every_pair"]
+failed = '^FAILED|^ERROR'
+limit = 300
+
+[layers.relations]
+title = "Relations between two runs, no model"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider relations"]
+failed = '^FAILED|^ERROR'
+limit = 600
+
 # Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
 [layers.proofs]
 title = "Proofs"

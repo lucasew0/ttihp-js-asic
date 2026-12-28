@@ -213,7 +213,7 @@ module tt_um_lucasew0_braavos (
   // CRC units
   // ------------------------------------------------------------------
   wire [15:0] crc0_rdata, crc1_rdata;
-  braavos_crc u_crc0 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10010)),
+  braavos_crc #(.SEARCH(0)) u_crc0 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10010)),
                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc0_rdata),
                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
                       .init_tx(ini_tx), .init_rx(ini_rx));

@@ -1,0 +1,429 @@
+From 9b53c7db22a174cfe32123b7b735b9ee0ffc13e7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 20:43:54 +0000
+Subject: [PATCH] A lane that passes its input through until the program takes
+ over (dropped idea)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/registers.md             |  2 +-
+ src/braavos_bit_engine.v      |  9 ++--
+ sw/braavos/regs.py            |  3 +-
+ sw/braavos/spec.toml          |  2 +-
+ verify/IDEAS.md               | 17 ++++++++
+ verify/fuzz/design.py         |  1 +
+ verify/fuzz/test_lockstep.py  |  6 +--
+ verify/inline/ring_program.py | 37 ++++++++++++++++
+ verify/inline/spi.py          | 82 +++++++++++++++++++++++++++++++++++
+ verify/model/chip.py          |  8 ++--
+ verify/model/engine.py        | 13 +++---
+ verify/prove/engine.py        | 14 +++++-
+ verify/prove/top.py           |  5 ++-
+ 13 files changed, 177 insertions(+), 22 deletions(-)
+ create mode 100644 verify/inline/ring_program.py
+ create mode 100644 verify/inline/spi.py
+
+diff --git a/docs/registers.md b/docs/registers.md
+index f70b559..b043cc1 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -35,7 +35,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 10 | THOMAS | rw | Manchester polarity: 0 is IEEE 802.3, 1 is G. E. Thomas |
+ |  |  |  | 11 | DPLL | rw | edges on DPLL_LANE restart the tick |
+ |  |  |  | 13:12 | DPLL_LANE | rw |  |
+-| 0x07 | LANECFG | 0x0 | 3:0 | LANE0 | rw | bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable |
++| 0x07 | LANECFG | 0x0 | 3:0 | LANE0 | rw | bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable; bits 0 and 3 together: pass the lane's input through while the lane next to it (0 with 1, 2 with 3) is 1 |
+ |  |  |  | 7:4 | LANE1 | rw | same |
+ |  |  |  | 11:8 | LANE2 | rw | same |
+ |  |  |  | 15:12 | LANE3 | rw | same |
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..c82d53f 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -63,7 +63,7 @@ module braavos_bit_engine (
+   reg [7:0]  cfg_div_frac;
+   reg [11:0] cfg_shift;     // [3:0] tx thr, [7:4] rx thr, [8] tx lsb, [9] rx lsb, [10] autopull, [11] autopush
+   reg [13:0] cfg_code;      // see docs
+-  reg [15:0] cfg_lane;      // per lane: [0] od [1] inv_out [2] inv_in [3] oe
++  reg [15:0] cfg_lane;      // per lane: [0] od [1] inv_out [2] inv_in [3] oe; [0] and [3]: pass through
+   reg [4:0]  cfg_in0, cfg_in1, cfg_in2, cfg_in3;
+   reg [3:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode
+   reg [7:0]  rf_mask [0:3];
+@@ -128,8 +128,11 @@ module braavos_bit_engine (
+       assign l_invo[gi]   = cfg_lane[4*gi + 1];
+       assign l_invi[gi]   = cfg_lane[4*gi + 2];
+       assign l_oe[gi]     = cfg_lane[4*gi + 3];
+-      assign lane_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
+-      assign lane_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
++      // Pass through: the pin follows the lane's own input, three clocks behind the wire, while the lane next to it (0 with 1,
++      // 2 with 3) is 1. While that one is 0 the program has the pin.
++      assign lane_oe[gi]  = l_od[gi] ? ~lane_val[gi] | l_oe[gi] : l_oe[gi];
++      assign lane_out[gi] = l_od[gi] ? l_oe[gi] & ((lane_val[gi ^ 1] ? lane_d[gi] : lane_val[gi]) ^ l_invo[gi])
++                                     : lane_val[gi] ^ l_invo[gi];
+     end
+   endgenerate
+   wire [3:0] lin = lane_in ^ l_invi;
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..b357507 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -53,7 +53,8 @@ def code_cfg(tx="raw", rx="raw", stuff_n=5, ones_only=False, tx_stuff=False, rx_
+ 
+ 
+ def lane_cfg(lanes):
+-    """lanes: dict lane -> set of flags {'od', 'inv_out', 'inv_in', 'oe'}"""
++    """lanes: dict lane -> set of flags {'od', 'inv_out', 'inv_in', 'oe'}; 'od' with 'oe' passes the lane's input through
++    while the lane next to it (0 with 1, 2 with 3) is 1"""
+     v = 0
+     for l, flags in lanes.items():
+         n = (1 if "od" in flags else 0) | (2 if "inv_out" in flags else 0) \
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 67d6c8c..71ff533 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -75,7 +75,7 @@ fields = [["TX", 1, 0, "rw", "0 raw, 1 NRZI, 2 Manchester"], ["RX", 3, 2, "rw",
+ name = "LANECFG"
+ at = 0x07
+ reset = 0
+-fields = [["LANE0", 3, 0, "rw", "bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable"], ["LANE1", 7, 4, "rw", "same"],
++fields = [["LANE0", 3, 0, "rw", "bit 0 open drain, bit 1 invert output, bit 2 invert input, bit 3 output enable; bits 0 and 3 together: pass the lane's input through while the lane next to it (0 with 1, 2 with 3) is 1"], ["LANE1", 7, 4, "rw", "same"],
+   ["LANE2", 11, 8, "rw", "same"], ["LANE3", 15, 12, "rw", "same"]]
+ 
+ [[blocks.engine.regs]]
+diff --git a/verify/IDEAS.md b/verify/IDEAS.md
+index 86e6919..661393b 100644
+--- a/verify/IDEAS.md
++++ b/verify/IDEAS.md
+@@ -559,3 +559,20 @@ or engines 0 to 2 loses the port. No WAIT answers, no multi-drop. The maker numb
+ 
+ Not a first: by their READMEs AKLN0401 (Nuntius), NotCleo, Sameerakhatoon and shaikhmubin02 run OpenOCD against their chips, and parthDOOM played in its recorded requests. A memory access port is ordinary in every Arm chip. We found no
+ entry that lets a debugger look into the emulator itself (keyword search in 380 READMEs).
++
++## A pin that follows its input until a program takes over (Dec 27 2026): works, dropped, small gain
++
++**Idea.** From round 5 of the hard protocols: when the chip sits inside a line, v0.1 has to copy every bit by program. **The change** (`35-pass-through-lane.patch`, a side branch after 34): a lane with both the open-drain and the
++output-enable bit set (a setting without a use until now) shows its own input, three clocks behind the wire, while the lane next to it is 1; at 0 the program has the pin. No new registers, +0.36 % of the chip's cells
++(synthesis). Proved: without that setting nothing changes; the new part does what its model says (65 proofs pass, and random programs agree).
++
++| test (RTL simulation, programs frozen before the scored runs) | merged v0.1, copying | with the pass-through |
++|---|---|---|
++| ring, 40 to 200 ns a bit (seed rifastoE) | 38 of 60 | 42 of 60 |
++| ring, 100 to 3000 ns a bit (seed rioE) | 40 of 40 | 38 of 40 |
++| chip in the MISO wire of an SPI device, changes one register's value: fastest clock tried that works | 5 MHz | 7.5 MHz |
++
++The gain is real but small. Passing on is quick; the hard part is joining our own bits to the passing ones without a spike, and a sender that is 1 % off makes that worse the longer the message gets. For 67 to 183 ns a bit the old copy
++by program joins better, so the new program uses it there. The two lost easy jobs are such joins too (not looked into further).
++
++**Dropped**: not worth reopening the chip, and no story: Wirepun and, by its README, others edit live traffic, Nukebyt's sangam passes signals through. The 75 chip tests were not run on this version.
+diff --git a/verify/fuzz/design.py b/verify/fuzz/design.py
+index 88a2966..8fa6679 100644
+--- a/verify/fuzz/design.py
++++ b/verify/fuzz/design.py
+@@ -12,6 +12,7 @@ CHIP = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "bra
+                                        "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v")]
+ CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))
+ ENGINE = CHIP[1:3]
++PASSING = int("Pass through" in open(CHIP[1]).read())   # a lane can pass its input through
+ SEARCH = int("SEARCH" in open(CHIP[4]).read())         # CRC1 can look for a flipped bit
+ 
+ # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
+diff --git a/verify/fuzz/test_lockstep.py b/verify/fuzz/test_lockstep.py
+index 63bbe58..5710ff5 100644
+--- a/verify/fuzz/test_lockstep.py
++++ b/verify/fuzz/test_lockstep.py
+@@ -9,7 +9,7 @@ from hypothesis import strategies as st
+ 
+ from braavos import regs as R
+ from braavos.byteasm import assemble as basm
+-from design import CHIP, ENGINE, FIXES, SEARCH, TOP, examples
++from design import CHIP, ENGINE, FIXES, PASSING, SEARCH, TOP, examples
+ from lib.sim import Sim
+ from model.chip import Chip
+ from model.engine import Engine, Fifos
+@@ -70,7 +70,7 @@ def engine_actions(draw):
+ @settings(max_examples=examples(1500))
+ def test_bit_engine(program, config, actions, loop):
+     """`loop`: lanes that read back their own output, like a pin does."""
+-    s, m, tx, rx = Sim(ENGINE, "braavos_bit_engine"), Engine(FIXES), Fifo(), Fifo()
++    s, m, tx, rx = Sim(ENGINE, "braavos_bit_engine"), Engine(FIXES, passing=PASSING), Fifo(), Fifo()
+     for n in ("csr_we", "csr_re", "csr_addr", "csr_wdata", "g_start", "g_stop", "instr", "lane_in"):
+         setattr(s, n, 0)
+     s.rst = 1
+@@ -117,7 +117,7 @@ class Pair:
+     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
+ 
+     def __init__(self, half=3):
+-        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH), half
++        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH, PASSING), half
+         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
+         for _ in range(4):
+             self.clock(0)
+diff --git a/verify/inline/ring_program.py b/verify/inline/ring_program.py
+new file mode 100644
+index 0000000..15c4b06
+--- /dev/null
++++ b/verify/inline/ring_program.py
+@@ -0,0 +1,37 @@
++"""Ring job with the pass-through lane (patch 35): lane 0 shows its own input until lane 1 goes to 0."""
++import mk_h_ab as A
++from mk_h_ab import *
++old = A.ring
++async def ring(dut, s, init):
++    if 4 <= s.T / CK < 11: return await old(dut, s, init)                    # there a copy bit by bit joins better
++    h, c = await base(dut, s, init); x = s.T / CK; tap = s.mode == "tap"; own = "set l0=1 l1=0"; LIM = float(os.environ.get("LIM", 11))
++    nop = lambda n: f"nop [{n - 1}]"
++    if x >= LIM:                                                             # ticks follow the line's edges and lie half a tick beside them
++        K = next(k for k in (8, 6, 5, 4) if x / k >= 2 or k == 4); a = {8: 5, 6: 3, 5: 3, 4: 2}[K]; b = K - 1 - a; code = dict(dpll=True, dpll_lane=0); ss = 1 | HALF
++        lead = nop(K - 1)                                                    # ticks of the start bit before its last one
++    else:
++        K = 2 if tap else 4 if x >= 4 else 3; a, b = {2: (1, 0), 4: (2, 1), 3: (1, 1)}[K]; code, ss = None, 1; lead = nop(K - 1)
++    u = x / K
++    if u < 1: return NO("bit too short")
++    A_, B_ = f" [{a - 1}]", f" [{max(b, 1) - 1}]"
++    if tap and b == 0:
++        p = [f"s: ld x {s.Wa - 1}", f"ld y {s.Wd - 3}", "clr reflex rx", "wait rise l0 resync", "nop [1]", "a: in l0", "jmp x-- a", "in l0", "jmp reflex p", "f: nop", "jmp y-- f", "nop [3]", "jmp s",
++             "p: in l0", "jmp y-- p", "in l0", own + " [1]", "set l1=1", "push", "jmp s"]
++    elif tap:
++        p = [f"s: ld x {s.Wa - 1}", f"ld y {s.Wd - 2}", "clr reflex rx", "wait rise l0 resync", lead, "a: nop" + A_, "in l0" + B_, "jmp x-- a", "g: nop" + A_, "in l0" + B_, "jmp y-- g",
++             "nop" + A_, f"in l0 [{b}]", "jmp !reflex e"]
++        # the jump needs the last tick of the bit: so ask before the last payload bit
++        p = [f"s: ld x {s.Wa - 1}", f"ld y {s.Wd - 2}", "clr reflex rx", "wait rise l0 resync", lead, "a: nop" + A_, "in l0" + B_, "jmp x-- a", "g: nop" + A_, "in l0" + B_, "jmp y-- g",
++             "jmp !reflex e"] + ([nop(a - 1)] if a > 1 else []) + [f"in l0 [{b}]", own + f" [{K - 1}]", "set l1=1", "push", "jmp s", f"e: nop [{min(8, 2 * K - 2) - 1}]", nop(max(1, 2 * K - 10)), "jmp s"]
++    else:
++        p = [f"s: ld x {s.Wa - 2}", f"ld y {s.Wd}", "clr reflex rx", "wait rise l0 resync", lead, "a: nop" + A_, "in l0" + B_, "jmp x-- a", "nop" + A_, "in l0" + B_, "jmp !reflex f",
++             "h: out l0 tsr side 0" + A_, "in l0" + B_, "jmp y-- h", "set l1=1", "push", "jmp s", f"f: nop [{K - 2}]", "jmp y-- f", "jmp s"]
++    await eng(h, 0, p, u, lanes=(0, 0, 0, 0), ss=ss, code=code, lc={0: {"od", "oe"} | ({"inv_in"} if s.idle else set()) | ({"inv_out"} if s.opol else set())}, tx_bits=min(15, s.Wd + 1), rx_bits=0, autopull=not tap, autopush=False)
++    await h.write(R.eng(0, R.E_REFLEX), R.reflex(s.Wa, (1 << s.Wa) - 1, s.me, 1))
++    put = {"tap": "", "table": "ld r3, [r6+0]\n addi r6, r6, 1\n out r3, 0x0C", "mail": "or r1, r5\n out r1, 0x0C"}[s.mode]; T0 = DATA + 32; tab = [v << 1 | 1 for v in s.tab] + [0] * 4
++    pre = {"tap": "", "table": f"li r6, {T0}\n" + "ld r3, [r6+0]\n addi r6, r6, 1\n out r3, 0x0C\n" * 2, "mail": f"li r3, {s.first << 1 | 1}\n out r3, 0x0C"}[s.mode]
++    await firmware(h, f"li r2, {DATA}\n ldi r5, 1\n li r4, {DATA + 31}\n st r2, [r4+0]\n {pre}\nloop: waitev 1\n in r1, 0x0D\n {put}\n st r1, [r2+0]\n addi r2, r2, 1\n st r2, [r4+0]\n b loop"); await h.write(T0, tab)
++    async def fin():
++        v = [await h.read(DATA + i) for i in range(min(16, (await h.read(DATA + 31)) - DATA))]; return dict(got=[(z >> (0 if tap else 1)) & (1 << s.Wd) - 1 for z in v])
++    await go(h, 1); await ClockCycles(dut.clk, 200); await pin(h, 0, 0); c.fin = fin; return c
++A.ring = ring; start = A.start
+diff --git a/verify/inline/spi.py b/verify/inline/spi.py
+new file mode 100644
+index 0000000..6d83b4e
+--- /dev/null
++++ b/verify/inline/spi.py
+@@ -0,0 +1,82 @@
++"""python inline/spi.py pass|copy: an SPI register device and its controller with the chip in the MISO wire. It passes foreign registers on and
++changes one. `pass`: with the pass-through lane of patch 35, `copy`: bit by bit, as merged v0.1 can. Prints how many of 6 phases are right."""
++import os, sys; T = sys.argv[1]; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.join(HERE, x) for x in ('..', '../cores', '../fuzz')]
++
++import test_cores as cores, random
++from braavos.bitasm import assemble
++from lib.board import R
++PASS="""
++s:   ld x 7
++     ld y 7
++     clr reflex rx
++     wait fall l3
++a:   wait rise l1
++     in l2
++     jmp x-- a
++     jmp !reflex s
++h:   wait fall l1
++     out l0 tsr side 0
++     jmp y-- h
++     wait high l3
++     set l1=1
++     jmp s
++"""
++COPY="""
++s:   ld x 7
++     ld y 7
++     clr reflex rx
++     wait fall l3
++a:   wait rise l1
++     in l2
++     jmp x-- a
++     jmp !reflex f
++h:   wait fall l1
++     out l1 tsr
++     jmp y-- h
++     jmp s
++o:   set l1=1
++     jmp y-- f
++     jmp s
++f:   wait fall l1
++     nop
++     jmp pin l0 o
++     set l1=0
++     jmp y-- f
++     jmp s
++"""
++SCK,MOSI,CS,MISO=0,1,2,3
++def trial(mhz,ph,n=40,td=8.):
++    b=cores.bench_chip(); b.ui=1<<CS; me,val=0x5A,0xC3
++    p=assemble(PASS if T=='pass' else COPY)
++    lc={0:{"od","oe"}} if T=='pass' else {1:{"oe"}}
++    b.setup_engine(0,p,div=1,shift=R.shift_cfg(tx_bits=8,rx_bits=0,tx_lsb=False,rx_lsb=False,autopull=True,autopush=False),lanecfg=R.lane_cfg(lc),
++       lanein0=R.lane_in(R.ui(MISO),R.ui(SCK)),lanein1=R.lane_in(R.ui(MOSI),R.ui(CS)),sscfg=1)
++    b.write(R.eng(0,R.E_REFLEX),R.reflex(8,0xFF,me,1)); b.write(R.glob(R.G_PINSEL)+R.uo(0),R.pinsel(0,0 if T=='pass' else 1)); b.write(R.eng(0,R.E_TXFIFO),val<<8 if False else val)
++    b.write(R.glob(R.G_CTRL),1); b.clock(50)
++    rng=random.Random(ph); half=500/mhz; ck=1e3/60; ok=0
++    for q in range(n):
++        ad=me if q%3==1 else me^1<<rng.randrange(8) if q%3 else rng.getrandbits(8); reg=rng.getrandbits(8)
++        if ad==me: b.write(R.eng(0,R.E_TXFIFO),val)
++        ev=[]; t0=b.ns+100+rng.random()*ck
++        ev.append((t0,CS,0)); t=t0+max(100,half)
++        for i in range(16):
++            v=ad>>7-i&1 if i<8 else 0
++            ev.append((t-half,MOSI,v)); ev.append((t,SCK,1)); ev.append((t+half,SCK,0))
++            j=i+1                      # after the falling edge the device shows bit j
++            if j>=8 and j<16: ev.append((t+half+td,MISO,reg>>15-j&1))
++            t+=2*half
++        ev.append((t+100,CS,1)); ev.sort(); got=0; k=0; rises=[e[0] for e in ev if e[1]==SCK and e[2]]; i=0
++        end=t+400
++        while b.ns<end:
++            while i<len(ev) and ev[i][0]<=b.ns:
++                _,l,v=ev[i]; b.ui=b.ui&~(1<<l)|v<<l; i+=1
++            while k<16 and rises[k]<=b.ns:         # the controller reads at the rising edge: the level before it, 5 ns for the board
++                got=got<<1|lev; k+=1
++            b.clock(); lev=b.sim.uo_out&1
++        want=val if ad==me else reg
++        ok+=(got&255)==want
++    return ok==n
++best=0
++for m in (1,2,2.5,3,3.5,4,4.5,5,5.5,6,6.5,7,7.5,8,9,10):
++    r=[trial(m,ph) for ph in range(6)]; print(T,m,sum(r),flush=True)
++    if not any(r): break
+diff --git a/verify/model/chip.py b/verify/model/chip.py
+index 5250e1f..1b94dab 100644
+--- a/verify/model/chip.py
++++ b/verify/model/chip.py
+@@ -156,8 +156,8 @@ class Access:
+ 
+ 
+ class Chip:
+-    def __init__(self, fixes=False, search=0):
+-        self.fixes, self.search = fixes, search     # search: CRC1 can look for a flipped bit
++    def __init__(self, fixes=False, search=0, passing=0):
++        self.fixes, self.passing, self.search = fixes, passing, search     # search: CRC1 can look for a flipped bit
+         self.reset_pipe = [1, 1]
+         self.ram, self.ram_out = [0] * 512, 0
+         self.shown = self.driven = None
+@@ -172,7 +172,7 @@ class Chip:
+         if old:
+             for n in ("ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"):
+                 setattr(self.glue, n, getattr(old, n))
+-        self.engines = [E.Engine(self.fixes) for _ in range(4)]
++        self.engines = [E.Engine(self.fixes, passing=self.passing) for _ in range(4)]
+         self.tx, self.rx = [Fifo() for _ in range(4)], [Fifo() for _ in range(4)]
+         self.crcs = [Crc(), Crc(can_search=self.search)]
+         self.to_byte, self.to_host = Fifo(), Fifo()
+@@ -199,7 +199,7 @@ class Chip:
+ 
+     def outputs(self):
+         """(uo_out, uio_out, uio_oe)"""
+-        key = [(e.s.lanes, e.cfg.lane) for e in self.engines], self.glue.pinsel
++        key = [(e.s.lanes, e.cfg.lane, e.s.lin_d if self.passing else 0) for e in self.engines], self.glue.pinsel
+         if key != self.shown:           # most clocks change no pin
+             lanes = [e.lane_out() for e in self.engines]
+             self.driven = self.glue.drive([l[0] for l in lanes], [l[1] for l in lanes])
+diff --git a/verify/model/engine.py b/verify/model/engine.py
+index fbf425a..a94b85c 100644
+--- a/verify/model/engine.py
++++ b/verify/model/engine.py
+@@ -131,8 +131,8 @@ def rx_word(cfg, rsr, count):
+ 
+ 
+ class Engine:
+-    def __init__(self, fixes=False, cfg=None, state=None):
+-        self.fixes = fixes
++    def __init__(self, fixes=False, cfg=None, state=None, passing=0):
++        self.fixes, self.passing = fixes, passing               # passing: a lane can pass its input through (patch 35)
+         self.cfg = cfg or Config()
+         self.s = state or State()
+ 
+@@ -143,14 +143,17 @@ class Engine:
+         return wires ^ inv
+ 
+     def lane_out(self):
+-        """(out, oe). Open drain: a 0 pulls low, a 1 lets go; the pin is never driven high."""
++        """(out, oe). Open drain: a 0 pulls low, a 1 lets go; the pin is never driven high. Pass through: its own input, unless the lane next to it is 0."""
+         out = oe = 0
+         for i in range(4):
+             level = bit(self.s.lanes, i)
+             od = bit(self.cfg.lane, 4 * i)
+             invert = bit(self.cfg.lane, 4 * i + 1)
+-            out = out | (pick(od, 0, level ^ invert) << i)
+-            oe = oe | (pick(od, level ^ 1, bit(self.cfg.lane, 4 * i + 3)) << i)
++            on = bit(self.cfg.lane, 4 * i + 3)
++            through = od & on if self.passing else 0
++            shown = pick(through & bit(self.s.lanes, i ^ 1), bit(self.s.lin_d, i), level)
++            out = out | (pick(od & (through ^ 1), 0, shown ^ invert) << i)
++            oe = oe | (pick(od & (through ^ 1), level ^ 1, on) << i)
+         return out, oe
+ 
+     # -- time ----------------------------------------------------------------------------------
+diff --git a/verify/prove/engine.py b/verify/prove/engine.py
+index e67a9fe..088abb2 100644
+--- a/verify/prove/engine.py
++++ b/verify/prove/engine.py
+@@ -115,19 +115,27 @@ def writes(src, fixes, lo, hi):
+     return check_paths(run, assume)
+ 
+ 
+-def wires_and_reads(src, fixes):
++def can_pass(src):
++    with open(os.path.join(src, "braavos_bit_engine.v")) as f:
++        return "Pass through" in f.read()
++
++
++def wires_and_reads(src, fixes, off=False):
++    """`off`: an engine that can pass a lane's input through, against the model of one that can't, as long as no lane is set to do it."""
+     r = load(src)
+     i, o = r.inputs, r.outputs
+ 
+     def run():
+         m = model_from(r.state, fixes)
++        m.passing = int(can_pass(src) and not off)
+         out, oe = m.lane_out()
+         v = m.read(Sym(i["csr_addr"]), Sym(i["u_txf.level"]), Sym(i["u_rxf.level"]), Sym(i["u_rxf.rdata"]))
+         return [("csr_rdata", v, o["csr_rdata"]), ("lane_out", out, o["lane_out"]), ("lane_oe", oe, o["lane_oe"]),
+                 ("pc", m.s.pc, o["pc_o"]), ("running", m.s.run, o["running"]), ("irq", m.s.irq, o["irq"])]
+     lv = lambda f: [(i[f"{f}.empty"] == 1) == (i[f"{f}.level"] == 0), (i[f"{f}.full"] == 1) == (i[f"{f}.level"] == 4),
+                     z3.ULE(i[f"{f}.level"], 4)]
+-    n = check_paths(run, lv("u_txf") + lv("u_rxf"))
++    lane = r.state["cfg_lane"]
++    n = check_paths(run, lv("u_txf") + lv("u_rxf") + [z3.Extract(4 * k + 3, 4 * k, lane) & 9 != 9 for k in range(4) if off])
+     # the program's outputs do not depend on register traffic, and the FIFO strobes are what the map says
+     for name in ("tx_crc_v", "tx_crc_bit", "rx_crc_v", "rx_crc_bit", "crc_init_tx", "crc_init_rx",
+                  "u_txf.pop", "u_rxf.push", "u_rxf.wdata"):
+@@ -158,5 +166,7 @@ def jobs(src, fixes):
+     out = [("bit-engine: " + n, execute, (src, fixes, c)) for n, c in cases]
+     out += [(f"bit-engine: register writes {lo}-{hi}, start, stop", writes, (src, fixes, lo, hi))
+             for lo, hi in ((0, 5), (6, 11), (12, 15), (16, 23), (24, 31))]
++    if can_pass(src):
++        out.append(("bit-engine: pins and register reads, pass through off", wires_and_reads, (src, fixes, True)))
+     return out + [("bit-engine: pins and register reads", wires_and_reads, (src, fixes)),
+                   ("bit-engine: reset", reset, (src, fixes))]
+diff --git a/verify/prove/top.py b/verify/prove/top.py
+index 1d8d900..fa841c9 100644
+--- a/verify/prove/top.py
++++ b/verify/prove/top.py
+@@ -128,7 +128,7 @@ def reset(src):
+ 
+ 
+ def open_drain(src):
+-    """Whole chip, any state, any register contents: a pin whose lane is open-drain is never driven high,
++    """Whole chip, any state, any register contents: a pin whose lane is open-drain (and does not pass its input through) is never driven high,
+     a pin that nothing is routed to is never driven, and right after reset no pin is driven."""
+     r = load(src, MEMORIES)
+     for p in range(8):
+@@ -137,7 +137,8 @@ def open_drain(src):
+         for e in range(4):
+             for lane in range(4):
+                 od = z3.Extract(4 * lane, 4 * lane, r.state[f"g_eng_{e}_.u_eng.cfg_lane"]) == 1
+-                valid(z3.Not(z3.And(out, oe)), [z3.Extract(3, 0, sel) == 4 * e + lane, od])
++                off = z3.Extract(4 * lane + 3, 4 * lane + 3, r.state[f"g_eng_{e}_.u_eng.cfg_lane"]) == 0
++                valid(z3.Not(z3.And(out, oe)), [z3.Extract(3, 0, sel) == 4 * e + lane, od, off])
+         valid(z3.Not(z3.Or(out, oe)), [z3.Extract(4, 4, sel) == 0])
+     valid(z3.And([r.subst(r.next[f"pinsel_{p}_"], {"rst": 1}) == 0 for p in range(14)]))
+     return 0
+-- 
+2.43.0
+

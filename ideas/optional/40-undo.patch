@@ -1,0 +1,1954 @@
+From bac92bf72d250dce1d059b94116ac64542e5b91e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 02:22:57 +0000
+Subject: [PATCH] A message counts only when its checksum is right: bit-engines
+ send and check it, KEEP and UNDO move the feeder
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md       |  16 +-
+ docs/registers.md          |   9 +-
+ src/braavos_bit_engine.v   |  53 +++-
+ src/braavos_crc.v          |  30 ++-
+ src/braavos_feeder.v       |  43 +++-
+ src/project.v              |  16 +-
+ sw/braavos/bitasm.py       |  19 +-
+ sw/braavos/spec.py         |   8 +-
+ sw/braavos/spec.toml       |  30 ++-
+ sw/c/braavos_regs.h        |   7 +
+ verify/IDEAS.md            |  41 +++
+ verify/README.md           |   1 +
+ verify/model/chip.py       |  13 +-
+ verify/model/engine.py     |  29 ++-
+ verify/model/feeder.py     |  40 ++-
+ verify/model/parts.py      |  23 +-
+ verify/mutate/braavos.toml |   7 +
+ verify/prove/engine.py     |  12 +-
+ verify/prove/parts.py      |  16 +-
+ verify/prove/top.py        |   7 +-
+ verify/spec/test_spec.py   |   4 +-
+ verify/undo/conftest.py    |   5 +
+ verify/undo/link.py        | 514 +++++++++++++++++++++++++++++++++++++
+ verify/undo/test_undo.py   | 151 +++++++++++
+ 24 files changed, 1018 insertions(+), 76 deletions(-)
+ create mode 100644 verify/undo/conftest.py
+ create mode 100644 verify/undo/link.py
+ create mode 100644 verify/undo/test_undo.py
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 70ebbd6..b0f36bc 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -76,13 +76,13 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
+ 
+ | op | name | arg | meaning |
+ |---|---|---|---|
+-| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
++| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 a received checksum bit was wrong | branch |
+ | 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+-| 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
+-| 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
++| 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC; [0] with src 0: the next bit of the checksum instead of TSR | drive one bit time |
++| 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC; [0] compare with the next bit of the checksum instead of storing | sample one bit into RSR, evaluate reflex table |
+ | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
+ | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
+-| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP |
++| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP, 8 KEEP and 9 UNDO the message (a0 tx, a1 rx; section 6) |
+ | 7 | (reserved, NOP) | | |
+ 
+ ### 4.2 Line coding (zero-cycle stream modifiers)
+@@ -142,6 +142,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+   destuffing, before stuffing). The tap is registered, so the value follows the engine by one
+   clock. The byte-engine can also feed bytes (one bit per clock,
+   8 clocks per byte) and read or seed the value. As an LFSR it serves PRBS and scramblers.
++  The engine can send that checksum itself (`out l0 sum`) and compare what arrives with it (`in l0 sum`, then `jmp badsum`),
++  so it knows on the clock of the last bit whether a message is good. A bit is ready 2 clocks after the one before.
+   The second can also search for a flipped bit, one place per clock (`verify/mend`).
+ - Mailbox: host-to-byte-engine and byte-engine-to-host FIFOs (4 x 16 b) plus host IRQ.
+ 
+@@ -160,6 +162,12 @@ A channel can also **look things up**: a word that its engine receives is an add
+ memory that is read from any address on (the next channel sends what follows), or for a code table between a receiving and a sending engine.
+ A new question throws the rest of the last answer away. While the host or the byte-engine has the bus, the question waits. Programs: `verify/lookup/`.
+ 
++With HOLD the first two channels treat **a message as something that happened or did not**. Channel 0 (sending) and channel 1 (receiving into an endless
++ring) remember in KEPT where the last good message ended. After a good message the engine says `keep`, and KEPT moves past it. After a bad or a refused one
++it says `undo`: its queue is emptied and the channel goes back to KEPT, so a damaged message leaves nothing behind and a refused one is sent again,
++without the byte-engine. Words that were fetched ahead for the next message are no obstacle. A message must be shorter than the ring. DONE of
++channel 0 only says that the last word has left the memory; let the program raise IRQ after `keep`. Without HOLD, `undo` just empties the queues. Programs: `verify/undo/`.
++
+ | op[15:12] | name | fields |
+ |---|---|---|
+ | 0 | ALU rd, rs | [11:9] rd, [8:6] rs, [2:0] fn: add sub and or xor shl shr mov |
+diff --git a/docs/registers.md b/docs/registers.md
+index ac62efd..8e956c0 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -112,8 +112,10 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 9 | DONE | ro | last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ |
+ |  |  |  | 10 | LOOK | rc | look up instead: a word that ENGINE receives is a place in the ring at ADDR, and the word there goes to engine TO at once; whatever TO had left in its TX queue is thrown away |
+ |  |  |  | 12:11 | TO | rc | LOOK: who sends the answer. The words that follow, LEFT in all or without end if ENDLESS, are sent by the channel next to this one (0 and 1, 2 and 3), which is then not free for anything else |
++|  |  |  | 13 | HOLD | rc | channel 0 for sending and channel 1 for receiving without end only, and not while either looks things up: remember in KEPT where the last good message ended. KEEP of the engine moves KEPT on, UNDO takes the channel back to it |
+ | 0x01 | ADDR | 0x0 | 8:0 | ADDR | rc | next word of memory; write it only while the channel is stopped |
+ | 0x02 | LEFT | 0x0 | 8:0 | WORDS | rc | words still to move, 0 for 512; with LOOK the words of an answer, and it does not count down |
++| 0x03 | KEPT | 0x0 | 8:0 | ADDR | ro | with HOLD: the first word after the messages that count; a write to ADDR sets it too |
+ 
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+ 
+@@ -126,6 +128,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 9 | TAP_RX | rw | received bits, else sent bits |
+ |  |  |  | 10 | FEED_LSB | rw | FEED starts with the least significant bit |
+ |  |  |  | 11 | SEARCH_ON | rw | only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED |
++|  |  |  | 12 | INVERT | rw | OUT sum sends and IN sum expects the checksum inverted |
+ |  |  |  | 15 | BUSY | ro | a fed byte is still going in |
+ | 0x01 (+1 each, 2) | POLY | 0x0 | 15:0 | BITS | rw | low half, high half |
+ | 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT |
+@@ -139,13 +142,15 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | `000nccccllaaaaaa` | `jmp [!]{c} [l{l}] {a}` | branch; x-- and y-- are true when the counter is not 0, and count down afterwards |
+ | `001ssdddprll000q` | `wait high\|low\|rise\|fall l{l} [resync]` | until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock |
+ | `001ssdddpxxxeeee` | `wait [!]txavail\|doorbell\|reflex` | until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4) |
++| `010ssdddll00xxx1` | `out l{l} sum` | send the next bit of the checksum that a CRC unit has worked out, through the coder, 2 clocks after the bit before at the earliest |
+ | `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
++| `011ssdddllexxxx1` | `in l{l} [dec] sum` | sample one bit and compare it with the next one of the checksum instead of storing it; badsum is true from the first wrong one to CRCINIT rx |
+ | `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
+ | `100ssdddmmmmvvvv` | `set l0={v} l1={v} ...` | set several lanes at once |
+ | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
+-| `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
++| `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop\|keep\|undo {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit, keep, undo: tx, rx; mode: txstuff, rxdestuff |
+ 
+-Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell.  
++Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell, badsum.  
+ Side-set s, from 0: none, side 0, side 1, side ~.  
+ 
+ ## Byte-engine instructions
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 9f2feb1..b5bfc2f 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -47,6 +47,20 @@ module braavos_bit_engine (
+     output reg         crc_init_tx,
+     output reg         crc_init_rx,
+ 
++    // The checksum that a CRC unit has worked out, bit by bit: to send it, or to compare what arrives with it
++    input  wire        tx_sum,
++    input  wire        rx_sum,
++    output reg         tx_sum_v,       // that bit is used, the next one please
++    output reg         rx_sum_v,
++
++    // A message is good (keep) or never happened (undo): for the feeder
++    output reg         tx_keep,
++    output reg         rx_keep,
++    output reg         tx_undo,
++    output reg         rx_undo,
++    output wire [2:0]  tx_level,
++    output wire [2:0]  rx_level,
++
+     // Events for the byte-engine
+     output wire        irq,
+     output wire        rx_avail,
+@@ -117,6 +131,7 @@ module braavos_bit_engine (
+   reg        tx_seen, rx_seen;     // counting since a coded bit, and nothing has stalled
+   reg        tx_timed, rx_timed;   // tx_wait, rx_wait hold a gap
+   reg        rflx_hit, rflx_val, coll, err, irq_f, doorbell;
++  reg        sum_bad;              // a received checksum bit was wrong since CRCINIT rx
+   reg [15:0] div_cnt;
+   reg [7:0]  frac_acc;
+   reg [3:0]  lane_d;
+@@ -152,11 +167,13 @@ module braavos_bit_engine (
+   wire        txf_empty, txf_full, rxf_empty, rxf_full;
+   wire [2:0]  txf_level, rxf_level;
+ 
+-  braavos_fifo u_txf (.clk(clk), .rst(rst), .push(txf_push | tx_put), .wdata(tx_put ? tx_answer : csr_wdata), .pop(txf_pop), .clear(tx_clear),
++  braavos_fifo u_txf (.clk(clk), .rst(rst), .push(txf_push | tx_put), .wdata(tx_put ? tx_answer : csr_wdata), .pop(txf_pop), .clear(tx_clear | tx_undo),
+                       .rdata(txf_head), .empty(txf_empty), .full(txf_full), .level(txf_level));
+-  braavos_fifo u_rxf (.clk(clk), .rst(rst), .push(rxf_push), .wdata(rxf_wdata), .pop(rxf_pop | rx_take), .clear(1'b0),
++  braavos_fifo u_rxf (.clk(clk), .rst(rst), .push(rxf_push), .wdata(rxf_wdata), .pop(rxf_pop | rx_take), .clear(rx_undo),
+                       .rdata(rxf_head), .empty(rxf_empty), .full(rxf_full), .level(rxf_level));
+ 
++  assign tx_level = txf_level;
++  assign rx_level = rxf_level;
+   assign rx_avail = ~rxf_empty;
+   assign rx_head  = rxf_head[8:0];
+   assign tx_space = ~txf_full;
+@@ -233,6 +250,7 @@ module braavos_bit_engine (
+       4'd8:    cond_raw = err;
+       4'd9:    cond_raw = (tx_cnt == 5'd0);
+       4'd10:   cond_raw = doorbell;
++      4'd11:   cond_raw = sum_bad;
+       default: cond_raw = 1'b0;
+     endcase
+   end
+@@ -288,7 +306,7 @@ module braavos_bit_engine (
+   reg        tx_last_n, rx_last_n, rx_prev_n;
+   reg [4:0]  tx_gap_n, rx_gap_n, tx_wait_n, rx_wait_n;
+   reg        tx_seen_n, rx_seen_n, tx_timed_n, rx_timed_n;
+-  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n;
++  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n, sum_bad_n;
+   reg        resync;
+   reg        stuff_en_tx_n, stuff_en_rx_n;
+ 
+@@ -314,11 +332,12 @@ module braavos_bit_engine (
+     coll_n     = coll     & ~(flags_w & csr_wdata[1]);
+     err_n      = err      & ~(flags_w & csr_wdata[2]);
+     irq_n      = irq_f    & ~(flags_w & csr_wdata[3]);
+-    run_n = run; resync = 1'b0;
++    run_n = run; resync = 1'b0; sum_bad_n = sum_bad;
+     stuff_en_tx_n = tx_stuff; stuff_en_rx_n = rx_dstuf;
+     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
+     tx_crc_v = 1'b0; tx_crc_bit = 1'b0; rx_crc_v = 1'b0; rx_crc_bit = 1'b0;
+     crc_init_tx = 1'b0; crc_init_rx = 1'b0;
++    tx_sum_v = 1'b0; rx_sum_v = 1'b0; tx_keep = 1'b0; rx_keep = 1'b0; tx_undo = 1'b0; rx_undo = 1'b0;
+     need_load = 1'b0; data_bit = 1'b0; line_bit = 1'b0; is_stuff = 1'b0; b = 1'b0; accept = 1'b0;
+     eff_tsr = tsr; eff_cnt = tx_cnt; new_rsr = rsr; new_cnt = rx_cnt; aligned = 16'd0;
+     ld_val = 8'd0;
+@@ -365,7 +384,7 @@ module braavos_bit_engine (
+         OP_OUT: begin
+           case (arg[5:4])
+             2'd0: begin
+-              need_load = (tx_cnt == 5'd0) && autopull && (phase == 1'b0);
++              need_load = (tx_cnt == 5'd0) && autopull && (phase == 1'b0) && !arg[0];
+               if (need_load && txf_empty) begin
+                 // stall: retry on the next tick
+                 tx_seen_n = 1'b0; rx_seen_n = 1'b0;
+@@ -375,7 +394,7 @@ module braavos_bit_engine (
+                   eff_tsr = tx_align(txf_head, tx_thr, tx_lsb);
+                   eff_cnt = tx_thr;
+                 end
+-                data_bit = tx_lsb ? eff_tsr[0] : eff_tsr[15];
++                data_bit = arg[0] ? tx_sum : tx_lsb ? eff_tsr[0] : eff_tsr[15];
+                 if (phase == 1'b0) begin
+                   if (tx_seen) begin tx_wait_n = tx_gap; tx_timed_n = 1'b1; end
+                   is_stuff = tx_stuff && (tx_run == stuff_n);
+@@ -404,6 +423,9 @@ module braavos_bit_engine (
+                   tx_seen_n = 1'b1; tx_gap_n = 5'd0;
+                   if (is_stuff) begin
+                     if (tx_timed_n) dly_n = tx_wait_n;
++                  end else if (arg[0]) begin
++                    tx_sum_v = 1'b1;
++                    pc_n     = next_pc_seq;
+                   end else begin
+                     tsr_n    = tx_lsb ? {1'b0, eff_tsr[15:1]} : {eff_tsr[14:0], 1'b0};
+                     tx_cnt_n = (eff_cnt == 5'd0) ? 5'd0 : eff_cnt - 5'd1;
+@@ -456,7 +478,11 @@ module braavos_bit_engine (
+             accept = !is_stuff;
+           end
+ 
+-          if (accept) begin
++          if (accept && arg[0]) begin       // a bit of the checksum is compared, not stored
++            rx_sum_v = 1'b1;
++            if (b != rx_sum) sum_bad_n = 1'b1;
++            pc_n = next_pc_seq;
++          end else if (accept) begin
+             new_rsr = rx_lsb ? {b, rsr[15:1]} : {rsr[14:0], b};
+             new_cnt = in_cnt;
+             aligned = b ? in_al1 : in_al0;
+@@ -527,12 +553,21 @@ module braavos_bit_engine (
+               if (arg[2]) err_n = 1'b0;
+               if (arg[3]) begin rx_cnt_n = 5'd0; rsr_n = 16'd0; rx_run_n = 4'd0; end
+             end
+-            4'd4: begin crc_init_tx = arg[0]; crc_init_rx = arg[1]; end
++            4'd4: begin
++              crc_init_tx = arg[0]; crc_init_rx = arg[1];
++              if (arg[1]) sum_bad_n = 1'b0;
++            end
+             4'd5: begin // MODE
+               stuff_en_tx_n = arg[0]; stuff_en_rx_n = arg[1];
+               tx_run_n = 4'd0; rx_run_n = 4'd0;
+             end
+             4'd6: run_n = 1'b0; // HALT
++            4'd8: begin tx_keep = arg[0]; rx_keep = arg[1]; end
++            4'd9: begin // UNDO: the queue is empty, and what was in the shift register is gone
++              tx_undo = arg[0]; rx_undo = arg[1];
++              if (arg[0]) tx_cnt_n = 5'd0;
++              if (arg[1]) rx_cnt_n = 5'd0;
++            end
+             default: ;
+           endcase
+         end
+@@ -566,6 +601,7 @@ module braavos_bit_engine (
+       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
+       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
+       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
++      sum_bad <= 1'b0;
+       div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
+     end else begin
+       lane_d <= lin;
+@@ -578,6 +614,7 @@ module braavos_bit_engine (
+       tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
+       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
+       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
++      sum_bad <= sum_bad_n;
+       err <= err_n; irq_f <= irq_n; run <= run_n;
+       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
+ 
+diff --git a/src/braavos_crc.v b/src/braavos_crc.v
+index b564b3f..00d8a35 100644
+--- a/src/braavos_crc.v
++++ b/src/braavos_crc.v
+@@ -5,7 +5,7 @@
+  * after the byte-engine/host writes FEED (CFG bit 15 reads 1 while busy).
+  * Reflected mode expects the reflected polynomial.
+  *   +0 CFG   [4:0] width-1, [5] reflect, [6] enable tap, [8:7] engine, [9] 0 tx / 1 rx tap,
+- *            [10] feed LSB first, [11] +7 is SEARCH instead of FEED
++ *            [10] feed LSB first, [11] +7 is SEARCH instead of FEED, [12] the engine sees the checksum inverted
+  *   +1/+2 POLY lo/hi   +3/+4 INIT lo/hi   +5/+6 VALUE lo/hi (write sets)   +7 FEED byte
+  *   +7 SEARCH [13:0] how many places. Steps VALUE with zeros, one place per clock, until it equals INIT. Put into INIT what
+  *      damage did to the checksum and into VALUE what a flip of the last bit does: the count that is left is then the place
+@@ -21,9 +21,13 @@ module braavos_crc #(parameter SEARCH = 1) (
+     input  wire [15:0] csr_wdata,
+     output reg  [15:0] csr_rdata,
+ 
+-    input  wire [3:0]  tx_v, tx_bit, rx_v, rx_bit, init_tx, init_rx
++    input  wire [3:0]  tx_v, tx_bit, rx_v, rx_bit, init_tx, init_rx,
++    // The checksum as it goes over the wire, for the engine and direction that this unit follows.
++    // A strobe moves on to the next bit, which is there on the second clock after it.
++    input  wire [3:0]  tx_sum_v, rx_sum_v,
++    output wire [3:0]  tx_sum, rx_sum
+ );
+-  reg [11:0] cfg;
++  reg [12:0] cfg;
+   reg [13:0] left;
+   reg [31:0] poly, init, crc;
+ 
+@@ -53,28 +57,34 @@ module braavos_crc #(parameter SEARCH = 1) (
+   endfunction
+ 
+   // The tap is registered: the CRC follows the engine by one clock, off its critical path
+-  reg  tap_v, tap_bit, tap_ini;
++  reg  tap_v, tap_bit, tap_ini, tap_sum;
+   always @(posedge clk) begin
+     if (rst) begin
+-      tap_v <= 1'b0; tap_bit <= 1'b0; tap_ini <= 1'b0;
++      tap_v <= 1'b0; tap_bit <= 1'b0; tap_ini <= 1'b0; tap_sum <= 1'b0;
+     end else begin
+-      tap_v   <= tap_en & (dir_rx ? rx_v[eng]    : tx_v[eng]);
++      tap_v   <= tap_en & (dir_rx ? rx_v[eng] | rx_sum_v[eng] : tx_v[eng] | tx_sum_v[eng]);
++      tap_sum <=           dir_rx ? rx_sum_v[eng] : tx_sum_v[eng];
+       tap_bit <=           dir_rx ? rx_bit[eng]  : tx_bit[eng];
+       tap_ini <= tap_en & (dir_rx ? init_rx[eng] : init_tx[eng]);
+     end
+   end
+ 
++  // Fed with the bit that is about to leave, the register only shifts
++  wire       top     = reflect ? crc[0] : crc[wm1];
++  assign     tx_sum  = {3'd0, tap_en & ~dir_rx & (top ^ cfg[12])} << eng;
++  assign     rx_sum  = {3'd0, tap_en &  dir_rx & (top ^ cfg[12])} << eng;
++
+   // One shared step: the engine tap has priority, a byte feed proceeds when the tap is idle
+   reg  [7:0] feed_sr;
+   reg  [3:0] feed_cnt;
+   wire       feed_bit = cfg[10] ? feed_sr[0] : feed_sr[7];
+   wire       feed_go  = (feed_cnt != 4'd0) & ~tap_v;
+   wire       search   = (SEARCH != 0) & cfg[11] & (left != 14'd0) & (crc != init);
+-  wire [31:0] crc_next = step(crc, poly, mask, wm1, reflect, tap_v ? tap_bit : feed_bit & ~search);
++  wire [31:0] crc_next = step(crc, poly, mask, wm1, reflect, tap_v ? (tap_sum ? top : tap_bit) : feed_bit & ~search);
+ 
+   always @(posedge clk) begin
+     if (rst) begin
+-      cfg <= 12'd0; left <= 14'd0; poly <= 32'd0; init <= 32'd0; crc <= 32'd0;
++      cfg <= 13'd0; left <= 14'd0; poly <= 32'd0; init <= 32'd0; crc <= 32'd0;
+       feed_sr <= 8'd0; feed_cnt <= 4'd0;
+     end else begin
+       if (tap_ini)                crc <= init & mask;
+@@ -86,7 +96,7 @@ module braavos_crc #(parameter SEARCH = 1) (
+       end
+       if (csr_we) begin
+         case (csr_addr)
+-          3'd0: cfg <= {csr_wdata[11] & (SEARCH != 0), csr_wdata[10:0]};
++          3'd0: cfg <= {csr_wdata[12:11] & {1'b1, (SEARCH != 0)}, csr_wdata[10:0]};
+           3'd1: poly[15:0]  <= csr_wdata;
+           3'd2: poly[31:16] <= csr_wdata;
+           3'd3: init[15:0]  <= csr_wdata;
+@@ -102,7 +112,7 @@ module braavos_crc #(parameter SEARCH = 1) (
+ 
+   always @* begin
+     case (csr_addr)
+-      3'd0: csr_rdata = {(feed_cnt != 4'd0), 3'd0, cfg};
++      3'd0: csr_rdata = {(feed_cnt != 4'd0), 2'd0, cfg};
+       3'd1: csr_rdata = poly[15:0];
+       3'd2: csr_rdata = poly[31:16];
+       3'd3: csr_rdata = init[15:0];
+diff --git a/src/braavos_feeder.v b/src/braavos_feeder.v
+index 29d7788..510a457 100644
+--- a/src/braavos_feeder.v
++++ b/src/braavos_feeder.v
+@@ -7,6 +7,9 @@
+  *
+  * A channel can also look things up: a word that its engine receives is an address, and the word of memory at that
+  * place is in the TX queue 3 clocks later. The channel next to it (0 and 1, 2 and 3) sends the words that follow.
++ *
++ * With HOLD, channel 0 (sending) and channel 1 (receiving, ENDLESS) remember where the last message that counts ended.
++ * The engine says KEEP after a good message and UNDO after a bad or a refused one: the channel then goes back to that place.
+  */
+ `default_nettype none
+ 
+@@ -22,6 +25,10 @@ module braavos_feeder #(parameter CH = 4) (
+     input  wire [3:0]  tx_space,      // per engine: room in the TX queue, a word in the RX queue
+     input  wire [3:0]  rx_avail,
+ 
++    // What the engines say about the message, and the words in their queues
++    input  wire [3:0]  tx_keep, rx_keep, tx_undo, rx_undo,
++    input  wire [11:0] tx_level, rx_level,
++
+     // Looking up: straight from an RX queue, and straight into a TX queue
+     input  wire [35:0] rx_head,       // the low 9 bits of the oldest word of each engine
+     output wire        look_req,      // read the memory at look_addr: on a clock when bus_free is 1, instead of a bus access
+@@ -49,6 +56,8 @@ module braavos_feeder #(parameter CH = 4) (
+   reg [8:0]    left [0:CH-1];              // 0 stands for 512
+   reg [CH-1:0] look;                       // a word from `eng` is an address, the answer goes to engine `to`
+   reg [1:0]    to   [0:CH-1];
++  reg [1:0]    keeps;                      // HOLD, channels 0 and 1
++  reg [8:0]    kept0, kept1;               // up to here every message counts
+ 
+   reg [1:0]  state, ch;
+   reg [15:0] hold;
+@@ -94,12 +103,25 @@ module braavos_feeder #(parameter CH = 4) (
+   assign tx_clear = {3'd0, ask} << to[q];
+   assign tx_put   = {3'd0, ask2} << to2;
+ 
++  // Keep and undo act a clock later, off the engines' decoders. The queues have not moved on by then: words that the
++  // engine pulls or pushes on that clock belong to the next message and show one clock later still.
++  reg  [3:0] tkeep, rkeep, tundo, rundo;
++  wire       pair = look[1:0] == 2'd0;      // not while these two look things up
++  wire       on0 = pair & keeps[0] & (run[0] | fin[0]), on1 = pair & keeps[1] & (run[1] | fin[1]);
++  wire [1:0] undo  = {on1 & rundo[eng[1]], on0 & tundo[eng[0]]};
++  // Where the message that is over ended: before the words that wait in the TX queue, or after those in the RX queue or on their way
++  wire [8:0] mark0 = addr[0] - {6'd0, tx_level[3*eng[0] +: 3]};
++  wire [8:0] mark1 = addr[1] + {6'd0, rx_level[3*eng[1] +: 3]} + {8'd0, state[1] & (ch == 2'd1)};
++  wire [8:0] rim0  = changing(ring[0]), rim1 = changing(ring[1]);
++  wire [8:0] again = (addr[0] - kept0) & rim0;     // words to send again
++  wire dropped = ~ch[1] & undo[ch[0]] & (state != S_PICK);     // the word on its way belongs to the message that never happened
++
+   // The access: the queue side also needs the queue to be ready on this very clock
+   wire        d     = dir[ch];
+   wire        queue = (state == S_READ) == d;
+   wire        ready = d ? rx_avail[eng[ch]] : tx_space[eng[ch]];
+   wire [15:0] at_queue = {8'h80, 1'b0, eng[ch], 4'b0110, d};       // CSR 12 (TX) or 13 (RX) of the engine
+-  wire        move  = ((state == S_READ) | (state == S_WRITE)) & bus_free & ~ask & (~queue | ready);
++  wire        move  = ((state == S_READ) | (state == S_WRITE)) & bus_free & ~ask & ~dropped & (~queue | ready);
+   assign bus_req   = move;
+   assign bus_we    = (state == S_WRITE);
+   assign bus_addr  = queue ? at_queue : {7'd0, addr[ch]};
+@@ -113,7 +135,8 @@ module braavos_feeder #(parameter CH = 4) (
+   always @(posedge clk) begin
+     if (rst) begin
+       state <= S_PICK; ch <= 2'd0; hold <= 16'd0;
+-      run <= {CH{1'b0}}; fin <= {CH{1'b0}}; endless <= {CH{1'b0}}; dir <= {CH{1'b0}}; look <= {CH{1'b0}};
++      run <= {CH{1'b0}}; fin <= {CH{1'b0}}; endless <= {CH{1'b0}}; dir <= {CH{1'b0}}; look <= {CH{1'b0}}; keeps <= 2'd0; kept0 <= 9'd0; kept1 <= 9'd0;
++      tkeep <= 4'd0; rkeep <= 4'd0; tundo <= 4'd0; rundo <= 4'd0;
+       ask1 <= 1'b0; ask2 <= 1'b0; to1 <= 2'd0; to2 <= 2'd0; step1 <= 1'b0; rest1 <= 2'd0;
+       for (i = 0; i < CH; i = i + 1) begin
+         eng[i] <= 2'd0; ring[i] <= 3'd0; addr[i] <= 9'd0; left[i] <= 9'd0; to[i] <= 2'd0;
+@@ -132,10 +155,19 @@ module braavos_feeder #(parameter CH = 4) (
+           if (left[ch] == 9'd1) begin run[ch] <= 1'b0; fin[ch] <= ~(run[ch ^ 2'd1] & look[ch ^ 2'd1]); end
+         end
+       end
++      tkeep <= tx_keep; rkeep <= rx_keep; tundo <= tx_undo; rundo <= rx_undo;
++      if (dropped) state <= S_PICK;
+       ask1 <= ask; to1 <= to[q];
+       ask2 <= ask1; to2 <= to1;
+       step1 <= ask & more; rest1 <= rest;
+       if (step1) addr[rest1] <= after(addr[rest1], ring[rest1]);     // a clock later, to keep the path from the RX queue short
++      if (on0 & tkeep[eng[0]]) kept0 <= (addr[0] & ~rim0) | (mark0 & rim0);
++      if (on1 & rkeep[eng[1]]) kept1 <= (addr[1] & ~rim1) | (mark1 & rim1);
++      if (undo[0]) begin
++        addr[0] <= kept0; run[0] <= 1'b1; fin[0] <= 1'b0;
++        if (!endless[0]) left[0] <= left[0] + again;
++      end
++      if (undo[1]) addr[1] <= kept1;
+       if (ask) begin                             // the old answer ends here, wherever it is
+         if (((state == S_PICK) ? pick : ch) == rest) state <= S_PICK;
+         run[rest] <= more;
+@@ -156,9 +188,10 @@ module braavos_feeder #(parameter CH = 4) (
+               ring[csr_addr[3:2]]    <= csr_wdata[6:4];
+               look[csr_addr[3:2]]    <= csr_wdata[10];
+               to[csr_addr[3:2]]      <= csr_wdata[12:11];
++              if (!csr_addr[3]) keeps[csr_addr[2]] <= csr_wdata[13];
+             end
+           end
+-          2'd1: addr[csr_addr[3:2]] <= csr_wdata[8:0];
++          2'd1: begin addr[csr_addr[3:2]] <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd0) kept0 <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd1) kept1 <= csr_wdata[8:0]; end
+           2'd2: left[csr_addr[3:2]] <= csr_wdata[8:0];
+           default: ;
+         endcase
+@@ -170,10 +203,10 @@ module braavos_feeder #(parameter CH = 4) (
+   always @* begin
+     csr_rdata = 16'd0;
+     if (ours) case (csr_addr[1:0])
+-      2'd0: csr_rdata = {3'd0, to[cr], look[cr], fin[cr], (state != S_PICK) & (ch == cr), run[cr], ring[cr], endless[cr], dir[cr], eng[cr]};
++      2'd0: csr_rdata = {2'd0, ~cr[1] & keeps[cr[0]], to[cr], look[cr], fin[cr], (state != S_PICK) & (ch == cr), run[cr], ring[cr], endless[cr], dir[cr], eng[cr]};
+       2'd1: csr_rdata = {7'd0, addr[cr]};
+       2'd2: csr_rdata = {7'd0, left[cr]};
+-      default: ;
++      default: csr_rdata = {7'd0, cr == 2'd0 ? kept0 : cr == 2'd1 ? kept1 : 9'd0};
+     endcase
+   end
+ endmodule
+diff --git a/src/project.v b/src/project.v
+index 94569cf..a6eccd6 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -169,6 +169,9 @@ module tt_um_lucasew0_braavos (
+   wire [3:0]  e_lin   [0:3];
+   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
+   reg  [3:0]  g_start, g_stop;
++  wire [3:0]  sum_tx0, sum_tx1, sum_rx0, sum_rx1, txs_v, rxs_v;     // checksum bits from each CRC unit, and used ones
++  wire [3:0]  tx_keep, rx_keep, tx_undo, rx_undo;
++  wire [11:0] tx_lvl, rx_lvl;
+ 
+   // Input sources for the lane crossbar
+   wire [5:0]  uo_proto;
+@@ -190,6 +193,9 @@ module tt_um_lucasew0_braavos (
+           .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
+           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
+           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
++          .tx_sum(sum_tx0[ge] | sum_tx1[ge]), .rx_sum(sum_rx0[ge] | sum_rx1[ge]), .tx_sum_v(txs_v[ge]), .rx_sum_v(rxs_v[ge]),
++          .tx_keep(tx_keep[ge]), .rx_keep(rx_keep[ge]), .tx_undo(tx_undo[ge]), .rx_undo(rx_undo[ge]),
++          .tx_level(tx_lvl[3*ge +: 3]), .rx_level(rx_lvl[3*ge +: 3]),
+           .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
+       );
+     end
+@@ -224,11 +230,13 @@ module tt_um_lucasew0_braavos (
+   braavos_crc #(.SEARCH(0)) u_crc0 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10010)),
+                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc0_rdata),
+                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
+-                      .init_tx(ini_tx), .init_rx(ini_rx));
++                      .init_tx(ini_tx), .init_rx(ini_rx),
++                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx0), .rx_sum(sum_rx0));
+   braavos_crc u_crc1 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10100)),
+                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc1_rdata),
+                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
+-                      .init_tx(ini_tx), .init_rx(ini_rx));
++                      .init_tx(ini_tx), .init_rx(ini_rx),
++                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx1), .rx_sum(sum_rx1));
+ 
+   // ------------------------------------------------------------------
+   // Feeder: SRAM to and from the engines' queues, CSR 0xC0 to 0xCF
+@@ -236,7 +244,9 @@ module tt_um_lucasew0_braavos (
+   braavos_feeder u_feed (
+       .clk(clk), .rst(rst),
+       .csr_we(csr_we & (ca[7:4] == 4'hC)), .csr_addr(ca[3:0]), .csr_wdata(b_wdata), .csr_rdata(f_rdata),
+-      .tx_space(e_txs), .rx_avail(e_rxa), .rx_head(f_head), .look_req(f_look), .look_addr(f_place), .rx_take(f_take), .tx_clear(f_clear), .tx_put(f_put),
++      .tx_space(e_txs), .rx_avail(e_rxa),
++      .tx_keep(tx_keep), .rx_keep(rx_keep), .tx_undo(tx_undo), .rx_undo(rx_undo), .tx_level(tx_lvl), .rx_level(rx_lvl),
++      .rx_head(f_head), .look_req(f_look), .look_addr(f_place), .rx_take(f_take), .tx_clear(f_clear), .tx_put(f_put),
+       .bus_req(f_req), .bus_we(f_we), .bus_addr(f_addr), .bus_wdata(f_wdata),
+       .bus_free(~h_req & ~be_req), .bus_rvalid(bus_rvalid & rd_by_f2), .bus_rdata(bus_rdata), .done(f_done)
+   );
+diff --git a/sw/braavos/bitasm.py b/sw/braavos/bitasm.py
+index 249de8a..ae368c0 100644
+--- a/sw/braavos/bitasm.py
++++ b/sw/braavos/bitasm.py
+@@ -5,15 +5,16 @@ Syntax (one instruction per line, `;` or `#` comments):
+     label:  op operands  [side 0|1|~]  [delay]
+ 
+     jmp  [!]cond [lN] target     cond: always x-- y-- pin reflex coll txavail rxspace
+-                                       err txempty doorbell
++                                       err txempty doorbell badsum
+     wait high|low|rise|fall lN [resync]
+     wait txavail|!txavail|doorbell|reflex
+-    out  lN tsr|0|1|reflex [crc]
+-    in   lN [dec] [crc]
++    out  lN tsr|0|1|reflex|sum [crc]
++    in   lN [dec] [crc]|[sum]
+     set  lN=v [lN=v ...]
+     ld   x|y imm|rx|rxcnt
+     pull [block] | push [block] | irq | halt | nop
+     clr  reflex coll err rx     crcinit tx rx     mode [txstuff] [rxdestuff]
++    keep tx rx                  undo tx rx
+ 
+ Directives: `.wrap_target` and `.wrap` mark the wrap window (like PIO).
+ `assemble(text, origin)` returns a Program with absolute jump targets for offset
+@@ -29,9 +30,9 @@ OP_JMP, OP_WAIT, OP_OUT, OP_IN, OP_SET, OP_LD, OP_CTL = range(7)
+ 
+ JMP_CONDS = {
+     "always": 0, "x--": 1, "y--": 2, "pin": 3, "reflex": 4, "coll": 5,
+-    "txavail": 6, "rxspace": 7, "err": 8, "txempty": 9, "doorbell": 10,
++    "txavail": 6, "rxspace": 7, "err": 8, "txempty": 9, "doorbell": 10, "badsum": 11,
+ }
+-CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7}
++CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7, "keep": 8, "undo": 9}
+ 
+ 
+ class AsmError(Exception):
+@@ -153,15 +154,15 @@ def _encode(pc, line, labels):
+ 
+     if op == "out":
+         lane = _lane(args[0])
+-        src = {"tsr": 0, "0": 1, "1": 2, "reflex": 3}[args[1]]
++        src = {"tsr": 0, "sum": 0, "0": 1, "1": 2, "reflex": 3}[args[1]]
+         crc = int("crc" in args[2:])
+-        return (OP_OUT << 13) | _common(ss, dly) | (lane << 6) | (src << 4) | (crc << 3)
++        return (OP_OUT << 13) | _common(ss, dly) | (lane << 6) | (src << 4) | (crc << 3) | (args[1] == "sum")
+ 
+     if op == "in":
+         lane = _lane(args[0])
+         dec = int("dec" in args[1:])
+         crc = int("crc" in args[1:])
+-        return (OP_IN << 13) | _common(ss, dly) | (lane << 6) | (dec << 5) | (crc << 4)
++        return (OP_IN << 13) | _common(ss, dly) | (lane << 6) | (dec << 5) | (crc << 4) | ("sum" in args[1:])
+ 
+     if op == "set":
+         mask = vals = 0
+@@ -191,7 +192,7 @@ def _encode(pc, line, labels):
+         elif op == "clr":
+             for x in args:
+                 a |= {"reflex": 1, "coll": 2, "err": 4, "rx": 8}[x]
+-        elif op == "crcinit":
++        elif op in ("crcinit", "keep", "undo"):
+             for x in args:
+                 a |= {"tx": 1, "rx": 2}[x]
+         elif op == "mode":
+diff --git a/sw/braavos/spec.py b/sw/braavos/spec.py
+index eb15115..85d83db 100644
+--- a/sw/braavos/spec.py
++++ b/sw/braavos/spec.py
+@@ -61,6 +61,10 @@ def disassemble_bit(word):
+             s = f"wait {'!' * (not f['p'])}{('txavail', 'doorbell', 'reflex')[f['e'] - 2]}"
+         elif n == "out":
+             s = f"out l{f['l']} {('tsr', '0', '1', 'reflex')[f['e']]}" + " crc" * f["c"]
++        elif n == "outsum":
++            s = f"out l{f['l']} sum"
++        elif n == "insum":
++            s = f"in l{f['l']}" + " dec" * f["e"] + " sum"
+         elif n == "in":
+             s = f"in l{f['l']}" + " dec" * f["e"] + " crc" * f["c"]
+         elif n == "set":
+@@ -70,8 +74,8 @@ def disassemble_bit(word):
+                 return None
+             return f"ld {'xy'[f['r']]} {(f['i'], 'rx', 'rxcnt')[f['e']]}"
+         else:
+-            names = {0: ("block",), 1: ("block",), 3: ("reflex", "coll", "err", "rx"), 4: ("tx", "rx"), 5: ("txstuff", "rxdestuff")}
+-            s = ("pull", "push", "irq", "clr", "crcinit", "mode", "halt", "nop")[f["e"]] if f["e"] < 8 else None
++            names = {0: ("block",), 1: ("block",), 3: ("reflex", "coll", "err", "rx"), 4: ("tx", "rx"), 5: ("txstuff", "rxdestuff"), 8: ("tx", "rx"), 9: ("tx", "rx")}
++            s = ("pull", "push", "irq", "clr", "crcinit", "mode", "halt", "nop", "keep", "undo")[f["e"]] if f["e"] < 10 else None
+             if s is None:
+                 return None
+             s += "".join(" " + x for i, x in enumerate(names.get(f["e"], ())) if f["a"] >> i & 1)
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 26ed97c..ff5e0e8 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -227,7 +227,8 @@ fields = [["ENGINE", 1, 0, "rc", "whose queue; this and the next three change on
+   ["RUN", 7, 7, "rc", "goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are"],
+   ["BUSY", 8, 8, "ro", "a word is on its way; after a stop wait for 0"], ["DONE", 9, 9, "ro", "last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ"],
+   ["LOOK", 10, 10, "rc", "look up instead: a word that ENGINE receives is a place in the ring at ADDR, and the word there goes to engine TO at once; whatever TO had left in its TX queue is thrown away"],
+-  ["TO", 12, 11, "rc", "LOOK: who sends the answer. The words that follow, LEFT in all or without end if ENDLESS, are sent by the channel next to this one (0 and 1, 2 and 3), which is then not free for anything else"]]
++  ["TO", 12, 11, "rc", "LOOK: who sends the answer. The words that follow, LEFT in all or without end if ENDLESS, are sent by the channel next to this one (0 and 1, 2 and 3), which is then not free for anything else"],
++  ["HOLD", 13, 13, "rc", "channel 0 for sending and channel 1 for receiving without end only, and not while either looks things up: remember in KEPT where the last good message ended. KEEP of the engine moves KEPT on, UNDO takes the channel back to it"]]
+ 
+ [[blocks.feeder.regs]]
+ name = "ADDR"
+@@ -241,6 +242,12 @@ at = 0x02
+ reset = 0
+ fields = [["WORDS", 8, 0, "rc", "words still to move, 0 for 512; with LOOK the words of an answer, and it does not count down"]]
+ 
++[[blocks.feeder.regs]]
++name = "KEPT"
++at = 0x03
++reset = 0
++fields = [["ADDR", 8, 0, "ro", "with HOLD: the first word after the messages that count; a write to ADDR sets it too"]]
++
+ [blocks.crc]
+ base = 0x90
+ count = 2
+@@ -253,7 +260,8 @@ at = 0x00
+ reset = 0
+ fields = [["WIDTH", 4, 0, "rw", "width minus 1"], ["REFLECT", 5, 5, "rw", ""], ["TAP", 6, 6, "rw", "follow an engine's data bits"], ["ENGINE", 8, 7, "rw", ""],
+   ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"],
+-  ["SEARCH_ON", 11, 11, "rw", "only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
++  ["SEARCH_ON", 11, 11, "rw", "only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED"],
++  ["INVERT", 12, 12, "rw", "OUT sum sends and IN sum expects the checksum inverted"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
+ 
+ [[blocks.crc.regs]]
+ name = "POLY"
+@@ -292,7 +300,7 @@ fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock. With SEARCH_O
+ 
+ [bit_engine]
+ side = ["", "side 0", "side 1", "side ~"]
+-cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell"]
++cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell", "badsum"]
+ delay = "ticks on top of the first"
+ 
+ [[bit_engine.ops]]
+@@ -313,12 +321,24 @@ bits = "001ssdddpxxxeeee"
+ text = "wait [!]txavail|doorbell|reflex"
+ doc = "until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4)"
+ 
++[[bit_engine.ops]]
++name = "outsum"
++bits = "010ssdddll00xxx1"
++text = "out l{l} sum"
++doc = "send the next bit of the checksum that a CRC unit has worked out, through the coder, 2 clocks after the bit before at the earliest"
++
+ [[bit_engine.ops]]
+ name = "out"
+ bits = "010ssdddlleecxxx"
+ text = "out l{l} tsr|0|1|reflex [crc]"
+ doc = "drive one bit; tsr goes through the coder"
+ 
++[[bit_engine.ops]]
++name = "insum"
++bits = "011ssdddllexxxx1"
++text = "in l{l} [dec] sum"
++doc = "sample one bit and compare it with the next one of the checksum instead of storing it; badsum is true from the first wrong one to CRCINIT rx"
++
+ [[bit_engine.ops]]
+ name = "in"
+ bits = "011ssdddllecxxxx"
+@@ -340,8 +360,8 @@ doc = "load a counter with a number, the last 8 received bits or the count of re
+ [[bit_engine.ops]]
+ name = "ctl"
+ bits = "110ssdddeeeeaaaa"
+-text = "pull|push|irq|clr|crcinit|mode|halt|nop {a}"
+-doc = "pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff"
++text = "pull|push|irq|clr|crcinit|mode|halt|nop|keep|undo {a}"
++doc = "pull and push: a0 block; clr: reflex, coll, err, rx; crcinit, keep, undo: tx, rx; mode: txstuff, rxdestuff"
+ 
+ [byte_engine]
+ alu = ["add", "sub", "and", "or", "xor", "shl", "shr", "mov"]
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index 496cf78..0b2a51d 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -221,12 +221,17 @@
+ #define BRAAVOS_FEEDER_CTRL_LOOK_MASK 0x0400u
+ #define BRAAVOS_FEEDER_CTRL_TO_SHIFT 11u
+ #define BRAAVOS_FEEDER_CTRL_TO_MASK 0x1800u
++#define BRAAVOS_FEEDER_CTRL_HOLD_SHIFT 13u
++#define BRAAVOS_FEEDER_CTRL_HOLD_MASK 0x2000u
+ #define BRAAVOS_FEEDER_ADDR(i) (0x80c1u + 0x4u * (i))
+ #define BRAAVOS_FEEDER_ADDR_ADDR_SHIFT 0u
+ #define BRAAVOS_FEEDER_ADDR_ADDR_MASK 0x01ffu
+ #define BRAAVOS_FEEDER_LEFT(i) (0x80c2u + 0x4u * (i))
+ #define BRAAVOS_FEEDER_LEFT_WORDS_SHIFT 0u
+ #define BRAAVOS_FEEDER_LEFT_WORDS_MASK 0x01ffu
++#define BRAAVOS_FEEDER_KEPT(i) (0x80c3u + 0x4u * (i))
++#define BRAAVOS_FEEDER_KEPT_ADDR_SHIFT 0u
++#define BRAAVOS_FEEDER_KEPT_ADDR_MASK 0x01ffu
+ 
+ /* CRC unit */
+ #define BRAAVOS_CRC_CFG(i) (0x8090u + 0x10u * (i))
+@@ -244,6 +249,8 @@
+ #define BRAAVOS_CRC_CFG_FEED_LSB_MASK 0x0400u
+ #define BRAAVOS_CRC_CFG_SEARCH_ON_SHIFT 11u
+ #define BRAAVOS_CRC_CFG_SEARCH_ON_MASK 0x0800u
++#define BRAAVOS_CRC_CFG_INVERT_SHIFT 12u
++#define BRAAVOS_CRC_CFG_INVERT_MASK 0x1000u
+ #define BRAAVOS_CRC_CFG_BUSY_SHIFT 15u
+ #define BRAAVOS_CRC_CFG_BUSY_MASK 0x8000u
+ #define BRAAVOS_CRC_POLY(i, k) (0x8091u + 0x10u * (i) + 0x1u * (k))
+diff --git a/verify/IDEAS.md b/verify/IDEAS.md
+index e41be78..5b9d1a5 100644
+--- a/verify/IDEAS.md
++++ b/verify/IDEAS.md
+@@ -674,3 +674,44 @@ Measured in RTL simulation, ideal wires, the answer has to stand 6 ns before the
+   bit by bit in turn is close to that; the plain lookup and the flash program store their words normally. None of the 380 saved contest READMEs has a processor that runs from the chip; two have a flash target (one states 500 to 714 kHz) (keyword search).
+ - **Advice:** if any version with the feeder is built, take this too: it is the cheapest answer to the known limit "reading a register with no turnaround above about 3 MHz". Compared with the learner (8.5 % and a guard) it answers faster,
+   but it does not learn: firmware would have to fill the table.
++
++### A message either counts or never happened (Dec 28 2026) works, optional chip change: 40-undo.patch (after 38)
++
++**Story:** the chip sends and checks a message's checksum itself. A good message is kept. A damaged one leaves no trace in memory, and one that the other side refuses is sent again,
++all on two instructions, `keep` and `undo`, without the processor in the chip.
++
++What is new in the chip: a bit-engine can send the next bit of a CRC unit's checksum (`out l0 sum`) and compare what arrives with it (`in l0 sum`, `jmp badsum`), so it knows on the clock
++of the last bit whether the message is good. `undo` empties that engine's queue and sets the memory channel back to where the last good message ended (register KEPT); `keep` moves KEPT on.
++Works for one sending and one receiving link at once (feeder channels 0 and 1).
++
++Measured in RTL simulation on 120 fresh made-up links (seed undoF: 67 to 400 ns a bit, 1 to 8 words, checksums of 5 to 16 bits, any polynomial, either bit order, answer on its own wire
++within a set time). A third of all messages is damaged or refused. A link passes if every message ends up in memory once, whole and in order, and every answer is right and in time:
++
++| | links right of 120 |
++|---|---|
++| this chip, sending and receiving at once, byte-engine kept busy with something else | 118 |
++| merged v0.1, receiving only, byte-engine does nothing else, reads the checksum after the last bit | 18 |
++| the same, reads it after the last word and lets the reflex table compare | 35 (53 with the better of the two for each link) |
++| merged v0.1, sending only | 118 |
++
++- The two failures of this chip are bit edges in sending, rounded to whole clocks. Merged v0.1 fails because the answer is due before its program knows it: at 1.7 to 3.3 us a bit its two programs pass 32 and 31 of 32.
++  Its runs were judged on the wires only, not on the memory, which favours it.
++- **The same message again** after a refusal starts after 283 ns (median, 167 to 433), by program after 1,517; the next message after 233 against 1,650.
++- **Limits:** receiving right down to 2 clocks a bit (23 of 24, 30 Mbit/s); sending from about 5 clocks a bit (22 of 24 at 5 to 8 clocks, 12 Mbit/s), below that the queue is not full again in time after an undo.
++  Checksums of 17 to 32 bits: 60 of 60. A message has to be shorter than the ring in memory. Two directions, not four: with all four channels the feeder nearly doubled.
++- **Control:** with HOLD off (the channels ignore keep and undo) 0 of 32.
++- **Proofs:** 68 hold: engine, CRC unit, feeder and top level do what the model does on every clock. They caught my first version mixing up HOLD and the lookup of patch 38; HOLD is now ignored while either channel looks up.
++- **Line codes:** NRZ, NRZI, Manchester and stuffing after 5 or 6 bits, also with stuffed bits inside the checksum, good and damaged.
++- **Planted faults:** 60, all in the new lines. The tests noticed 47. Four new tests came out of the rest (a word on its way at the moment of an undo or a keep, a half-sent word, a reset in the middle of everything) and notice 6 more;
++  the proofs notice the last 7, all in the CRC unit. The proofs do not cover the feeder's reset; the new test does.
++- **The chip's own tests:** 75 of 75.
++- **Fresh made-up protocols** (seeds undoM and fastUndoM, strict judge, now used): 400 of 440 (239 of 240 normal, 161 of 200 fast), the same ones as merged v0.1. The fast failures are nearly all bits below 33 ns.
++- **Cost:** +2.1 % cell area for the whole chip on top of patch 38 (466,697 to 476,422 um2), of which the feeder is 5,100. Longest path not worse (spare 4.54 to 4.84 ns before layout, reset fan-out left out).
++  Synthesis only, no layout, no gate-level test.
++- **Side finding:** merged v0.1 has no way to empty a queue in the middle of a program. After a broken-off message the old words stay in front of the new ones until software takes them out. `undo` works without the feeder too.
++- **Not new, and not ours alone as a story:** CAN, Ethernet and USB controllers do this as a matter of course. Intel's US 4,780,814 (serial channel with CRC and automatic acknowledge, expired by the page's own estimate) is close to the engine part,
++  Freescale's US 7,707,335 (a queue with a retry pointer, listed as active, read by summary) to KEPT. US 8,285,944 and US 8,024,495 were found by title only. In the contest **EdgeCommit (starkgit91) already tells a "transaction" story**: an SPI sensor
++  that repeats or advances its frame, depending on the clock count at which the reader stops. Sameerakhatoon's lanes answer a CRC verdict at a bit offset, in hardware, as `badsum` lets ours.
++  thomasgilbert481 repeats messages by firmware. None of the 380 saved READMEs has a programmable engine that takes back or repeats a message of any protocol after a checksum by itself (keyword search, so only a hint).
++- **Advice:** take it if a version with the feeder is built and the chip should be a full partner on a bus with checksums; it also covers most of the compiler thread's wish (a feeder that ends on an error, a checksum appended without firmware).
++  Not worth reopening the chip for on its own.
+diff --git a/verify/README.md b/verify/README.md
+index 54c8ef4..77cc0bd 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -20,6 +20,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `under/` | A second message in the length of the clock's pulses, which ordinary SPI and I2C devices do not notice | `python -m pytest under` | 10 s |
+ | `feeder/` | Made-up jobs that move words between memory and the queues, by the feeder or by firmware; its proofs are in `prove/` | `python feeder/jobs.py`, `python -m pytest feeder`, `python -m prove.alone OLD_SRC` | 1 min |
+ | `lookup/` | Devices whose answers come out of the chip's memory without software: registers, a flash memory (`boot.py`: a RISC-V processor runs its program from it), a code table | `python -m pytest lookup`, `python lookup/boot.py` | 20 s |
++| `undo/` | Made-up links with checksums and answers, a third of the messages damaged or refused: only good ones may stay, refused ones come again, without software | `python -m pytest undo`, `python undo/link.py --help` | 20 s |
+ | `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
+ | `silicon/` | Checks for a chip that comes back from the factory, through its SPI port alone; `faults.py` counts how many stuck gates they notice | `python -m pytest silicon`, `python silicon/checks.py FILE` | 1 min |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+diff --git a/verify/model/chip.py b/verify/model/chip.py
+index 1b44b54..5207a8f 100644
+--- a/verify/model/chip.py
++++ b/verify/model/chip.py
+@@ -239,26 +239,29 @@ class Chip:
+                   | (int(any(e.s.irq for e in self.engines) or any(self.feeder.done)) << 6) | (int(g.timer == 0xFFFF) << 7))
+         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+ 
+-        self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, heads, returned & by_feeder, data)
++        self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, heads, returned & by_feeder, data,
++                         tx_level=[f.level for f in self.tx], rx_level=[f.level for f in self.rx])
+ 
+         # engines and their FIFOs
+         taps = []
++        tx_sum, rx_sum = (self.crcs[0].sums()[i] | self.crcs[1].sums()[i] for i in (0, 1))
+         for k, e in enumerate(self.engines):
+             sel = e.cfg.in0 | (e.cfg.in1 << 5) | (e.cfg.in2 << 10) | (e.cfg.in3 << 15)
+             mine = a >> 5 == k
+             tx, rx = self.tx[k], self.rx[k]
+-            act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4)),
++            act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4), tx_sum >> k & 1, rx_sum >> k & 1),
+                          wr & mine, a & 31, b.data, (g.g_start >> k) & 1, (g.g_stop >> k) & 1)
+             answer = put >> k & 1
+-            tx.step((wr and mine and a & 31 == 12) or answer, data if answer else b.data, act.tx_pop, clear >> k & 1)
+-            rx.step(act.rx_push, act.rx_data, (rd and mine and a & 31 == 13) or take >> k & 1)
++            tx.step((wr and mine and a & 31 == 12) or answer, data if answer else b.data, act.tx_pop, clear >> k & 1 | act.undo & 1)
++            rx.step(act.rx_push, act.rx_data, (rd and mine and a & 31 == 13) or take >> k & 1, act.undo >> 1)
+             taps.append(act)
+         mask = lambda f: sum(f(t) << k for k, t in enumerate(taps))
++        self.feeder.said = tuple(mask(f) for f in (lambda t: t.keep & 1, lambda t: t.keep >> 1, lambda t: t.undo & 1, lambda t: t.undo >> 1))
+         for k, c in enumerate(self.crcs):
+             c.step((mask(lambda t: t.tx_crc[0]), mask(lambda t: t.tx_crc[1])),
+                    (mask(lambda t: t.rx_crc[0]), mask(lambda t: t.rx_crc[1])),
+                    mask(lambda t: t.crc_init_tx), mask(lambda t: t.crc_init_rx),
+-                   wr and a >> 3 == (CRC0, CRC1)[k] >> 3, a & 7, b.data)
++                   wr and a >> 3 == (CRC0, CRC1)[k] >> 3, a & 7, b.data, mask(lambda t: t.tx_sum), mask(lambda t: t.rx_sum))
+         box = a == MAILBOX
+         self.to_byte.step(wr and box and b.by_host, b.data, rd and box and not b.by_host)
+         self.to_host.step(wr and box and not b.by_host, b.data, rd and box and b.by_host)
+diff --git a/verify/model/engine.py b/verify/model/engine.py
+index fbf425a..e43b781 100644
+--- a/verify/model/engine.py
++++ b/verify/model/engine.py
+@@ -63,6 +63,7 @@ class State:
+     collision: int = 0
+     error: int = 0
+     irq: int = 0
++    bad_sum: int = 0        # a checksum bit was not as expected since the last CRCINIT rx
+     doorbell: int = 0
+     div: int = 1            # clocks to the next tick
+     frac: int = 0
+@@ -83,6 +84,8 @@ class Fifos:
+     tx_head: int = 0
+     tx_empty: int = 1
+     rx_full: int = 0
++    tx_sum: int = 0         # the next bit of the checksum, from the CRC units
++    rx_sum: int = 0
+ 
+ 
+ @dataclass
+@@ -95,6 +98,10 @@ class Actions:
+     crc_init_tx: int = 0
+     crc_init_rx: int = 0
+     resync: int = 0
++    tx_sum: int = 0             # a bit of the checksum was used
++    rx_sum: int = 0
++    keep: int = 0               # bit 0 for what was sent, bit 1 for what was received
++    undo: int = 0
+     events: int = 0             # flags raised in this clock: reflex, collision, error, IRQ
+ 
+ 
+@@ -264,6 +271,8 @@ class Engine:
+             true = pick(s.tx_cnt == 0, 1, 0)
+         elif cond == 10:
+             true = s.doorbell
++        elif cond == 11:
++            true = s.bad_sum
+         else:
+             true = 0
+         s.pc = pick(true ^ bit(instr, 12), instr & 63, self.next_pc())
+@@ -306,8 +315,9 @@ class Engine:
+             s.pc = self.next_pc()
+             return
+         # the next data bit, through the coder
++        checksum = instr & 1
+         if s.half == 0:
+-            if bit(cfg.shift, 10) and s.tx_cnt == 0:
++            if bit(cfg.shift, 10) & (checksum ^ 1) and s.tx_cnt == 0:
+                 if fifo.tx_empty:
+                     self.stalled()
+                     s.delay = 0             # starved: the same instruction again at the next tick
+@@ -316,7 +326,7 @@ class Engine:
+                 s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
+             if self.fixes:
+                 s.tx_wait, s.tx_timed = pick(s.tx_seen, self.gaps[0], s.tx_wait), s.tx_timed | s.tx_seen
+-            data = pick(bit(cfg.shift, 8), s.tsr & 1, s.tsr >> 15)
++            data = pick(checksum, fifo.tx_sum, pick(bit(cfg.shift, 8), s.tsr & 1, s.tsr >> 15))
+             ones_only = bit(cfg.code, 7)
+             limit = field_(cfg.code, 4, 3) + 1
+             stuffed = bit(cfg.code, 8) & pick(s.tx_run == limit, 1, 0)
+@@ -351,6 +361,10 @@ class Engine:
+             if self.fixes:
+                 s.delay = pick(s.tx_timed, s.tx_wait, s.delay)
+             return
++        if checksum:                                    # the shift register stays as it is
++            act.tx_sum = 1
++            s.pc = self.next_pc()
++            return
+         act.tx_crc = (bit(instr, 3), b)
+         s.tsr = pick(bit(cfg.shift, 8), s.tsr >> 1, (s.tsr << 1) & 0xFFFF)
+         s.tx_cnt = pick(s.tx_cnt == 0, 0, (s.tx_cnt - 1) & 31)
+@@ -398,6 +412,11 @@ class Engine:
+                 if self.fixes:
+                     s.delay = pick(s.rx_timed, s.rx_wait, s.delay)
+                 return
++        if instr & 1:                                   # a bit of the checksum: compared, not stored
++            act.rx_sum = 1
++            s.bad_sum = s.bad_sum | (b ^ fifo.rx_sum)
++            s.pc = self.next_pc()
++            return
+         # a data bit
+         s.rsr = pick(bit(cfg.shift, 9), (s.rsr >> 1) | (b << 15), ((s.rsr << 1) | b) & 0xFFFF)
+         s.rx_cnt = pick(s.rx_cnt == 31, 31, s.rx_cnt + 1)
+@@ -474,11 +493,17 @@ class Engine:
+                 s.rx_cnt = s.rsr = s.rx_run = 0
+         elif sub == 4:                                  # CRC init
+             act.crc_init_tx, act.crc_init_rx = bit(a, 0), bit(a, 1)
++            s.bad_sum = s.bad_sum & (bit(a, 1) ^ 1)
+         elif sub == 5:                                  # MODE
+             cfg.code = (cfg.code & (0xFFFF ^ 0x300)) | ((a & 3) << 8)
+             s.tx_run = s.rx_run = 0
+         elif sub == 6:                                  # HALT
+             s.run = 0
++        elif sub == 8:                                  # KEEP
++            act.keep = a & 3
++        elif sub == 9:                                  # UNDO
++            act.undo = a & 3
++            s.tx_cnt, s.rx_cnt = pick(bit(a, 0), 0, s.tx_cnt), pick(bit(a, 1), 0, s.rx_cnt)
+         s.pc = self.next_pc()
+ 
+     # -- registers -----------------------------------------------------------------------------
+diff --git a/verify/model/feeder.py b/verify/model/feeder.py
+index 75eaedb..c743343 100644
+--- a/verify/model/feeder.py
++++ b/verify/model/feeder.py
+@@ -32,6 +32,9 @@ class Feeder:
+     left: list = four()                     # 0 stands for 512
+     look: list = four()                     # a word from `eng` is an address in the ring, the answer goes to engine `to`
+     to: list = four()
++    keeps: list = field(default_factory=lambda: [0] * 2)    # HOLD, for channel 0 that sends and channel 1 that receives:
++    kept: list = field(default_factory=lambda: [0] * 2)     # where the last message that counts ended
++    said: tuple = (0, 0, 0, 0)              # what the engines said a clock ago: tx keep, rx keep, tx undo, rx undo
+     asked: tuple = (0, 0)                   # 1 for a question on its way, newest first, and whose answer it is
+     asked_to: tuple = (0, 0)
+     step_on: int = 0                        # the channel `resting` is still at the word just looked up
+@@ -58,6 +61,22 @@ class Feeder:
+         ask, q, _ = self.question(free, rx_avail, heads)
+         return ask << choose(self.eng, q), ask << choose(self.to, q), self.asked[1] << self.asked_to[1]
+ 
++    def told(self, k):
++        """(keep, undo) for channel 0 or 1"""
++        on, e = self.keeps[k] & (self.run[k] | self.done[k]) & ((self.look[0] | self.look[1]) ^ 1), self.eng[k]
++        return on & self.said[k] >> e & 1, on & self.said[2 + k] >> e & 1
++
++    def end(self, k, level):
++        """Where the message that is over ended. `level`: words in the engine's queue"""
++        flying = pick(self.phase >= DATA, pick(self.ch == k, 1, 0), 0)
++        rim, addr = changing(self.ring[k]), self.addr[k]
++        waiting = addr + choose(level, self.eng[k]) + flying if k else addr - choose(level, self.eng[k])
++        return (addr & (rim ^ 511)) | (waiting & rim)
++
++    def dropped(self):
++        """The word on its way belongs to a message that never happened."""
++        return pick(self.phase != PICK, sum(self.told(k)[1] & pick(self.ch == k, 1, 0) for k in (0, 1)), 0) & 1
++
+     def access(self, free, tx_space, rx_avail, heads):
+         """(req, we, addr, data, look, place) of this clock. `free`: neither the host nor the byte-engine wants the bus."""
+         ask, _, place = self.question(free, rx_avail, heads)
+@@ -68,7 +87,7 @@ class Feeder:
+         reading = self.phase == READ
+         at_queue = pick(reading, pick(to_mem, 1, 0), pick(to_mem, 0, 1))
+         moving = pick(reading, 1, pick(self.phase == WRITE, 1, 0))
+-        req = moving & free & pick(at_queue == 1, self.ready(self.ch, tx_space, rx_avail), 1)
++        req = moving & free & (self.dropped() ^ 1) & pick(at_queue == 1, self.ready(self.ch, tx_space, rx_avail), 1)
+         queue = 0x8000 | (choose(self.eng, self.ch) << 5) | pick(to_mem, RX, TX)
+         return req, pick(self.phase == WRITE, 1, 0), pick(at_queue == 1, queue, choose(self.addr, self.ch)), self.hold
+ 
+@@ -78,13 +97,16 @@ class Feeder:
+             busy = pick(self.phase != PICK, pick(self.ch == k, 1, 0), 0)
+             get = lambda f: choose(f, k)
+             return (get(self.eng) | (get(self.dir) << 2) | (get(self.endless) << 3) | (get(self.ring) << 4) | (get(self.run) << 7)
+-                    | (busy << 8) | (get(self.done) << 9) | (get(self.look) << 10) | (get(self.to) << 11))
+-        return choose(self.addr, k) if reg == 1 else choose(self.left, k) if reg == 2 else 0
++                    | (busy << 8) | (get(self.done) << 9) | (get(self.look) << 10) | (get(self.to) << 11) | (choose(self.keeps + [0, 0], k) << 13))
++        return choose(self.addr, k) if reg == 1 else choose(self.left, k) if reg == 2 else choose(self.kept + [0, 0], k)
+ 
+-    def step(self, write, a, v, free, tx_space, rx_avail, heads, returned, data):
++    def step(self, write, a, v, free, tx_space, rx_avail, heads, returned, data, says=(0, 0, 0, 0), tx_level=(0,) * 4, rx_level=(0,) * 4):
+         """`write`: register `a` is written with `v`; never on a clock when the feeder has the bus itself."""
+         ask, q, place = self.question(free, rx_avail, heads)
+         req, _, _, _ = self.moving(free & (ask ^ 1), tx_space, rx_avail)
++        news = [(*self.told(k), self.end(k, level)) for k, level in enumerate((tx_level, rx_level))]
++        again = (self.addr[0] - self.kept[0]) & changing(self.ring[0])
++        dropped, self.said = self.dropped(), says
+         if self.phase == PICK:
+             want = [choose(self.run, k) & (choose(self.look, k) ^ 1) & self.ready(k, tx_space, rx_avail) for k in ((self.ch + n) & 3 for n in range(1, 5))]
+             for n in range(CHANNELS):                   # the one after the last served goes first
+@@ -111,9 +133,16 @@ class Feeder:
+             self.addr = put(self.addr, after(choose(self.addr, self.ch), choose(self.ring, self.ch)))
+         elif ((choose(self.dir, self.ch) ^ 1) & (self.ready(self.ch, tx_space, rx_avail) ^ 1)) == 1:
+             self.phase = PICK                           # somebody else filled the queue: this word is read again later
++        if dropped == 1:
++            self.phase = PICK
+         self.asked, self.asked_to = (ask, self.asked[0]), (choose(self.to, q), self.asked_to[0])
+         moved_on = [pick(self.step_on == 1, pick(self.resting == k, after(x, r), x), x) for k, (x, r) in enumerate(zip(self.addr, self.ring))]
+         self.addr, self.step_on, self.resting = moved_on, 0, q ^ 1
++        for k, (keep, undo, end) in enumerate(news):
++            self.addr[k], self.kept[k] = pick(undo == 1, self.kept[k], self.addr[k]), pick(keep == 1, end, self.kept[k])
++            if k == 0:
++                self.run[0], self.done[0] = pick(undo == 1, 1, self.run[0]), pick(undo == 1, 0, self.done[0])
++                self.left[0] = pick(undo == 1, pick(self.endless[0] == 1, self.left[0], (self.left[0] + again) & 511), self.left[0])
+         if ask == 1:                                    # the old answer ends, the channel next door sends the rest of the new one
+             rest, endless, left, ring, to = q ^ 1, choose(self.endless, q), choose(self.left, q), choose(self.ring, q), choose(self.to, q)
+             if self.ch == rest:
+@@ -133,4 +162,7 @@ class Feeder:
+                 for f, value in (("eng", v & 3), ("dir", v >> 2 & 1), ("endless", v >> 3 & 1), ("ring", v >> 4 & 7), ("look", v >> 10 & 1), ("to", v >> 11 & 3)):
+                     new(f, 0, pick(on == 1, value, getattr(self, f)[k]))      # a stop leaves them alone
+                 new("addr", 1, v & 511)
++                if k < 2:
++                    self.keeps[k] = pick(hit(0), pick(on == 1, v >> 13 & 1, self.keeps[k]), self.keeps[k])
++                    self.kept[k] = pick(hit(1), v & 511, self.kept[k])
+                 new("left", 2, v & 511)
+diff --git a/verify/model/parts.py b/verify/model/parts.py
+index c7730bd..d0ae2f7 100644
+--- a/verify/model/parts.py
++++ b/verify/model/parts.py
+@@ -53,6 +53,7 @@ class Crc:
+     tap_v: int = 0
+     tap_bit: int = 0
+     tap_init: int = 0
++    tap_sum: int = 0        # the tap says: the first bit of the checksum has been used
+     feed: int = 0           # byte being fed, and bits left
+     feed_left: int = 0
+     left: int = 0           # places still to be searched
+@@ -62,8 +63,19 @@ class Crc:
+     def searching(self):
+         return pick(self.can_search & bit(self.cfg, 11) & (self.left != 0) & (self.crc != self.init), 1, 0) if self.can_search else 0
+ 
+-    def step(self, tx, rx, init_tx, init_rx, we=0, addr=0, data=0):
+-        """tx, rx: (valid, bit) of each engine as 4-bit masks; init_*: 4-bit masks."""
++    def first(self):
++        """The bit of the checksum that goes over the wire next"""
++        width = field_(self.cfg, 0, 5) + 1
++        return pick(bit(self.cfg, 5), self.crc & 1, (self.crc >> ((width - 1) & 31)) & 1)
++
++    def sums(self):
++        """What the engines see of it: 4-bit masks for sending and receiving. CFG bit 12 turns it over."""
++        c = self.cfg
++        mine = (bit(c, 6) & (self.first() ^ bit(c, 12))) << field_(c, 7, 2)
++        return pick(bit(c, 9), 0, mine), pick(bit(c, 9), mine, 0)
++
++    def step(self, tx, rx, init_tx, init_rx, we=0, addr=0, data=0, sum_tx=0, sum_rx=0):
++        """tx, rx: (valid, bit) of each engine as 4-bit masks; init_*, sum_*: 4-bit masks."""
+         c = self.cfg
+         width, reflected = field_(c, 0, 5) + 1, bit(c, 5)
+         tap = pick(self.tap_v, 1, 0)
+@@ -71,21 +83,22 @@ class Crc:
+         lsb_first = bit(c, 10)
+         search = self.searching
+         self.left = pick(search, (self.left - 1) & 0x3FFF, self.left) if self.can_search else 0
+-        b = pick(tap, self.tap_bit, pick(search, 0, pick(lsb_first, self.feed & 1, field_(self.feed, 7, 1))))
++        b = pick(tap, pick(self.tap_sum, self.first(), self.tap_bit), pick(search, 0, pick(lsb_first, self.feed & 1, field_(self.feed, 7, 1))))
+         after = crc_bit(self.crc, b, width, self.poly, reflected)
+         self.crc = pick(self.tap_init, self.init & (((1 << width) - 1) & MASK32), pick(tap | feeding | search, after, self.crc))
+         self.feed = pick(feeding, pick(lsb_first, self.feed >> 1, (self.feed << 1) & 255), self.feed)
+         self.feed_left = pick(feeding, (self.feed_left - 1) & 15, self.feed_left)
+         # the tap reaches the register one clock later
+         eng, on, from_rx = field_(c, 7, 2), bit(c, 6), bit(c, 9)
+-        self.tap_v = on & bit(pick(from_rx, rx[0], tx[0]), eng)
++        self.tap_v = on & bit(pick(from_rx, rx[0] | sum_rx, tx[0] | sum_tx), eng)
++        self.tap_sum = bit(pick(from_rx, sum_rx, sum_tx), eng)
+         self.tap_bit = bit(pick(from_rx, rx[1], tx[1]), eng)
+         self.tap_init = on & bit(pick(from_rx, init_rx, init_tx), eng)
+         if we:
+             low = lambda v: (v & 0xFFFF0000) | data
+             high = lambda v: (v & 0xFFFF) | (data << 16)
+             if addr == 0:
+-                self.cfg = data & (0xFFF if self.can_search else 0x7FF)
++                self.cfg = data & (0x1FFF if self.can_search else 0x17FF)
+             elif addr == 1:
+                 self.poly = low(self.poly)
+             elif addr == 2:
+diff --git a/verify/mutate/braavos.toml b/verify/mutate/braavos.toml
+index c52ff5a..c93bf9d 100644
+--- a/verify/mutate/braavos.toml
++++ b/verify/mutate/braavos.toml
+@@ -76,3 +76,10 @@ cwd = "{verify}"
+ commands = ["{python} -m pytest -q -x -p no:cacheprovider feeder"]
+ failed = '^FAILED|^ERROR'
+ limit = 300
++
++[layers.undo]
++title = "Links whose bad messages leave no trace"
++cwd = "{verify}"
++commands = ["{python} -m pytest -q -x -p no:cacheprovider undo"]
++failed = '^FAILED|^ERROR'
++limit = 300
+diff --git a/verify/prove/engine.py b/verify/prove/engine.py
+index 66a1057..ecfb1e6 100644
+--- a/verify/prove/engine.py
++++ b/verify/prove/engine.py
+@@ -18,7 +18,7 @@ STATE = {"run": "run", "pc": "pc", "delay": "dly_cnt", "half": "phase", "held_bi
+          "held_stuff": "m_stuff", "first_half": "man_s0", "x": "x_reg", "y": "y_reg", "tsr": "tsr",
+          "rsr": "rsr", "tx_cnt": "tx_cnt", "rx_cnt": "rx_cnt", "lanes": "lane_val", "tx_run": "tx_run",
+          "rx_run": "rx_run", "tx_last": "tx_last", "rx_last": "rx_last", "rx_level": "rx_prev",
+-         "hit": "rflx_hit", "hit_value": "rflx_val", "collision": "coll", "error": "err", "irq": "irq_f",
++         "hit": "rflx_hit", "hit_value": "rflx_val", "collision": "coll", "error": "err", "irq": "irq_f", "bad_sum": "sum_bad",
+          "doorbell": "doorbell", "div": "div_cnt", "frac": "frac_acc", "lin_d": "lane_d"}
+ # registers that a477263 does not have
+ ADDED = {f"{d}_{n}": f"{d}_{n}" for d in ("tx", "rx") for n in ("gap", "wait", "seen", "timed")}
+@@ -58,7 +58,7 @@ def state_pairs(m, regs):
+ 
+ def fifos(r):
+     i = r.inputs
+-    return M.Fifos(Sym(i["u_txf.rdata"]), Sym(i["u_txf.empty"]), Sym(i["u_rxf.full"]))
++    return M.Fifos(Sym(i["u_txf.rdata"]), Sym(i["u_txf.empty"]), Sym(i["u_rxf.full"]), Sym(i["tx_sum"]), Sym(i["rx_sum"]))
+ 
+ 
+ QUIET = {"rst": 0, "csr_we": 0, "g_start": 0, "g_stop": 0}
+@@ -83,7 +83,9 @@ def execute(src, fixes, case):
+             ("tx_crc_v", a.tx_crc[0], out["tx_crc_v"]), ("rx_crc_v", a.rx_crc[0], out["rx_crc_v"]),
+             ("tx_crc_bit", Sym.of(a.tx_crc[1]) & a.tx_crc[0], out["tx_crc_bit"] & out["tx_crc_v"]),
+             ("rx_crc_bit", Sym.of(a.rx_crc[1]) & a.rx_crc[0], out["rx_crc_bit"] & out["rx_crc_v"]),
+-            ("crc_init_tx", a.crc_init_tx, out["crc_init_tx"]), ("crc_init_rx", a.crc_init_rx, out["crc_init_rx"])]
++            ("crc_init_tx", a.crc_init_tx, out["crc_init_tx"]), ("crc_init_rx", a.crc_init_rx, out["crc_init_rx"]),
++            ("tx_sum", a.tx_sum, out["tx_sum_v"]), ("rx_sum", a.rx_sum, out["rx_sum_v"]),
++            ("keep", a.keep, z3.Concat(out["rx_keep"], out["tx_keep"])), ("undo", a.undo, z3.Concat(out["rx_undo"], out["tx_undo"]))]
+     return check_paths(run, assume)
+ 
+ 
+@@ -130,11 +132,13 @@ def wires_and_reads(src, fixes):
+     n = check_paths(run, lv("u_txf") + lv("u_rxf"))
+     # the program's outputs do not depend on register traffic, and the FIFO strobes are what the map says
+     for name in ("tx_crc_v", "tx_crc_bit", "rx_crc_v", "rx_crc_bit", "crc_init_tx", "crc_init_rx",
++                 "tx_sum_v", "rx_sum_v", "tx_keep", "rx_keep", "tx_undo", "rx_undo",
+                  "u_txf.pop", "u_rxf.push", "u_rxf.wdata"):
+         valid(o[name] == r.subst(o[name], QUIET))
+     valid(z3.And(o["u_txf.push"] == z3.If(z3.Or(i["tx_put"] == 1, z3.And(i["csr_we"] == 1, i["csr_addr"] == 12)), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
+                  o["u_txf.wdata"] == z3.If(i["tx_put"] == 1, i["tx_answer"], i["csr_wdata"]),
+-                 o["u_txf.clear"] == i["tx_clear"], o["u_rxf.clear"] == 0, o["rx_head"] == z3.Extract(8, 0, i["u_rxf.rdata"]),
++                 o["u_txf.clear"] == i["tx_clear"] | o["tx_undo"], o["u_rxf.clear"] == o["rx_undo"],
++                 o["tx_level"] == i["u_txf.level"], o["rx_level"] == i["u_rxf.level"], o["rx_head"] == z3.Extract(8, 0, i["u_rxf.rdata"]),
+                  o["u_rxf.pop"] == z3.If(z3.Or(i["rx_take"] == 1, z3.And(i["csr_re"] == 1, i["csr_addr"] == 13)), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
+                  o["rx_avail"] == ~i["u_rxf.empty"], o["tx_space"] == ~i["u_txf.full"],
+                  o["lane_in_sel"] == z3.Concat(*(r.state[f"cfg_in{k}"] for k in (3, 2, 1, 0)))))
+diff --git a/verify/prove/parts.py b/verify/prove/parts.py
+index db65551..f07d613 100644
+--- a/verify/prove/parts.py
++++ b/verify/prove/parts.py
+@@ -82,7 +82,7 @@ def _generic(src, module, cls, regs, step, assume=(), extra=None, lists=(), para
+ def crc(src, off=False, without=False):
+     """`off`: a unit that can search, against the model of one that can't, as long as nobody switches the search on.
+     `without`: the unit built without the search (CRC0)."""
+-    regs = dict(cfg="cfg", poly="poly", init="init", crc="crc", tap_v="tap_v", tap_bit="tap_bit", tap_init="tap_ini",
++    regs = dict(cfg="cfg", poly="poly", init="init", crc="crc", tap_v="tap_v", tap_bit="tap_bit", tap_init="tap_ini", tap_sum="tap_sum",
+                 feed="feed_sr", feed_left="feed_cnt")
+     cls, where, params = Crc, (), ()
+     if without:
+@@ -94,8 +94,8 @@ def crc(src, off=False, without=False):
+         else:
+             regs["left"], cls = "left", functools.partial(Crc, can_search=1)
+     return _generic(src, "braavos_crc", cls, regs, lambda m, i: m.step(
+-        (i["tx_v"], i["tx_bit"]), (i["rx_v"], i["rx_bit"]), i["init_tx"], i["init_rx"], i["csr_we"], i["csr_addr"], i["csr_wdata"]), where,
+-        extra=lambda m, r: [("read", m.read(Sym(r.inputs["csr_addr"])), r.outputs["csr_rdata"])], params=params)
++        (i["tx_v"], i["tx_bit"]), (i["rx_v"], i["rx_bit"]), i["init_tx"], i["init_rx"], i["csr_we"], i["csr_addr"], i["csr_wdata"], i["tx_sum_v"], i["rx_sum_v"]), where,
++        extra=lambda m, r: [("read", m.read(Sym(r.inputs["csr_addr"])), r.outputs["csr_rdata"]), ("tx_sum", m.sums()[0], r.outputs["tx_sum"]), ("rx_sum", m.sums()[1], r.outputs["rx_sum"])], params=params)
+ 
+ 
+ BYTE_REGS = dict(phase="state", pc="pc", ir="ir", r="r", z="fz", c="fc", n="fn", dest="ld_rd", req="bus_req", we="bus_we",
+@@ -127,6 +127,8 @@ OPS = "ALU ADDI LDI LUI LD ST IN OUT B JAL JR WAITEV CMPI ANDI SHI HALT/NOP".spl
+ 
+ FEEDER = dict(run="run", done="fin", endless="endless", dir="dir", eng="eng", ring="ring", addr="addr", left="left", look="look", to="to")
+ 
++SAID = ("tkeep", "rkeep", "tundo", "rundo")
++
+ 
+ def feeder(src, phase):
+     """It does what the model does on every clock, and what the top level counts on: it asks only for a free bus, and only
+@@ -141,7 +143,8 @@ def feeder(src, phase):
+     def run():
+         m = Feeder(**{f: [Sym(x) for x in v] for f, v in cells(s).items()}, phase=phase, ch=Sym(s["ch"]), hold=Sym(s["hold"]),
+                    asked=(Sym(s["ask1"]), Sym(s["ask2"])), asked_to=(Sym(s["to1"]), Sym(s["to2"])),
+-                   step_on=Sym(s["step1"]), resting=Sym(s["rest1"]))
++                   step_on=Sym(s["step1"]), resting=Sym(s["rest1"]), said=tuple(Sym(s[x]) for x in SAID),
++                   keeps=[Sym(bits(s, "keeps", k)) for k in (0, 1)], kept=[Sym(s["kept0"]), Sym(s["kept1"])])
+         heads = [field_(i["rx_head"], 9 * k, 9) for k in range(4)]
+         take, clear, put = m.shortcuts(i["bus_free"], i["rx_avail"], heads)
+         req, we, addr, data, look, place = m.access(i["bus_free"], i["tx_space"], i["rx_avail"], heads)
+@@ -150,7 +153,10 @@ def feeder(src, phase):
+                ("look", look, o["look_req"]), ("place", pick(look == 1, place, 0), z3.If(o["look_req"] == 1, o["look_addr"], 0)),
+                ("take", take, o["rx_take"]), ("clear", clear, o["tx_clear"]), ("put", put, o["tx_put"])]
+         out.append(("addr", pick(req == 1, addr, 0), z3.If(o["bus_req"] == 1, o["bus_addr"], 0)))
+-        m.step(i["csr_we"], i["csr_addr"], i["csr_wdata"], i["bus_free"], i["tx_space"], i["rx_avail"], heads, i["bus_rvalid"], i["bus_rdata"])
++        m.step(i["csr_we"], i["csr_addr"], i["csr_wdata"], i["bus_free"], i["tx_space"], i["rx_avail"], heads, i["bus_rvalid"], i["bus_rdata"],
++               tuple(i[x] for x in ("tx_keep", "rx_keep", "tx_undo", "rx_undo")), *([field_(i[x], 3 * k, 3) for k in range(4)] for x in ("tx_level", "rx_level")))
++        out += [(x, m.said[k], r.next[x]) for k, x in enumerate(SAID)]
++        out += [("kept0", m.kept[0], r.next["kept0"]), ("kept1", m.kept[1], r.next["kept1"])] + [(f"keeps{k}", m.keeps[k], bits(r.next, "keeps", k)) for k in (0, 1)]
+         out += [("phase", m.phase, r.next["state"]), ("ch", m.ch, r.next["ch"]), ("hold", m.hold, r.next["hold"]),
+                 ("ask1", m.asked[0], r.next["ask1"]), ("ask2", m.asked[1], r.next["ask2"]), ("to2", m.asked_to[1], r.next["to2"]),
+                 ("step1", m.step_on, r.next["step1"]), ("rest1", pick(m.step_on == 1, m.resting, 0), z3.If(r.next["step1"] == 1, r.next["rest1"], 0)),
+diff --git a/verify/prove/top.py b/verify/prove/top.py
+index 193de91..50aa254 100644
+--- a/verify/prove/top.py
++++ b/verify/prove/top.py
+@@ -90,6 +90,8 @@ def glue(src, lo, hi):
+             ("feeder avail", sum(eng(k, "rx_avail") << k for k in range(4)), o["u_feed.rx_avail"]),
+             ("feeder we", wr & is_(a >> 4, C.FEEDER >> 4), o["u_feed.csr_we"]), ("feeder reg", a & 15, o["u_feed.csr_addr"]),
+             ("feeder wdata", b.data, o["u_feed.csr_wdata"]), ("feeder heads", sum(eng(k, "rx_head") << 9 * k for k in range(4)), o["u_feed.rx_head"]),
++            *((f"feeder {n}", sum(eng(k, n) << w * k for k in range(4)), o[f"u_feed.{n}"]) for n, w in
++              (("tx_keep", 1), ("rx_keep", 1), ("tx_undo", 1), ("rx_undo", 1), ("tx_level", 3), ("rx_level", 3))),
+             ("byte grant", byte.req & (host.req ^ 1), o["u_be.bus_gnt"]), ("byte run", g.byte_run, o["u_be.run"]),
+             ("byte reset", g.byte_reset, o["u_be.rst"]), ("events", events, o["u_be.events"]),
+             ("to_byte push", wr & box & b.by_host, o["u_h2b.push"]), ("to_byte pop", rd & box & (b.by_host ^ 1), o["u_h2b.pop"]),
+@@ -109,6 +111,8 @@ def glue(src, lo, hi):
+                 (e + "g_start", (g.g_start >> k) & 1, o[e + "g_start"]), (e + "g_stop", (g.g_stop >> k) & 1, o[e + "g_stop"]),
+                 (e + "rx_take", i["u_feed.rx_take"] >> k & 1, o[e + "rx_take"]), (e + "tx_clear", i["u_feed.tx_clear"] >> k & 1, o[e + "tx_clear"]),
+                 (e + "tx_put", i["u_feed.tx_put"] >> k & 1, o[e + "tx_put"]), (e + "tx_answer", data, o[e + "tx_answer"]),
++                (e + "tx_sum", (i["u_crc0.tx_sum"] | i["u_crc1.tx_sum"]) >> k & 1, o[e + "tx_sum"]),
++                (e + "rx_sum", (i["u_crc0.rx_sum"] | i["u_crc1.rx_sum"]) >> k & 1, o[e + "rx_sum"]),
+                 (f"store {k} we", b.writes_program(k), o[f"g_store_{k}_.u_store.we"]),
+                 (f"store {k} waddr", b.addr & 31, o[f"g_store_{k}_.u_store.waddr"]),
+                 (f"store {k} wdata", b.data, o[f"g_store_{k}_.u_store.wdata"]),
+@@ -118,7 +122,8 @@ def glue(src, lo, hi):
+             out_pairs += [(c + "csr_we", wr & is_(a >> 3, (C.CRC0, C.CRC1)[k] >> 3), o[c + "csr_we"]),
+                           (c + "csr_addr", a & 7, o[c + "csr_addr"]), (c + "csr_wdata", b.data, o[c + "csr_wdata"])]
+             for p, q in (("tx_v", "tx_crc_v"), ("tx_bit", "tx_crc_bit"), ("rx_v", "rx_crc_v"), ("rx_bit", "rx_crc_bit"),
+-                         ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx")):
++                         ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx"),
++                         ("tx_sum_v", "tx_sum_v"), ("rx_sum_v", "rx_sum_v")):
+                 out_pairs.append((c + p, sum(eng(k2, q) << k2 for k2 in range(4)), o[c + p]))
+         word = C.choose([i[f"g_store_{k}_.u_store.rdata"] for k in range(4)], g.store_addr >> 5)
+         g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"])
+diff --git a/verify/spec/test_spec.py b/verify/spec/test_spec.py
+index 9d59b0b..377a4fa 100644
+--- a/verify/spec/test_spec.py
++++ b/verify/spec/test_spec.py
+@@ -106,7 +106,7 @@ def test_bit_assembler_takes_every_word_back():
+             want &= ~0xFF
+         elif op in ("pull", "push"):
+             want &= ~0xE
+-        elif op in ("crcinit", "mode"):
++        elif op in ("crcinit", "mode", "keep", "undo"):
+             want &= ~0xC
+         elif op in ("irq", "halt", "nop"):
+             want &= ~0xF
+@@ -156,5 +156,5 @@ def test_writable_fields(chip):
+             if not FIXES:
+                 want &= {"SSCFG": 7}.get(r.name, 0xFFFF)
+             if r.name == "CFG" and r.port >> 3 == R.CRC0 >> 3 or r.name == "CFG" and not SEARCH:
+-                want &= 0x7FF                                   # only the second checksum unit can search
++                want &= ~0x800                                  # only the second checksum unit can search
+             assert got == want, (r.name, r.index, hex(v), hex(got))
+diff --git a/verify/undo/conftest.py b/verify/undo/conftest.py
+new file mode 100644
+index 0000000..f349cfa
+--- /dev/null
++++ b/verify/undo/conftest.py
+@@ -0,0 +1,5 @@
++import os
++import sys
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [HERE, os.path.join(HERE, ".."), os.path.join(HERE, "..", "fuzz")]
+diff --git a/verify/undo/link.py b/verify/undo/link.py
+new file mode 100644
+index 0000000..0bc6853
+--- /dev/null
++++ b/verify/undo/link.py
+@@ -0,0 +1,514 @@
++"""python undo/link.py [--seeds N] [--first S] [--by undo|after|during]: made-up links on which every message has a checksum and an answer.
++
++A message is a start bit, 1 to 8 words of 16 bits and a checksum. The receiver answers on a wire of its own, a given number of bits after
++the last one: 0 1 if the checksum is right, 0 0 if it is not, and then the same message comes again. The chip receives on one such link
++and sends on another, both at once; the other ends are a few lines of Python that damage every third message or refuse it.
++
++`undo`    the engine checks the checksum itself, and keeps or undoes the message; two feeder channels move the words; the byte-engine stops
++`after`   merged v0.1: the byte-engine moves the words, reads the CRC unit after the last bit and rings the doorbell
++`during`  merged v0.1: it reads the CRC unit after the last word and tells the reflex table what checksum to expect"""
++
++import argparse
++import multiprocessing
++import os
++import random
++import sys
++from dataclasses import dataclass
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "fuzz")]
++
++from design import CHIP, TOP  # noqa: E402
++from lib.board import CLOCK_NS, Board, R  # noqa: E402
++from braavos.bitasm import assemble  # noqa: E402
++from braavos.byteasm import assemble as basm  # noqa: E402
++
++FEED, HOLD, RUN, ENDLESS, TO_MEMORY = 0xC0, 0x2000, 0x80, 8, 4
++OUT, IN = 128, 256                                      # places in memory: messages to send, messages received
++UIO = dict(data_in=0, answer_out=1, data_out=2, answer_in=3)
++
++
++@dataclass
++class Link:
++    bit: float                                          # ns
++    words: int
++    lsb: bool
++    width: int
++    poly: int
++    init: int
++    invert: bool
++    gap: float                                          # from the last bit to the answer, in bits
++
++    @property
++    def mask(self):
++        return (1 << self.width) - 1
++
++    def crc(self, bits):
++        """The checksum as it goes over the wire, first bit first"""
++        c = self.init
++        for b in bits:
++            top = c & 1 if self.lsb else c >> self.width - 1
++            c = c >> 1 if self.lsb else c << 1 & self.mask
++            c ^= self.poly * (top ^ b)
++        order = range(self.width) if self.lsb else range(self.width - 1, -1, -1)
++        return [c >> i & 1 ^ self.invert for i in order]
++
++    def bits(self, words):
++        data = [w >> (i if self.lsb else 15 - i) & 1 for w in words for i in range(16)]
++        return data + self.crc(data)
++
++    @property
++    def cfg(self):
++        return self.width - 1 | self.lsb << 5 | 0x40 | self.invert << 12
++
++
++def draw(rng, bits=(4, 24), width=(5, 16)):
++    lsb, w = rng.random() < 0.5, rng.randint(*width)
++    poly = rng.getrandbits(w) | (1 << w - 1 if lsb else 1)
++    return Link(rng.uniform(*bits) * CLOCK_NS, rng.randint(1, 8), lsb, w, poly, rng.choice((0, (1 << w) - 1, rng.getrandbits(w))),
++                rng.random() < 0.5, rng.choice((1, 1.5, 2, 3)))
++
++
++def pace(link):
++    """(ticks to a bit, DIV_INT, DIV_FRAC)"""
++    ticks = 4 if link.bit >= 8 * CLOCK_NS else 2
++    clocks = round(link.bit / CLOCK_NS / ticks * 256)
++    return ticks, clocks >> 8, clocks & 255
++
++
++def nops(n):
++    out = ""
++    while n > 0:
++        k = min(n, 8)
++        out, n = out + f"nop [{k - 1}]\n", n - k
++    return out
++
++
++# ---- receiving: l0 the message, l1 the answer. Samples are in the middle of a bit, the start bit gives the time
++def receiver(link, by):
++    q, *_ = pace(link)
++    n, hold = 16 * link.words, f"[{q - 2}]" if q > 2 else ""
++    wait = round((link.gap - 0.5) * q) - 1              # ticks to the answer after the one that decides
++    zero, no, one = f"set l1=0 [{q - 1}]\n", f"set l1=0 [{2 * q - 1}]\n", f"set l1=1 [{q - 1}]\n"
++    head = f"wait fall l0 resync\ncrcinit rx\n{nops(q * 3 // 2 - 2)}"
++    if by == "undo":
++        return assemble(f"""
++        .wrap_target
++start:  ld x {n - 1}
++        ld y {link.width - 1}
++        {head}
++a:      in l0 crc {hold}
++        jmp x-- a
++c:      in l0 sum {hold}
++        jmp y-- c
++        jmp badsum bad
++        {nops(wait)}
++        {zero}
++        {one}
++        keep rx
++        irq
++        jmp start
++bad:    {nops(wait)}
++        {no}
++        set l1=1
++        undo rx
++        .wrap""")
++    if by == "after":
++        return assemble(f"""
++        .wrap_target
++start:  ld x {n + link.width - 2}
++        {head}
++a:      in l0 crc {hold}
++        jmp x-- a
++        in l0 crc
++        irq
++        {nops(q - 2 + wait)}
++        jmp doorbell good
++        {no}
++        set l1=1
++        jmp more
++good:   {zero}
++        {one}
++more:   clr rx
++        .wrap""")
++    if link.width <= 8:
++        return assemble(f"""
++        .wrap_target
++start:  ld x {n - 2}
++        ld y {link.width - 1}
++        {head}
++a:      in l0 crc {hold}
++        jmp x-- a
++        in l0 crc
++        irq {f"[{q - 2}]" if q > 2 else ""}
++c:      in l0 {hold}
++        jmp y-- c
++        {nops(wait)}
++        jmp reflex good
++        {no}
++        set l1=1
++        jmp more
++good:   {zero}
++        {one}
++more:   clr rx reflex
++        .wrap""")
++    if q == 2:
++        return None                                     # no time between two bits to look at the first half
++    return second_half(link, head, hold, n, wait, zero, no, one)
++
++
++def second_half(link, head, hold, n, wait, zero, no, one):
++    """A checksum of 9 to 16 bits: the reflex table sees 8 at a time"""
++    return assemble(f"""
++        .wrap_target
++start:  ld x {n - 2}
++        ld y 6
++        {head}
++a:      in l0 crc {hold}
++        jmp x-- a
++        in l0 crc
++        irq [2]
++c:      in l0 {hold}
++        jmp y-- c
++        in l0
++        ld y {link.width - 9}
++        jmp !reflex bad
++        clr {"rx " * link.lsb}reflex
++d:      in l0 {hold}
++        jmp y-- d
++e:      {nops(wait)}
++        jmp reflex good
++        {no}
++        set l1=1
++        jmp more
++bad:    nop [2]                         ; as long as the other half would take
++        jmp y-- bad
++        jmp e
++good:   {zero}
++        {one}
++more:   clr rx reflex
++        .wrap""")
++
++
++def residue(link):
++    """What the CRC unit holds after a good message with its checksum"""
++    c, bits = link.init, link.bits([0] * link.words)
++    for b in bits:
++        top = c & 1 if link.lsb else c >> link.width - 1
++        c = (c >> 1 if link.lsb else c << 1 & link.mask) ^ link.poly * (top ^ b)
++    return c
++
++
++E1 = 32                                                 # registers of the receiving engine
++
++
++def reading(link, by):
++    """The byte-engine puts the words into memory and has its say about the checksum. Which messages count it does not even note down."""
++    crc, flags = R.CRC1 + 5, E1 + R.E_FLAGS
++    if by == "after":
++        setup = f"li r6, {residue(link)}\nli r7, 0x100\nli r2, 0x200"
++        decide = f"in r5, {crc}\nsub r5, r6\nbne no\nout r7, {flags}\nno:"
++    else:
++        low, slot = min(link.width, 8), E1 + R.E_REFLEX
++        rest = link.width - low
++        setup = f"li r6, {link.mask}\nli r7, {(1 << low) - 1 << 8}\nli r3, {((1 << rest) - 1 if link.lsb else 255) << 8}\nldi r2, 255"   # r2: matches nothing, so that no data byte is taken for the checksum
++        first, second = ("andi r5, 255", "shri r4, 8") if link.lsb else (f"shri r5, {rest}", f"andi r4, {(1 << rest) - 1}")
++        if not link.lsb:                                # the last 8 bits, whether they were looked at before or not
++            second = "andi r4, 255"
++        both = f"mov r4, r5\n{first}\nor r5, r7\nout r5, {slot}\n{second}\nor r4, r3\nout r4, {slot + 2}"
++        decide = f"in r5, {crc}\n{'xor r5, r6' * link.invert}\n{both if rest else f'or r5, r7{chr(10)}out r5, {slot}'}"
++    return basm(f"""
++        {setup}
++        li r1, {IN}
++loop:   waitev 0x42
++        in r4, {flags}
++        andi r4, 8
++        bne end
++        in r4, {E1 + R.E_RXFIFO}
++        st r4, [r1+0]
++        addi r1, r1, 1
++        {f"out r2, {flags}" if by == "after" else f"out r2, {E1 + R.E_REFLEX}{chr(10)}out r2, {E1 + R.E_REFLEX + 2}"}
++        b loop
++end:    {decide}
++        ldi r4, 8
++        out r4, {flags}
++        li r1, {IN}
++        b loop""")[0]
++
++
++# ---- sending: l0 the message, l1 the answer
++def sender(link):
++    q, *_ = pace(link)
++    hold = f"[{q - 2}]" if q > 2 else ""
++    return assemble(f"""
++        .wrap_target
++start:  ld x {16 * link.words - 1}
++        ld y {link.width - 1}
++        crcinit tx
++        wait txavail
++        out l0 0 [{q - 1}]
++a:      out l0 tsr crc {hold}
++        jmp x-- a
++c:      out l0 sum {hold}
++        jmp y-- c
++        set l0=1
++        wait fall l1 resync
++        nop [{q * 3 // 2 - 2}]
++        jmp pin l1 good
++        undo tx
++        jmp start
++good:   keep tx
++        .wrap""")
++
++
++def firmware_sender(link, count):
++    """The checksum is in memory behind the words. IRQ: the next message please, a word: the same again."""
++    q, *_ = pace(link)
++    n = 16 * link.words + link.width
++    engine = assemble(f"""
++        .wrap_target
++        ld x {n - 1}
++        pull block
++        out l0 0 [{q - 1}]
++a:      out l0 tsr {f"[{q - 2}]" if q > 2 else ""}
++        jmp x-- a
++        set l0=1
++        wait fall l1 resync
++        nop [{q * 3 // 2 - 2}]
++        jmp pin l1 good
++        push
++        jmp 0
++good:   irq
++        .wrap""")
++    code = basm(f"""
++        li r2, {OUT}
++        ldi r6, {count}
++next:   mov r1, r2
++        ldi r3, {link.words + 1}
++fill:   in r4, {R.E_STATUS}
++        andi r4, 0x40
++        bne fill
++        ld r5, [r1+0]
++        out r5, {R.E_TXFIFO}
++        addi r1, r1, 1
++        addi r3, r3, -1
++        bne fill
++hear:   in r4, {R.E_STATUS}
++        andi r4, 0x28
++        beq hear
++        andi r4, 8
++        beq bad
++        out r4, {R.E_FLAGS}
++        addi r2, r2, {link.words + 1}
++        addi r6, r6, -1
++        bne next
++        halt
++bad:    in r4, {R.E_RXFIFO}
++        b next""")[0]
++    return engine, code
++
++
++BUSY = """
++        li r1, 60
++again:  ld r2, [r1+1]
++        addi r2, r2, 1
++        st r2, [r1+1]
++        in r3, 0xB8
++        out r3, 0xBF
++        b again"""                                      # a byte-engine that wants the bus all the time
++
++
++class Wrong(Exception):
++    pass
++
++
++# ---- the other ends: generators that yield the level of their wire and get (ns, level of the chip's wire) for the next clock
++def talker(link, messages, rng, note, spoil=1 / 3):
++    """Sends the messages, some of them damaged, and listens to the answers. The chip has 5 clocks for its flip-flops."""
++    now, heard = yield 1
++    T, start = link.bit, now + 700 * CLOCK_NS + 5 * link.bit      # the start of the engines takes the host 400 clocks
++    for k, words in enumerate(messages):
++        while True:
++            bits = link.bits(words)
++            if rng.random() < spoil:
++                for i in rng.sample(range(len(bits)), rng.choice((1, 1, 2, 3))):
++                    bits[i] ^= 1
++            data = [sum(b << (i if link.lsb else 15 - i) for i, b in enumerate(bits[16 * w:16 * w + 16])) for w in range(link.words)]
++            good = link.bits(data) == bits
++            wave, end = [0] + bits, start + T * (1 + len(bits))
++            while now < end:
++                now, heard = yield wave[max(0, int((now - start) / T))] if now >= start else 1
++                if not heard:
++                    raise Wrong(f"message {k}: an answer before the end")
++            due = end + link.gap * T
++            while heard and now < due + T / 4 + 5 * CLOCK_NS:
++                now, heard = yield 1
++            if heard or now < due - T / 4:
++                raise Wrong(f"message {k}: answer {'too late' if heard else 'too early'}")
++            for at, level in ((0.5, 0), (1.5, int(good)), (2.5, 1)):
++                while now < due + at * T + 2 * CLOCK_NS:
++                    now, heard = yield 1
++                if heard != level:
++                    raise Wrong(f"message {k}: answered {'yes' if at == 1.5 and heard else 'no'} instead of {'yes' if good else 'no'}")
++            note.append((data, good))
++            start = now + rng.uniform(4, 9) * T
++            if good:
++                break
++    while True:
++        now, heard = yield 1
++
++
++def listener(link, messages, rng, delays, refuse=1 / 3):
++    """Takes the messages, refuses some of them, and looks at every bit three times."""
++    T, answered = link.bit, None
++    now, heard = yield 1
++    for k, words in enumerate(messages):
++        want = link.bits(words)
++        while True:
++            limit = now + 60 * T + 12000                # the first comes when the host has started the engines
++            while heard:
++                now, heard = yield 1
++                if now > limit:
++                    raise Wrong(f"sent message {k}: does not come")
++            start = now
++            if answered:
++                delays.append((answered[1], start - answered[0]))
++            for i, b in enumerate([0] + want + [1]):
++                for part in (min(T / 2, max(T / 4, 2.1 * CLOCK_NS)), T / 2, T - min(T / 2, max(T / 4, 2.1 * CLOCK_NS))):    # an edge falls on a whole clock
++                    while now < start + i * T + part:
++                        now, heard = yield 1
++                    if heard != b:
++                        raise Wrong(f"sent message {k}: bit {i}")
++            good = rng.random() >= refuse
++            begin = now + rng.uniform(0.5, 3) * T
++            while now < begin + 2 * T:
++                now, heard = yield 1 if now < begin else 0 if now < begin + T else int(good)
++                if not heard:
++                    raise Wrong(f"sent message {k}: does not wait for the answer")
++            answered = now, good
++            if good:
++                break
++    limit = now + 40 * T
++    while now < limit:
++        now, heard = yield 1
++        if not heard:
++            raise Wrong("a message too many")
++    delays.append("end")
++    while True:
++        now, heard = yield 1
++
++
++def play(seed, by, bits=(4, 24), width=(5, 16), count=12, busy=True, roles=("in", "out"), hold=True):
++    """Runs both links of one seed. Returns (link in, link out, delays before a repetition and before a new message, in ns)."""
++    rng = random.Random(f"link {seed}")
++    into, out = draw(rng, bits, width), draw(rng, bits, width)
++    to_chip = [[rng.getrandbits(16) for _ in range(into.words)] for _ in range(count)]
++    from_chip = [[rng.getrandbits(16) for _ in range(out.words)] for _ in range(min(count, 100 // (out.words + 1)))]
++    b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
++    pins = lambda pin, engine, lane: b.write(R.glob(R.G_PINSEL) + R.uio(UIO[pin]), R.pinsel(engine, lane))
++    lanes = R.lane_cfg({0: {"oe"}, 1: set()}), R.lane_cfg({0: set(), 1: {"oe"}})
++    halves = lambda v: [v & 0xFFFF, v >> 16]
++    flow, start = by == "undo", 0
++    if "out" in roles:
++        program, code = (sender(out), None) if flow else firmware_sender(out, len(from_chip))
++        b.setup_engine(0, program, div=pace(out)[1], frac=pace(out)[2], shift=R.shift_cfg(tx_bits=0, rx_bits=0, tx_lsb=out.lsb, rx_lsb=out.lsb, autopush=False),
++                       lanecfg=lanes[0], lanein0=R.lane_in(R.uio(UIO["data_out"]), R.uio(UIO["answer_in"])))
++        pins("data_out", 0, 0)
++        if flow:
++            words = [w for m in from_chip for w in m]
++            b.write(R.glob(R.CRC0), [out.cfg, *halves(out.poly), *halves(out.init)])
++            b.write(R.glob(FEED + 1), [OUT, len(words)])
++            b.write(R.SRAM_BASE + OUT, words)
++            b.write(R.glob(FEED), RUN | (HOLD if hold else 0))
++        else:
++            words = []
++            for m in from_chip:
++                c = out.crc(out.bits(m)[:16 * out.words])
++                words += m + [sum(x << (i if out.lsb else 15 - i) for i, x in enumerate(c))]
++            b.write(R.SRAM_BASE + OUT, words)
++        start |= 1
++    if "in" in roles:
++        program = receiver(into, by)
++        if program is None:
++            raise Wrong("no program")
++        b.setup_engine(1, program, div=pace(into)[1], frac=pace(into)[2], shift=R.shift_cfg(tx_bits=0, rx_bits=0, tx_lsb=into.lsb, rx_lsb=into.lsb),
++                       lanecfg=lanes[1], lanein0=R.lane_in(R.uio(UIO["data_in"]), R.uio(UIO["answer_out"])))
++        b.write(R.eng(1, R.E_PC), 0b1111)
++        pins("answer_out", 1, 1)
++        b.write(R.glob(R.CRC1), [into.cfg | 0x200 | 1 << 7, *halves(into.poly), *halves(into.init)])
++        if flow:
++            b.write(R.glob(FEED + 5), IN)
++            b.write(R.glob(FEED + 4), RUN | (HOLD if hold else 0) | ENDLESS | TO_MEMORY | 1 | 6 << 4)
++        else:
++            code = reading(into, by)
++            low = min(into.width, 8)
++            b.write(R.eng(1, R.E_REFLEX), [255, 0x80 | 32 | low, 255, (0x80 if into.width > 8 else 0) | 32 | (into.width - low if into.lsb else into.width & 31)])
++        start |= 2
++    code = basm(BUSY)[0] if flow else code
++    b.write(R.SRAM_BASE, code)
++    note, delays = [], []
++    ends = [(talker(into, to_chip, rng, note), UIO["data_in"], UIO["answer_out"])] * ("in" in roles)
++    ends += [(listener(out, from_chip, rng, delays), UIO["answer_in"], UIO["data_out"])] * ("out" in roles)
++    levels = [0xFF]
++    for g, *_ in ends:
++        next(g)
++
++    def clock(s):
++        pads = (levels[0] & ~s.uio_oe | s.uio_out & s.uio_oe) & 255
++        for g, mine, theirs in ends:
++            levels[0] = levels[0] & ~(1 << mine) | g.send((b.ns, pads >> theirs & 1)) << mine
++        s.uio_in = pads & s.uio_oe | levels[0] & ~s.uio_oe & 255
++    b.clock(60)
++    b.every_clock.append(clock)
++    b.write(R.glob(R.G_CTRL), start | (0x100 if busy or not flow else 0))
++    finished = lambda: sum(ok for _, ok in note) == (count if "in" in roles else 0) and ("out" not in roles or delays[-1:] == ["end"])
++    while not finished():
++        b.clock(100)
++        if b.n > 3_000_000:
++            raise Wrong("no end")
++    b.clock(300)
++    b.every_clock.clear()
++    delays = delays[:-1]
++    if "in" in roles and flow:
++        good = [w for d, ok in note if ok for w in d]
++        kept = b.read(R.glob(FEED + 7))
++        if kept != IN + len(good) % 128 or b.read(R.SRAM_BASE + IN, 128)[:len(good)] != good:
++            raise Wrong("the memory does not hold the good messages")
++    return into, out, delays
++
++
++def job(a):
++    seed, by, roles, kw = a
++    try:
++        into, out, delays = play(seed, by, roles=roles, **kw)
++        return seed, None, delays, into.bit, out.bit
++    except Wrong as e:
++        return seed, str(e), [], 0, 0
++
++
++def many(seeds, by, roles=("in", "out"), jobs=4, **kw):
++    with multiprocessing.Pool(jobs) as p:
++        return p.map(job, [(s, by, roles, kw) for s in seeds], chunksize=1)
++
++
++if __name__ == "__main__":
++    a = argparse.ArgumentParser()
++    a.add_argument("--seeds", type=int, default=20)
++    a.add_argument("--first", default="A")
++    a.add_argument("--by", default="undo", choices=("undo", "after", "during"))
++    a.add_argument("--roles", default="in,out")
++    a.add_argument("--width", default="5,16", help="of the checksum, from and to")
++    a.add_argument("--no-hold", action="store_true", help="control: the feeder does not listen to KEEP and UNDO")
++    a.add_argument("--bits", default="4,24", help="clocks to a bit, from and to")
++    a = a.parse_args()
++    lo, hi = map(float, a.bits.split(","))
++    r = many([f"{a.first}{k}" for k in range(a.seeds)], a.by, tuple(a.roles.split(",")), bits=(lo, hi), hold=not a.no_hold,
++             width=tuple(map(int, a.width.split(","))))
++    for seed, why, *_ in r:
++        if why:
++            print(seed, why)
++    wait = {good: sorted(d for x in r for g, d in x[2] if g == good) for good in (False, True)}
++    print(a.by, sum(x[1] is None for x in r), "of", len(r))
++    for good, v in wait.items():
++        if v:
++            print("next message" if good else "same message again", f"after {v[len(v) // 2]:.0f} ns, {v[0]:.0f} to {v[-1]:.0f}")
+diff --git a/verify/undo/test_undo.py b/verify/undo/test_undo.py
+new file mode 100644
+index 0000000..e541905
+--- /dev/null
++++ b/verify/undo/test_undo.py
+@@ -0,0 +1,151 @@
++"""python -m pytest undo: made-up links with checksums, answers and repeats, both directions at once beside a busy byte-engine."""
++
++import pytest
++
++import link
++from link import ENDLESS, FEED, TO_MEMORY, Board, CHIP, HOLD, R, RUN, TOP, assemble
++
++
++@pytest.mark.parametrize("width,bits", (((5, 16), (4, 24)), ((17, 32), (6, 30)), ((5, 32), (40, 200))))
++def test_links(width, bits):
++    """No message is lost, doubled or damaged, every answer comes in its bit, and the memory holds the good messages only."""
++    wrong = [(s, why) for s, why, *_ in link.many([f"test {k}" for k in range(8)], "undo", width=width, bits=bits) if why]
++    assert not wrong
++
++
++def test_control_without_hold():
++    """A feeder that does not listen: refused messages are not sent again, damaged ones stay in memory."""
++    for roles in ("in",), ("out",):
++        assert all(why for _, why, *_ in link.many([f"test {k}" for k in range(4)], "undo", roles, hold=False))
++
++
++def test_by_program():
++    """The two ways of the byte-engine are right when they have the time, so the comparison with them is a fair one."""
++    for by in "after", "during":
++        assert sum(why is None for _, why, *_ in link.many([f"test {k}" for k in range(12)], by, ("in",), bits=(100, 200))) >= 11
++
++
++def one(program, **k):
++    b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
++    b.setup_engine(0, assemble(program), div=1, shift=R.shift_cfg(tx_bits=0, rx_bits=0, autopull=False, autopush=False),
++                   lanecfg=R.lane_cfg({0: {"oe"}}), lanein0=R.lane_in(R.uio(0)))
++    return b
++
++
++def test_undo_empties_the_queues_without_the_feeder():
++    b = one("undo tx rx\nhalt")
++    b.write(R.eng(0, R.E_TXFIFO), 7)
++    b.write(R.eng(0, R.E_TXFIFO), 8)
++    b.write(R.glob(R.G_CTRL), 1)
++    b.clock(20)
++    assert b.read(R.eng(0, R.E_TXFIFO)) == 0
++
++
++@pytest.mark.parametrize("ring", (0, 3))
++def test_registers(ring):
++    """KEPT follows ADDR, KEEP moves it past the words that were pulled, UNDO goes back, also after the last word and round a ring."""
++    b = one("wait doorbell\npull block\npull block\nkeep tx\nirq\nwait !doorbell\npull block\nundo tx\nirq\nhalt")
++    start = 64 + 14 if ring else 100
++    b.write(R.SRAM_BASE + 64, list(range(64)))
++    b.write(R.glob(FEED + 1), [start, 5])
++    b.write(R.glob(FEED), HOLD | RUN | ring << 4)
++    b.clock(100)
++    assert b.read(R.glob(FEED), 4) == [HOLD | RUN | ring << 4, start + 4 if not ring else 64 + 2, 1, start]     # four words wait in the queue
++    b.write(R.glob(R.G_CTRL), 1)
++    b.write(R.eng(0, R.E_FLAGS), 0x100)
++    b.clock(100)
++    after = start + 2 if not ring else 64
++    ctrl, addr, left, kept = b.read(R.glob(FEED), 4)
++    assert (ctrl & 0x280, left, kept) == (0x200, 0, after)                                                   # all five have left memory
++    b.write(R.eng(0, R.E_FLAGS), 0x208)
++    b.clock(100)
++    ctrl, addr, left, kept = b.read(R.glob(FEED), 4)
++    assert (ctrl & 0x280, addr, left, kept) == (0x200, after + 3, 0, after)                                   # the last three came again
++    assert b.read(R.eng(0, R.E_TXFIFO)) == 3
++
++
++@pytest.mark.parametrize("code", ({}, dict(tx="nrzi", rx="nrzi"), dict(tx="manchester", rx="manchester"),
++                                  dict(stuff_n=5, tx_stuff=True, rx_destuff=True), dict(tx="nrzi", rx="nrzi", stuff_n=6, ones_only=True, tx_stuff=True, rx_destuff=True)))
++@pytest.mark.parametrize("damage", (False, True))
++def test_every_line_code(code, damage):
++    """Engine 0 sends three words and their checksum to engine 1, also with stuffed bits in the checksum. Damage: another start value there."""
++    b, verdicts = Board(CHIP, TOP, uio_in=0xFF, ena=1), []
++    for poly, reflect, words in ((0x4599, 0, (0xFFFF, 0, 0x7C1F)), (0x2001, 1, (0x1234, 0xFFFF, 0xFC00)), (0x4599, 0, (0, 0, 0)), (0x2001, 1, (0xFFFF,) * 3)):
++        length = 15 - 1 if not reflect else 14 - 1
++        set_up = dict(div=6, shift=R.shift_cfg(tx_bits=0, rx_bits=0, tx_lsb=reflect, rx_lsb=reflect), code=R.code_cfg(**code))
++        b.setup_engine(0, assemble(f"crcinit tx\nset l0=1 [7]\nmode {'txstuff' * ('tx_stuff' in code)}\nset l0=0 [3]\nld x 47\nld y {length}\nset l1=0\n"
++                                   "a: out l0 tsr crc [2]\njmp x-- a\nb: out l0 sum [2]\njmp y-- b\nhalt"), lanecfg=R.lane_cfg({0: {"oe"}, 1: {"oe"}}), **set_up)
++        half = 0 if code.get("tx") == "manchester" else 1
++        b.setup_engine(1, assemble(f"crcinit rx\nmode {'rxdestuff' * ('rx_destuff' in code)}\nld x 47\nld y {length}\nwait low l0\nwait low l1 resync\n" + "nop\n" * half +
++                                   "a: in l0 dec crc [2]\njmp x-- a\nb: in l0 dec sum [2]\njmp y-- b\njmp badsum bad\nirq\nbad: halt"),
++                       lanein0=R.lane_in(R.uo(0), R.uo(1)), **set_up)
++        for pin in (0, 1):
++            b.write(R.glob(R.G_PINSEL) + R.uo(pin), R.pinsel(0, pin))
++        b.write(R.eng(0, R.E_PC), 0b1111)
++        for unit, start in ((0, 0x3FFF), (1, 0x3FFE if damage else 0x3FFF)):
++            b.write(R.glob((R.CRC0, R.CRC1)[unit]), [length | reflect << 5 | 0x40 | unit << 7 | unit << 9, poly, 0, start, 0])
++        b.write(R.eng(0, R.E_TXFIFO), words[0])
++        for w in words[1:]:
++            b.write(R.eng(0, R.E_TXFIFO), w)
++        b.write(R.eng(1, R.E_FLAGS), 15)
++        b.write(R.glob(R.G_CTRL), 3)
++        b.clock(6 * 4 * 2 * 100)
++        assert b.read(R.eng(1, R.E_CTRL)) == 0
++        assert [b.read(R.eng(1, R.E_RXFIFO)) for _ in range(3)] == list(words)
++        verdicts.append(b.read(R.eng(1, R.E_FLAGS)) >> 3 & 1)
++    assert verdicts == [not damage] * 4
++
++
++@pytest.mark.parametrize("delay", range(12))
++def test_a_word_on_its_way(delay):
++    """Wherever the feeder is with a word when UNDO or KEEP comes, that word belongs to the message that is over."""
++    nops = "nop\n" * delay
++    b = one(f"wait doorbell\npull block\n{nops}undo tx\nirq\nhalt")
++    b.write(R.SRAM_BASE + 64, list(range(64)))
++    b.write(R.glob(FEED + 1), [100, 9])
++    b.write(R.glob(FEED), HOLD | RUN)
++    b.clock(100)
++    b.write(R.glob(R.G_CTRL), 1)
++    b.write(R.eng(0, R.E_FLAGS), 0x100)
++    b.clock(100)
++    assert b.read(R.glob(FEED + 1), 3) == [104, 5, 100]                      # the first four again, and nothing before them
++    assert b.read(R.eng(0, R.E_TXFIFO)) == 4
++
++    for word, after in ("undo", (128, 128)), ("keep", (129, 129)):
++        b = one(f"wait doorbell\nset l0=1\nin l0\npush block\n{nops}{word} rx\nirq\nhalt")
++        b.write(R.glob(FEED + 5), [128, 0])
++        b.write(R.glob(FEED + 4), HOLD | RUN | ENDLESS | TO_MEMORY)
++        b.write(R.glob(R.G_CTRL), 1)
++        b.write(R.eng(0, R.E_FLAGS), 0x100)
++        b.clock(100)
++        assert (b.read(R.glob(FEED + 5)), b.read(R.glob(FEED + 7))) == after
++
++
++def test_undo_of_half_a_word():
++    """The bits of a broken-off word are forgotten, and only in the direction that is undone."""
++    for way in "tx", "rx", "tx rx":
++        b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
++        b.setup_engine(0, assemble("out l0 tsr\n" * 5 + "in l0\n" * 3 + f"undo {way}\n" + "in l0\n" * (13 if way == "tx" else 16) + "out l0 tsr\nhalt"), div=1,
++                       shift=R.shift_cfg(tx_bits=0, rx_bits=0), lanecfg=R.lane_cfg({0: {"oe"}}), lanein0=R.lane_in(R.uio(0)))
++        b.write(R.eng(0, R.E_TXFIFO), 0xF800)
++        b.write(R.glob(R.G_CTRL), 1)
++        b.clock(200)
++        running = b.read(R.eng(0, R.E_CTRL)) & 1
++        assert b.read(R.eng(0, R.E_RXFIFO)) == 0xFFFF
++        assert running == ("tx" in way)                                     # a new word is needed, or the old one goes on
++
++
++def test_reset_of_the_feeder():
++    """A reset in the middle of everything leaves no setting behind: one that stayed could switch HOLD off (LOOK) in the next program."""
++    b = one("halt")
++    fresh = b.read(R.glob(FEED), 16)
++    for ch in range(4):
++        b.write(R.glob(FEED + 4 * ch + 1), [77 + ch, 3])
++        b.write(R.glob(FEED + 4 * ch), 0xFFFF)
++    b.clock(50)
++    assert all(b.read(R.glob(FEED + 4 * ch)) != fresh[4 * ch] for ch in range(4))
++    b.sim.rst_n = 0
++    b.clock(10)
++    b.sim.rst_n = 1
++    b.clock(10)
++    assert b.read(R.glob(FEED), 16) == fresh == [0] * 16
+-- 
+2.43.0
+

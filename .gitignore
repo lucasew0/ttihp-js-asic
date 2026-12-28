@@ -16,3 +16,4 @@ test/sim_build/
 test/results.xml
 test/tb.fst
 verify/cores/ip/
+verify/openocd/ip

@@ -53,6 +53,12 @@ class Crc:
     tap_init: int = 0
     feed: int = 0           # byte being fed, and bits left
     feed_left: int = 0
+    left: int = 0           # places still to be searched
+    can_search: int = 0     # patch 33
+
+    @property
+    def searching(self):
+        return pick(self.can_search & bit(self.cfg, 11) & (self.left != 0) & (self.crc != self.init), 1, 0) if self.can_search else 0
 
     def step(self, tx, rx, init_tx, init_rx, we=0, addr=0, data=0):
         """tx, rx: (valid, bit) of each engine as 4-bit masks; init_*: 4-bit masks."""
@@ -61,9 +67,11 @@ class Crc:
         tap = pick(self.tap_v, 1, 0)
         feeding = pick(self.feed_left != 0, 1, 0) & (tap ^ 1)
         lsb_first = bit(c, 10)
-        b = pick(tap, self.tap_bit, pick(lsb_first, self.feed & 1, field_(self.feed, 7, 1)))
+        search = self.searching
+        self.left = pick(search, (self.left - 1) & 0x3FFF, self.left) if self.can_search else 0
+        b = pick(tap, self.tap_bit, pick(search, 0, pick(lsb_first, self.feed & 1, field_(self.feed, 7, 1))))
         after = crc_bit(self.crc, b, width, self.poly, reflected)
-        self.crc = pick(self.tap_init, self.init & (((1 << width) - 1) & MASK32), pick(tap | feeding, after, self.crc))
+        self.crc = pick(self.tap_init, self.init & (((1 << width) - 1) & MASK32), pick(tap | feeding | search, after, self.crc))
         self.feed = pick(feeding, pick(lsb_first, self.feed >> 1, (self.feed << 1) & 255), self.feed)
         self.feed_left = pick(feeding, (self.feed_left - 1) & 15, self.feed_left)
         # the tap reaches the register one clock later
@@ -75,7 +83,7 @@ class Crc:
             low = lambda v: (v & 0xFFFF0000) | data
             high = lambda v: (v & 0xFFFF) | (data << 16)
             if addr == 0:
-                self.cfg = data & 0x7FF
+                self.cfg = data & (0xFFF if self.can_search else 0x7FF)
             elif addr == 1:
                 self.poly = low(self.poly)
             elif addr == 2:
@@ -86,8 +94,11 @@ class Crc:
                 self.init = high(self.init)
             elif addr == 5:
                 self.crc = low(self.crc)
+                self.left = 0
             elif addr == 6:
                 self.crc = high(self.crc)
+            elif self.can_search and bit(c, 11):
+                self.left = data & 0x3FFF
             else:
                 self.feed, self.feed_left = data & 255, 8
 
@@ -99,4 +110,6 @@ class Crc:
                 return v & 0xFFFF
             if addr == i + 1:
                 return v >> 16
+        if self.can_search:
+            return pick(bit(self.cfg, 11), self.left | (self.searching << 15), 0)
         return 0

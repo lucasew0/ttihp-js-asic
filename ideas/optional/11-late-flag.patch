@@ -1,0 +1,595 @@
+From 879fac3521b85b80958aed1ce7e8d081229bf6f6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 23:30:55 +0000
+Subject: [PATCH] Optional: a flag for a bit that waited for its data (LATE)
+
+An OUT that finds no data stretches the wire, and nothing told anyone. LATE rises
+when the data then comes, so the idle wait after the last word does not raise it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md     |   2 +-
+ docs/registers.md        |   4 +-
+ src/braavos_bit_engine.v |  22 +++++--
+ sw/braavos/bitasm.py     |   3 +-
+ sw/braavos/spec.toml     |   7 ++-
+ sw/c/braavos_regs.h      |   4 ++
+ verify/IDEAS.md          |  23 +++++++
+ verify/README.md         |   1 +
+ verify/late/__init__.py  |   0
+ verify/late/__main__.py  |  46 ++++++++++++++
+ verify/late/race.py      | 128 +++++++++++++++++++++++++++++++++++++++
+ verify/late/test_late.py |  16 +++++
+ verify/model/engine.py   |  14 ++++-
+ verify/prove/engine.py   |   5 +-
+ 14 files changed, 258 insertions(+), 17 deletions(-)
+ create mode 100644 verify/late/__init__.py
+ create mode 100644 verify/late/__main__.py
+ create mode 100644 verify/late/race.py
+ create mode 100644 verify/late/test_late.py
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index a777c5c..8be9527 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -76,7 +76,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
+ 
+ | op | name | arg | meaning |
+ |---|---|---|---|
+-| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
++| 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 late (data came for an OUT that had been waiting; asking clears it) | branch |
+ | 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+ | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
+ | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
+diff --git a/docs/registers.md b/docs/registers.md
+index d4d19d8..cec8177 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -56,12 +56,14 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 7 | DOORBELL | ro |  |
+ |  |  |  | 10:8 | TX_LEVEL | ro | words in the TX FIFO |
+ |  |  |  | 13:11 | RX_LEVEL | ro | words in the RX FIFO |
++|  |  |  | 14 | LATE | ro | data came for an OUT that had been waiting for it, so a bit on the wire lasted too long |
+ | 0x0c | TXFIFO |  | 15:0 | DATA | fifo | write a word to send; reads give the number of words waiting |
+ | 0x0d | RXFIFO |  | 15:0 | DATA | fifo | read a received word |
+ | 0x0e | FLAGS | 0x0 | 0 | REFLEX | w1c |  |
+ |  |  |  | 1 | COLLISION | w1c |  |
+ |  |  |  | 2 | ERROR | w1c |  |
+ |  |  |  | 3 | IRQ | w1c |  |
++|  |  |  | 4 | LATE | w1c | also cleared by jmp late |
+ |  |  |  | 8 | RING | wo | ring the doorbell |
+ |  |  |  | 9 | UNRING | wo | take the ring back; reads give the doorbell |
+ | 0x0f | PC |  | 5:0 | PC | ro | current instruction; a write to bits 3:0 sets the four lane levels instead |
+@@ -128,7 +130,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
+ | `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
+ 
+-Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell.  
++Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell, late.  
+ Side-set s, from 0: none, side 0, side 1, side ~.  
+ 
+ ## Byte-engine instructions
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..85e6297 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -110,6 +110,9 @@ module braavos_bit_engine (
+   reg        tx_seen, rx_seen;     // counting since a coded bit, and nothing has stalled
+   reg        tx_timed, rx_timed;   // tx_wait, rx_wait hold a gap
+   reg        rflx_hit, rflx_val, coll, err, irq_f, doorbell;
++  // An OUT that found no data waits, and what is on the wire lasts too long. When the data then comes,
++  // LATE tells: a wait that ends with new data was in front of a word, not after the last one.
++  reg        starved, late;
+   reg [15:0] div_cnt;
+   reg [7:0]  frac_acc;
+   reg [3:0]  lane_d;
+@@ -225,6 +228,7 @@ module braavos_bit_engine (
+       4'd8:    cond_raw = err;
+       4'd9:    cond_raw = (tx_cnt == 5'd0);
+       4'd10:   cond_raw = doorbell;
++      4'd11:   cond_raw = late;
+       default: cond_raw = 1'b0;
+     endcase
+   end
+@@ -280,7 +284,7 @@ module braavos_bit_engine (
+   reg        tx_last_n, rx_last_n, rx_prev_n;
+   reg [4:0]  tx_gap_n, rx_gap_n, tx_wait_n, rx_wait_n;
+   reg        tx_seen_n, rx_seen_n, tx_timed_n, rx_timed_n;
+-  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n;
++  reg        rflx_hit_n, rflx_val_n, coll_n, err_n, irq_n, run_n, starved_n, late_n;
+   reg        resync;
+   reg        stuff_en_tx_n, stuff_en_rx_n;
+ 
+@@ -306,6 +310,8 @@ module braavos_bit_engine (
+     coll_n     = coll     & ~(flags_w & csr_wdata[1]);
+     err_n      = err      & ~(flags_w & csr_wdata[2]);
+     irq_n      = irq_f    & ~(flags_w & csr_wdata[3]);
++    late_n     = late     & ~(flags_w & csr_wdata[4]);
++    starved_n  = starved;
+     run_n = run; resync = 1'b0;
+     stuff_en_tx_n = tx_stuff; stuff_en_rx_n = rx_dstuf;
+     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
+@@ -339,6 +345,7 @@ module braavos_bit_engine (
+         OP_JMP: begin
+           if (instr[11:8] == 4'd1 && x_reg != 8'd0) x_n = x_reg - 8'd1;
+           if (instr[11:8] == 4'd2 && y_reg != 8'd0) y_n = y_reg - 8'd1;
++          if (instr[11:8] == 4'd11) late_n = 1'b0;     // asking clears it
+           pc_n = jmp_taken ? instr[5:0] : next_pc_seq;
+         end
+ 
+@@ -360,9 +367,11 @@ module braavos_bit_engine (
+               need_load = (tx_cnt == 5'd0) && autopull && (phase == 1'b0);
+               if (need_load && txf_empty) begin
+                 // stall: retry on the next tick
+-                tx_seen_n = 1'b0; rx_seen_n = 1'b0;
++                tx_seen_n = 1'b0; rx_seen_n = 1'b0; starved_n = 1'b1;
+               end else begin
+                 if (need_load) begin
++                  if (starved) late_n = 1'b1;
++                  starved_n = 1'b0;
+                   txf_pop = 1'b1;
+                   eff_tsr = tx_align(txf_head, tx_thr, tx_lsb);
+                   eff_cnt = tx_thr;
+@@ -558,6 +567,7 @@ module braavos_bit_engine (
+       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
+       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
+       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
++      starved <= 1'b0; late <= 1'b0;
+       div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
+     end else begin
+       lane_d <= lin;
+@@ -570,7 +580,7 @@ module braavos_bit_engine (
+       tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
+       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
+       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
+-      err <= err_n; irq_f <= irq_n; run <= run_n;
++      err <= err_n; irq_f <= irq_n; run <= run_n; starved <= starved_n; late <= late_n;
+       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
+ 
+       // ---------------- divider
+@@ -587,7 +597,7 @@ module braavos_bit_engine (
+ 
+       // ---------------- start / stop (override execution)
+       if (do_start) begin
+-        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0;
++        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
+         div_cnt <= 16'd1; frac_acc <= 8'd0;
+         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
+         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
+@@ -644,10 +654,10 @@ module braavos_bit_engine (
+       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
+       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};
+       5'd10: csr_rdata = {12'd0, cfg_ss};
+-      5'd11: csr_rdata = {2'd0, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
++      5'd11: csr_rdata = {1'b0, late, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
+       5'd12: csr_rdata = {13'd0, txf_level};
+       5'd13: csr_rdata = rxf_head;
+-      5'd14: csr_rdata = {6'd0, doorbell, 5'd0, irq_f, err, coll, rflx_hit};
++      5'd14: csr_rdata = {6'd0, doorbell, 4'd0, late, irq_f, err, coll, rflx_hit};
+       5'd15: csr_rdata = {x_reg, 2'd0, pc};
+       5'd24: csr_rdata = {y_reg, 3'd0, rx_cnt};
+       5'd25: csr_rdata = {12'd0, lane_val};
+diff --git a/sw/braavos/bitasm.py b/sw/braavos/bitasm.py
+index 249de8a..1a2c94b 100644
+--- a/sw/braavos/bitasm.py
++++ b/sw/braavos/bitasm.py
+@@ -5,7 +5,7 @@ Syntax (one instruction per line, `;` or `#` comments):
+     label:  op operands  [side 0|1|~]  [delay]
+ 
+     jmp  [!]cond [lN] target     cond: always x-- y-- pin reflex coll txavail rxspace
+-                                       err txempty doorbell
++                                       err txempty doorbell late
+     wait high|low|rise|fall lN [resync]
+     wait txavail|!txavail|doorbell|reflex
+     out  lN tsr|0|1|reflex [crc]
+@@ -30,6 +30,7 @@ OP_JMP, OP_WAIT, OP_OUT, OP_IN, OP_SET, OP_LD, OP_CTL = range(7)
+ JMP_CONDS = {
+     "always": 0, "x--": 1, "y--": 2, "pin": 3, "reflex": 4, "coll": 5,
+     "txavail": 6, "rxspace": 7, "err": 8, "txempty": 9, "doorbell": 10,
++    "late": 11,
+ }
+ CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7}
+ 
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 4efad3f..e6aa81b 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -102,7 +102,8 @@ name = "STATUS"
+ at = 0x0B
+ fields = [["REFLEX", 0, 0, "ro", "a reflex slot has matched"], ["COLLISION", 1, 1, "ro", "a released or high lane read 0"], ["ERROR", 2, 2, "ro", "stuffing or Manchester error, or a full RX FIFO"],
+   ["IRQ", 3, 3, "ro", "the program ran IRQ"], ["RUN", 4, 4, "ro", ""], ["RX_READY", 5, 5, "ro", "a received word is waiting"], ["TX_FULL", 6, 6, "ro", ""],
+-  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"]]
++  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"],
++  ["LATE", 14, 14, "ro", "data came for an OUT that had been waiting for it, so a bit on the wire lasted too long"]]
+ 
+ [[blocks.engine.regs]]
+ name = "TXFIFO"
+@@ -118,7 +119,7 @@ fields = [["DATA", 15, 0, "fifo", "read a received word"]]
+ name = "FLAGS"
+ at = 0x0E
+ reset = 0
+-fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""],
++fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""], ["LATE", 4, 4, "w1c", "also cleared by jmp late"],
+   ["RING", 8, 8, "wo", "ring the doorbell"], ["UNRING", 9, 9, "wo", "take the ring back; reads give the doorbell"]]
+ 
+ [[blocks.engine.regs]]
+@@ -262,7 +263,7 @@ fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock"]]
+ 
+ [bit_engine]
+ side = ["", "side 0", "side 1", "side ~"]
+-cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell"]
++cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell", "late"]
+ delay = "ticks on top of the first"
+ 
+ [[bit_engine.ops]]
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index 52c6952..45dbac4 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -108,6 +108,8 @@
+ #define BRAAVOS_ENGINE_STATUS_TX_LEVEL_MASK 0x0700u
+ #define BRAAVOS_ENGINE_STATUS_RX_LEVEL_SHIFT 11u
+ #define BRAAVOS_ENGINE_STATUS_RX_LEVEL_MASK 0x3800u
++#define BRAAVOS_ENGINE_STATUS_LATE_SHIFT 14u
++#define BRAAVOS_ENGINE_STATUS_LATE_MASK 0x4000u
+ #define BRAAVOS_ENGINE_TXFIFO(i) (0x800cu + 0x20u * (i))
+ #define BRAAVOS_ENGINE_TXFIFO_DATA_SHIFT 0u
+ #define BRAAVOS_ENGINE_TXFIFO_DATA_MASK 0xffffu
+@@ -123,6 +125,8 @@
+ #define BRAAVOS_ENGINE_FLAGS_ERROR_MASK 0x0004u
+ #define BRAAVOS_ENGINE_FLAGS_IRQ_SHIFT 3u
+ #define BRAAVOS_ENGINE_FLAGS_IRQ_MASK 0x0008u
++#define BRAAVOS_ENGINE_FLAGS_LATE_SHIFT 4u
++#define BRAAVOS_ENGINE_FLAGS_LATE_MASK 0x0010u
+ #define BRAAVOS_ENGINE_FLAGS_RING_SHIFT 8u
+ #define BRAAVOS_ENGINE_FLAGS_RING_MASK 0x0100u
+ #define BRAAVOS_ENGINE_FLAGS_UNRING_SHIFT 9u
+diff --git a/verify/IDEAS.md b/verify/IDEAS.md
+index 8d3d9ce..c6da8fc 100644
+--- a/verify/IDEAS.md
++++ b/verify/IDEAS.md
+@@ -175,3 +175,26 @@ a falling edge. 191,189 half-clock checks with one-clock resets from a flop: non
+   RC-6 header said twice).
+ - Limits: Qi's bits are handed over with start, parity, stop and inverted. The seven segments change over a few clocks, not in the same
+   one. DMX has 479 lamps and not 512, because one word holds one slot. EM4100 is fed 64 bits with the parity worked out by the host.
++
++### The chip says when it was late (Dec 26 2026), optional chip change, 11-late-flag.patch
++
++- Idea: Baochip-1x's BIO and Vernier (conboy) treat a missed deadline as an event. In v0.1 an OUT that finds its queue empty
++  waits, the bit on the wire lasts too long, and nothing reports it. RP2040's PIO has a sticky TXSTALL flag, so a stall flag is not
++  new; that one is also raised by the harmless wait after the last word, as far as we know its documentation.
++- What it is: two flip-flops per engine. LATE rises when data arrives for an OUT that had been waiting, so the wait after the last
++  word does not raise it. Read in STATUS bit 14 and FLAGS bit 4 (write 1 to clear); a program asks with `jmp late`, which clears it.
++
++| Check | Result |
++|---|---|
++| Made-up frame formats, 1,000 new ones, 6,000 frames, host that pauses | 3,502 stretched frames: all flagged. 2,498 good ones: none flagged |
++| The same frames, a host that looks at the queue level instead (all v0.1 offers) | 92 stretched frames missed, 721 good ones suspected |
++| Proof against v0.1-merged | the same engine except for the two flag bits and `jmp late` (never taken before) |
++| Proofs against the model, fuzzing, own tests | all proved, 14 of 14, 72 of 72 |
++| Cost, synthesis of one engine | +0.8 % cells (58,219 to 58,720 um2; 58,330 to 58,784 with a tighter goal), slack no worse |
++
++- The truth in the first two rows comes from the Python model with a queue that never empties, not from the flag.
++- The proof found a slip in the first draft: a start in the same clock as a late word. LATE now survives a start, as ERROR does.
++- Limits: the program must wait for a frame in `wait txavail`, or be started with words queued; otherwise the first word of
++  each frame raises LATE too. Data that a WAIT or PULL inside a frame waits for is not flagged. It tells, it does not repair.
++  RTL only: no layout, no gates.
++- Advice: worth taking if the chip is opened again for another reason; not worth reopening a finished v0.1 for this alone.
+diff --git a/verify/README.md b/verify/README.md
+index 02be443..33b07a0 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -11,6 +11,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+ | `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
+ | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
++| `late/` | Made-up frame formats sent by a host that pauses: the LATE flag against a model that never waits; and a proof that nothing else in the engine changed | `python -m pytest late`, `python -m late --old DIR` | 20 s |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+ | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+ 
+diff --git a/verify/late/__init__.py b/verify/late/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/verify/late/__main__.py b/verify/late/__main__.py
+new file mode 100644
+index 0000000..8fc9740
+--- /dev/null
++++ b/verify/late/__main__.py
+@@ -0,0 +1,46 @@
++"""python -m late --old DIR: only what reads LATE can tell the engine from the one before it (DIR: the Verilog before the change)."""
++
++import argparse
++import os
++import sys
++
++import z3
++
++from lib.prove import Counterexample, run_jobs, valid
++from lib.rtl import Rtl
++
++SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src")
++
++
++def same(old, asks=False):
++    """One clock of both engines from the same state, for every input except the instruction JMP late (before: never taken)."""
++    new, ref = (Rtl([os.path.join(d, f) for f in ("braavos_bit_engine.v", "braavos_fifo.v")], "braavos_bit_engine", prefix="x")
++                for d in (SRC, old))
++    if set(new.state) - set(ref.state) != {"starved", "late"}:
++        raise Counterexample("unexpected registers")
++    i = new.inputs
++    other = [] if asks else [z3.Not(z3.And(z3.Extract(15, 13, i["instr"]) == 0, z3.Extract(11, 8, i["instr"]) == 11))]
++    for n, t in ref.next.items():
++        valid(t == new.next[n], other)
++    for n, t in ref.outputs.items():
++        if n == "csr_rdata":                                    # the flag is read in two places that were 0
++            late = z3.ZeroExt(15, new.state["late"])
++            t = t | z3.If(i["csr_addr"] == 11, late << 14, z3.If(i["csr_addr"] == 14, late << 4, z3.BitVecVal(0, 16)))
++        valid(t == new.outputs[n], other)
++    return 0
++
++
++def control(old):
++    try:
++        same(old, True)
++    except Counterexample:
++        return 0
++    raise Counterexample("equal with JMP late: the comparison sees nothing")
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("--old", required=True)
++    a = p.parse_args()
++    sys.exit(0 if run_jobs([("without JMP late and the two flag bits, the engine is the one it was", same, (a.old,)),
++                            ("control: JMP late tells them apart", control, (a.old,))]) else 1)
+diff --git a/verify/late/race.py b/verify/late/race.py
+new file mode 100644
+index 0000000..0396e14
+--- /dev/null
++++ b/verify/late/race.py
+@@ -0,0 +1,128 @@
++"""python verify/late/race.py [--seeds N]: made-up frame formats, a host that pauses, and who notices a stretched frame.
++
++The truth comes from neither the flag nor the FIFO: the same program runs in the Python model with a queue that never
++empties, and the wire must change at the same clocks. A frame is stretched when it does not."""
++
++import argparse
++import collections
++import multiprocessing
++import os
++import random
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../heldout"))
++from bench import UIO, Bench, R, assemble  # noqa: E402
++from model.engine import Engine, Fifos  # noqa: E402
++
++FRAMES = 6
++
++
++def shape(rng):
++    """A made-up frame format: line code, stuffing, word size, bit order, bit time, clock wire, length, and how a frame starts."""
++    code, word = rng.choice(["raw", "nrzi", "manchester"]), rng.randint(4, 16)
++    words = rng.randint(2, 240 // word if word * 12 > 240 else 12)
++    clocked = code != "manchester" and rng.random() < 0.3
++    hold = rng.randint(0, 3)
++    f = dict(code=code, word=word, words=words, clocked=clocked, lsb=rng.random() < 0.5, tick=rng.uniform(50, 400),
++             stuff=rng.randint(3, 6) if rng.random() < 0.3 else 0, waits=rng.random() < 0.5)
++    body = f"out l0 tsr side 0 [{hold}]\n nop side 1 [{hold}]" if clocked else f"out l0 tsr [{hold + 1}]"
++    if f["waits"]:                                              # idles in a WAIT, counts the bits of a frame
++        f["text"] = f""".wrap_target
++                wait txavail
++                ld x {word * words - 1}
++            b:  {body}
++                jmp x-- b
++                set l0=1
++            .wrap"""
++    else:                                                       # idles in the OUT; started once the queue has words
++        f["text"] = f".wrap_target\n {body}\n .wrap"
++    return f
++
++
++def ideal(b, words, n):
++    """Clocks at which lanes 0 and 1 change when the data is always there."""
++    m, left, last, moves = Engine(True), list(words), 3, []
++    for reg, v in b.regs:
++        m.write(reg, v, 0)
++    m.write(R.E_LANECFG, 0, 0)                                  # lanes in, as with nothing on the wires; the levels are read directly
++    m.write(15, 15, 0)
++    m.start()
++    for t in range(n):
++        a = m.step(b.prog[m.s.pc], 0, Fifos(left[0] if left else 0, int(not left), 0))
++        if a.tx_pop:
++            left.pop(0)
++        if m.s.lanes & 3 != last:
++            moves.append((t, m.s.lanes & 3))
++        last = m.s.lanes & 3
++        if not left and not m.s.tx_cnt and m.s.delay == 0 and moves and t - moves[-1][0] > 60 * b.unit:
++            break
++    return moves
++
++
++def one(seed):
++    rng = random.Random(f"late {seed}")
++    f = shape(rng)
++    b = Bench(seed)
++    code = {} if not f["stuff"] else dict(tx_stuff=True, stuff_n=f["stuff"])
++    b.engine(0, f["text"], f["tick"], out={0: UIO, 1: UIO + 1}, bits=f["word"] & 15, lsb=f["lsb"], tx=f["code"], ss=1, **code)
++    b.prog = list(assemble(f["text"]).words) + [0] * 32
++    b.regs = [(r, b.read(R.eng(0, r))) for r in range(1, 11)]
++    b.unit = round(f["tick"] / 1000 * 60) + 1
++    n = 0
++    seen = []
++    for _ in range(FRAMES):
++        # the frame starts on a level that its first bit changes, so that the first edge marks its start
++        while True:
++            words = [rng.getrandbits(f["word"]) for _ in range(f["words"])]
++            moves = ideal(b, words, 400000)
++            if moves and moves[0][0] <= 8 * b.unit:
++                break
++        b.write(R.eng(0, 0), 0)                                 # stop first: a starved OUT repeats its side-set
++        b.write(R.eng(0, 15), 15)                               # lanes high
++        b.idle(2)
++        b.record()
++        first = 1 if f["waits"] else min(4, len(words))
++        b.write(R.eng(0, 14), 0x1F)
++        if f["waits"]:
++            b.go(0)
++        b.write(R.eng(0, 12), words[0]) if first == 1 else [b.write(R.eng(0, 12), w) for w in words[:first]]
++        if not f["waits"]:
++            b.go(0)
++        suspect, slow = False, rng.choice([0, 0.1, 0.4])
++        for w in words[first:]:
++            while (level := b.queued(0)) == 4:
++                b.idle(0.5)
++            if rng.random() < slow:
++                b.idle(rng.uniform(0, 30))
++                level = b.queued(0)
++            suspect |= level == 0
++            b.write(R.eng(0, 12), w)
++        b.drained(0)
++        b.wait((moves[-1][0] - moves[0][0]) / 60 / len(words) * 3 + 60 * b.unit / 60)
++        flag = b.read(R.eng(0, 14)) >> 4 & 1
++        got = [(t, v & 3) for t, v in b.pins[1:]]
++        rel = lambda m: [(t - m[0][0], v) for t, v in m] if m else []
++        got, want = rel(got), rel(moves)
++        # the divider's fraction may start anywhere, which moves an edge by a clock; a lost tick is three clocks or more
++        same = len(got) == len(want) and all(abs(t - u) <= 1 and v == w for (t, v), (u, w) in zip(got, want))
++        seen.append((not same, flag, suspect))
++    return seed, f, seen
++
++
++if __name__ == "__main__":
++    a = argparse.ArgumentParser()
++    a.add_argument("--seeds", type=int, default=100)
++    a.add_argument("--first", type=int, default=1)
++    a.add_argument("-v", action="store_true")
++    a = a.parse_args()
++    total = collections.Counter()
++    with multiprocessing.Pool(4) as p:
++        for seed, f, seen in p.imap_unordered(one, range(a.first, a.first + a.seeds)):
++            for s in seen:
++                total[s] += 1
++            if a.v and any(x != y for x, y, _ in seen):
++                print(seed, {k: v for k, v in f.items() if k != "text"}, seen)
++    for name, i in (("LATE flag", 1), ("queue seen empty (what a host could do before)", 2)):
++        count = lambda s, n: sum(v for k, v in total.items() if (k[0], k[i]) == (s, n))
++        print(f"{name}: stretched frames noticed {count(True, 1)}, missed {count(True, 0)}; "
++              f"good frames left alone {count(False, 0)}, suspected {count(False, 1)}")
+diff --git a/verify/late/test_late.py b/verify/late/test_late.py
+new file mode 100644
+index 0000000..a8fe73e
+--- /dev/null
++++ b/verify/late/test_late.py
+@@ -0,0 +1,16 @@
++"""LATE is raised for every frame that a pausing host stretches, and for no other."""
++
++import os
++import sys
++
++import pytest
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import race  # noqa: E402
++
++
++@pytest.mark.parametrize("first", [1, 21, 41])
++def test_late_is_the_truth(first):
++    seen = [s for seed in range(first, first + 20) for s in race.one(seed)[2]]
++    assert all(stretched == flag for stretched, flag, _ in seen)
++    assert {stretched for stretched, *_ in seen} == {True, False}
+diff --git a/verify/model/engine.py b/verify/model/engine.py
+index fbf425a..b8915f0 100644
+--- a/verify/model/engine.py
++++ b/verify/model/engine.py
+@@ -64,6 +64,8 @@ class State:
+     error: int = 0
+     irq: int = 0
+     doorbell: int = 0
++    starved: int = 0        # an OUT waits for data
++    late: int = 0           # data came for an OUT that had been waiting
+     div: int = 1            # clocks to the next tick
+     frac: int = 0
+     lin_d: int = 0          # lanes one clock ago
+@@ -264,6 +266,8 @@ class Engine:
+             true = pick(s.tx_cnt == 0, 1, 0)
+         elif cond == 10:
+             true = s.doorbell
++        elif cond == 11:
++            true, s.late = s.late, 0            # asking clears it
+         else:
+             true = 0
+         s.pc = pick(true ^ bit(instr, 12), instr & 63, self.next_pc())
+@@ -310,9 +314,12 @@ class Engine:
+             if bit(cfg.shift, 10) and s.tx_cnt == 0:
+                 if fifo.tx_empty:
+                     self.stalled()
++                    s.starved = 1
+                     s.delay = 0             # starved: the same instruction again at the next tick
+                     return
+                 act.tx_pop = 1
++                act.events = act.events | (s.starved << 4)
++                s.late, s.starved = s.late | s.starved, 0
+                 s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
+             if self.fixes:
+                 s.tx_wait, s.tx_timed = pick(s.tx_seen, self.gaps[0], s.tx_wait), s.tx_timed | s.tx_seen
+@@ -487,7 +494,7 @@ class Engine:
+         s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
+         s.div, s.frac = 1, 0
+         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
+-        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = 0
++        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = s.starved = 0
+ 
+     def write(self, addr, v, events):
+         """A register write; it wins over what the program does to the same register in that clock, except
+@@ -521,6 +528,7 @@ class Engine:
+             s.collision = (s.collision & (bit(v, 1) ^ 1)) | bit(events, 1)
+             s.error = (s.error & (bit(v, 2) ^ 1)) | bit(events, 2)
+             s.irq = (s.irq & (bit(v, 3) ^ 1)) | bit(events, 3)
++            s.late = (s.late & (bit(v, 4) ^ 1)) | bit(events, 4)
+             s.doorbell = (s.doorbell | bit(v, 8)) & (bit(v, 9) ^ 1)
+         elif addr == 15:
+             s.lanes = v & 15
+@@ -567,13 +575,13 @@ class Engine:
+         if addr == 11:
+             return (flags | (s.run << 4) | (pick(rx_level != 0, 1, 0) << 5)
+                     | (pick(tx_level == FIFO_DEPTH, 1, 0) << 6) | (s.doorbell << 7)
+-                    | (tx_level << 8) | (rx_level << 11))
++                    | (tx_level << 8) | (rx_level << 11) | (s.late << 14))
+         if addr == 12:
+             return tx_level
+         if addr == 13:
+             return rx_head
+         if addr == 14:
+-            return flags | (s.doorbell << 9)
++            return flags | (s.late << 4) | (s.doorbell << 9)
+         if addr == 15:
+             return s.pc | (s.x << 8)
+         for i in range(4):
+diff --git a/verify/prove/engine.py b/verify/prove/engine.py
+index e67a9fe..083e98f 100644
+--- a/verify/prove/engine.py
++++ b/verify/prove/engine.py
+@@ -22,6 +22,7 @@ STATE = {"run": "run", "pc": "pc", "delay": "dly_cnt", "half": "phase", "held_bi
+          "doorbell": "doorbell", "div": "div_cnt", "frac": "frac_acc", "lin_d": "lane_d"}
+ # registers that a477263 does not have
+ ADDED = {f"{d}_{n}": f"{d}_{n}" for d in ("tx", "rx") for n in ("gap", "wait", "seen", "timed")}
++ADDED.update(starved="starved", late="late")
+ CONFIG = {"start": "cfg_start", "wrap_top": "cfg_wrap_top", "wrap_bot": "cfg_wrap_bot",
+           "div_int": "cfg_div_int", "div_frac": "cfg_div_frac", "shift": "cfg_shift", "code": "cfg_code",
+           "lane": "cfg_lane", "in0": "cfg_in0", "in1": "cfg_in1", "in2": "cfg_in2", "in3": "cfg_in3",
+@@ -89,8 +90,8 @@ def execute(src, fixes, case):
+ 
+ def raised(r):
+     """The flags that the program raises in a clock: those set after it even when they were clear before."""
+-    flags = ("rflx_hit", "coll", "err", "irq_f")
+-    return z3.ZeroExt(12, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
++    flags = ("rflx_hit", "coll", "err", "irq_f", "late")
++    return z3.ZeroExt(11, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
+ 
+ 
+ def writes(src, fixes, lo, hi):
+-- 
+2.43.0
+

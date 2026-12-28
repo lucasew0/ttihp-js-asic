@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 from braavos import regs as R
 from braavos.byteasm import assemble as basm
-from design import CHIP, ENGINE, FIXES, TOP, examples
+from design import CHIP, ENGINE, FIXES, SEARCH, TOP, examples
 from lib.sim import Sim
 from model.chip import Chip
 from model.engine import Engine, Fifos
@@ -61,9 +61,10 @@ def engine_settings(draw):
 @st.composite
 def engine_actions(draw):
     """[(clocks, wires, register write or None, register being read, pop)]"""
-    write = st.tuples(st.sampled_from([12, 12, 12, 12, 14, 14, 15, 0, 6]), word)
+    any_register = st.integers(0, 31)
+    write = st.tuples(st.sampled_from([12, 12, 12, 12, 14, 14, 15, 0, 6]) | any_register, word)
     return draw(st.lists(st.tuples(st.integers(1, 12), st.integers(0, 15), st.none() | write,
-                                   st.sampled_from([11, 13, 14, 15, 24, 25, 6]), st.booleans()), min_size=1, max_size=40))
+                                   st.sampled_from([11, 13, 14, 15, 24, 25, 6]) | any_register, st.booleans()), min_size=1, max_size=40))
 
 
 @given(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings(), engine_actions(), st.integers(0, 15))
@@ -117,7 +118,7 @@ class Pair:
     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
 
     def __init__(self, half=3):
-        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES), half
+        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH), half
         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
         for _ in range(4):
             self.clock(0)
@@ -204,6 +205,7 @@ def board(draw):
     return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
                 byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xBF), min_size=6, max_size=6)),
                 crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
+                search=draw(st.none() | st.tuples(st.integers(0x800, 0xFFF), word, word, word, word, word, word, st.integers(0, 0x3FFF))),
                 after=draw(st.lists(st.tuples(st.integers(1, 60), st.integers(0, 31), st.integers(0, 255), st.none() | word), max_size=12)))
 
 
@@ -223,6 +225,8 @@ def test_chip(b):
     if b["crc"]:
         c = b["crc"]
         p.write(R.glob(R.CRC0), [c[0], c[1], c[2], c[3], c[4]])
+    if b["search"] and SEARCH:
+        p.write(R.glob(R.CRC1), b["search"])
     if b["byte"]:
         p.write(R.SRAM_BASE, b["byte"])
     p.write(R.glob(R.G_CTRL), [(0x100 if b["byte"] else 0) | sum(1 << (b["first"] + k) % 4 for k in range(len(b["engines"])))])
@@ -239,6 +243,7 @@ def test_chip(b):
     p.read(R.eng(e, R.E_STATUS), 1)
     p.read(R.eng(e, R.E_RXFIFO), 1)
     p.read(R.glob(R.CRC0 + 5), 2)
+    p.read(R.glob(R.CRC1 + 5), 3)
     p.read(R.glob(R.MBOX), 1)
     for a in b["registers"]:
         p.read(R.CSR_BASE + a, 1)

@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -145,10 +146,13 @@ def main():
     known = {(r["file"], r["start"], r["now"]): r for r in rows}
     layers = a.layers.split(",") if a.layers else [n for n, v in design.layers.items() if not v.get("optional")]
 
+    writing = threading.Lock()
+
     def save():
-        with open(a.out + ".new", "w") as f:
-            json.dump(rows, f, indent=1)
-        os.replace(a.out + ".new", a.out)
+        with writing:
+            with open(a.out + ".new", "w") as f:
+                json.dump(rows, f, indent=1)
+            os.replace(a.out + ".new", a.out)
 
     def one(m):
         text = open(os.path.join(design.src, m.file)).read()

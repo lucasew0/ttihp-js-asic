@@ -1,0 +1,794 @@
+# Ideas tried from outside
+
+Each entry: where the idea came from, what was tried, what came out. Ideas are borrowed, code is not.
+
+## Uncertain input timing (Dec 25 2026): keep
+
+Prompted by a Google paper on crossing- and glitch-aware RTL simulation (only its listing was read); the technique is
+well known in industry. An ordinary simulation samples every pin perfectly; a real
+synchroniser sees a late change one clock later, at random. `make UNSURE=<ps>` in `test/` does that to every input pin
+on its own. All values are in RTL simulation at 60 MHz, on the chip with the v0.1 fixes.
+
+| Tests | Window of doubt before each clock edge | Result |
+|---|---|---|
+| basic, USB, CAN, JTAG, SWD, PS/2 (47 tests) | a whole clock, 16.7 ns, one seed | all pass |
+| Ethernet, 850-byte frames, 200 ppm off, 3 ns of jitter on top | 8 and 10 ns, seeds 2 to 5 | all pass |
+| the same | 12 ns, seed 1 | both fail |
+| Ethernet, all 8 tests | 16.7 ns, seed 1 | 3 fail |
+
+So 10 Mbit Ethernet has about 10 ns to spare on its input edges, and the slower protocols do not care. The window is far
+wider than a real flop's; it stands in for pad and board delays too. Not run on the gate-level netlist.
+
+## No block can disturb a bit-engine (Dec 25 2026): keep
+
+From hardware security, where information-flow proofs show that a secret cannot reach an output. `python -m isolate`
+takes two chips that agree only on engine E, its program and the input pins, lets everything else differ, and proves
+that engine E and its pins still agree a clock later, so for ever. It holds for all four engines. The only ways in are
+the ones by design: a bus access to the engine's registers, program or pin selection, start and stop, and listening to
+an output-only pin from inside. The proof fails when a way in is left out of the assumptions, and it caught three
+leaks planted on purpose. It says nothing about engines that share a wire outside the chip.
+
+Other entries state something similar (Sameerakhatoon proves it for a slot arbiter, Edoouuard for data-dependent
+timing), so do not claim to be the first.
+
+## A sender with a shaky clock, in firmware (Dec 25 2026): keep as a demo
+
+From bit-error testers; harjag-21's entry has jitter scans in hardware and Vernier moves edges in fractions of a clock.
+Here the unchanged chip does it: the byte-engine rewrites a bit-engine's divider from an LFSR (`margin/shaky.py`).
+Against verilog-uart, a UART receiver by someone else, at 115.4 kbaud: clean at +-5.0 %, wrong at +-6.2 %, where
+sampling in the middle of a bit predicts a limit of 5.3 %. With ticks that vary at random by up to 25 %, 34 of 240 bytes
+arrive wrong where 23 were expected; up to 12 %, none. The gap is unexplained (perhaps the LFSR's values are not independent
+enough). Steps are one 16.7 ns clock, so this suits slow buses only.
+
+## Pin edges on half clocks (Dec 25 2026, second run): works, optional, not laid out
+
+From Vernier (danieltyukov), which places edges in steps of about 0.23 ns with calibrated delay lines. This is the cheap
+version with ordinary flops: a rising-edge and a falling-edge flop per lane, combined with XOR. DIV_FRAC bit 8 makes an
+engine's outputs follow the fraction of its tick; bits 12:9 make single lanes half a clock late. Both are off after reset
+and need no change to a program. It is a separate patch (`6-half-clock-edges.patch`) because it changes the chip.
+
+| What | Result |
+|---|---|
+| Unevenness of the edges at 24.576, 22.5792 and 7.3728 MHz ticks (RTL, peak to peak) | 16.2 to 16.6 ns before, 7.8 to 8.3 ns with it |
+| Switched off | the bit-engine is proved equal to the one before; 55 of 55 tests pass on the whole chip |
+| The pin cell | right, and at most one change per half clock, in all 65,536 sequences of 8 clocks (`python -m half --old DIR`) |
+| Cell area, synthesis only | +1.8 % (445,349 to 453,166 um2, slow library) |
+| Falling-edge paths, slow corner, before wires | 3.0 ns spare to the output pins, with 3.3 ns allowed outside |
+
+- It helps rates that 60 MHz does not divide, such as audio clocks. UART, USB, CAN and 10 Mbit Ethernet gain next to nothing.
+- First attempt failed: the chip's inputs listened to the half-clock signal of its own output pins, which left 1.2 ns before
+  wires at the slow corner. They now listen to a copy without the delay.
+- It relies on the clock being high for half of its period; an uneven clock shifts the half-clock edges by as much.
+- Not done: layout, gate-level simulation. The model and register list in `verify/` do not know the new bits.
+
+## Model learning on the JTAG target (Dec 26 2026): keep, it found a fault in our program
+
+From automata learning (Angluin; Vaandrager's work on bank cards and TLS). Proteus (MikeKovetsky) learns the devices on
+its bus in a related way; here the thing being questioned is our own chip. `python -m pytest learn`, see `learn/README.md`.
+
+| What | Result |
+|---|---|
+| Learner on the standard's model, TDI held at one level, 4 seeds each | all 136 states with TDI 0 every time; with TDI 1 all 160 for 2 seeds, 157 for the other 2 |
+| Chip, 2,238 complete tests made from those machines | failed: TDO kept its last level outside SHIFT, where IEEE 1149.1 wants it released |
+| After three added lines in the program (`a_exit` in `test/test_jtag.py`), no change to the chip | all pass; on an open-drain pin TDO is pulled low only in SHIFT |
+| Larger machines that also reach the writable register (2,273 and 2,828 states) | all 106,134 tests pass |
+| OpenCores TAP | differs, as expected, in its ID code and the value captured in IR |
+
+All 480 wrong turns in the program's state table, one at a time:
+
+| Test | Noticed |
+|---|---|
+| The old random walk, 300 clocks, scans compared | 458 |
+| The same walk, every TDO compared | 459 |
+| Random walk of 30,000 clocks, every TDO compared | 474 |
+| Complete tests | 474 |
+
+- By reasoning, not by proof, the other 6 cannot be seen on TDO. Five change nothing; one (UPDATE-DR staying in UPDATE-DR) repeats a word
+  in the mailbox, which only the host sees.
+- The old test missed the TDO fault because it looked at TDO only while shifting. Comparing every TDO would have been enough.
+  A long random walk caught as many wrong turns as the complete tests; what those add is the guarantee, for boxes of up to
+  that many states.
+- The first list of questions, tried on 331 wrong turns, missed 10, 5 of them real: with TDI held, the writable register could never be selected.
+- One TCK rate (375 kHz) and one phase; RTL simulation only. TDI changes only inside the scan that selects the register.
+
+## Protocols the chip was never designed for, drawn at random (Dec 26 2026): keep
+
+The idea is conboy's: [Vernier](https://github.com/conboy/vernier) freezes its chip and then writes firmware for the 45 sigrok
+protocols it was not designed with (45 of 45, also on an FPGA). We take the same list, but a hash of our frozen commit
+puts it in order, so nobody picks the easy ones, and each round does the next twelve (`verify/heldout/`). sigrok must read exactly
+what was sent. Chip: v0.1-merged (baf694d), unchanged. RTL simulation.
+
+| Protocol | What runs | Instructions |
+|---|---|---|
+| IEEE-488 (both kinds) and GPIB | eight data lines, ATN, EOI and the three-wire handshake; then Commodore's serial kind | 48, 34 |
+| HDMI CEC | a sender and a player that recognises its address and acknowledges | 48 |
+| DALI | a lamp controller and a lamp that answers queries | 46 |
+| TLC5620 | four digital-to-analogue converters | 12 |
+| MCS-48 | program memory bus, 100 fetches, address and data on the same lines | 38 |
+| TDM audio | eight channels of 16 bits at 48 kHz, from the chip's own memory | 14 |
+| SWIM | STM8 programmer and target: entry sequence, write, read, reset | 58 |
+| Wiegand | card reader, 26 bits with parity | 11 |
+| Z80 | instruction fetch, memory and I/O reads and writes | 21 |
+| On-off keying | an Oregon v3 style sensor message | 2 |
+| Commodore serial | a talker and a listener, with end-of-message signalling | 32 |
+
+| Runs | Result |
+|---|---|
+| Merged v0.1, fresh random data, normal host | 96 of 96 |
+| Merged v0.1, a host that pauses up to 400 us before every word | 28 of 28 |
+| The outside-clock version (patch 8) | 28 of 28 |
+| Control: one random pulse removed from the recording | 73 of 80 noticed |
+
+- Five of the twelve worked at the first run. The rest had mistakes in the test bench or the firmware, none in the chip. The one worth
+  remembering: an OUT with a side-set repeats the side-set while it waits for data, so on the Z80 bus the strobe fell before the data
+  came. A `wait txavail` in front cures it.
+- The lost pulses that nobody noticed were checked for five runs: handshake lines that the decoder ignores, or moments when it does not look.
+- Limits: the author of the firmware also worked on the chip. The host supplies parity bits. The SWIM target and the MCS-48 memory follow a
+  script. The Z80 has no address lines and one cycle length. Not run on the gates or on an FPGA.
+- Next: round 2 is below.
+
+## Made-up protocols on the outside-clock version (Dec 26 2026)
+
+The stricter judge, fresh seeds, same programs on both chips, plus the outside clock for receiving with a clock line.
+
+| Set | merged v0.1 | with the outside clock |
+|---|---|---|
+| fastpc, 128 protocols | 104 | 106 |
+| evalpc, 240 protocols at ordinary speeds | 236 | 236, the same ones |
+
+The two it gains are clocked receives with 20 to 22 ns pulses. Too few to change the advice to leave it out.
+
+## Half-clock edges: a very short reset (Dec 26 2026)
+
+Codex pointed out that `braavos_halfedge` can come out of reset inverted if reset is high at one rising edge and gone before the next
+falling edge. True for the block alone (reproduced). It cannot happen in the chip: its reset comes from a flop, so it always lasts over
+a falling edge. 191,189 half-clock checks with one-clock resets from a flop: none wrong. Anyone who reuses the block must keep that.
+
+### Round 2 (Dec 26 2026): twelve more, 24 of 45 done
+
+| Protocol | What runs | Instructions |
+|---|---|---|
+| Qi | what a phone tells the charger, 2 kbit/s, four kinds of packet with checksum | 6 |
+| DSI | light levels and a dimmer that receives them | 18 |
+| Gray code | rotary encoder with four tracks, both ways round | 6 |
+| AUD | trace port at 3.5 MHz: only the digits of an address that changed | 9 |
+| DMX512 | start code and 479 lamps at 250 kbit/s, from the chip's memory | 14 |
+| ST7735 | display commands and pixels, 10 MHz | 11 |
+| Morse | words of letters and digits | 19 |
+| Modified Miller | ISO 14443 A reader to card, 106 kbit/s | 22 |
+| EM4100 | RFID tag with row and column parity | 2 |
+| Seven segments | eight lines from two engines | 16 |
+| Stepper motor | step and direction, each step with its own delay | 13 |
+| RC-6 | infrared remote, mode 0, without the carrier | 27 |
+
+| Runs | Result |
+|---|---|
+| Merged v0.1, fresh random data, normal host | 72 of 72 |
+| Merged v0.1, a host that pauses up to 400 us before every word | 22 of 22 |
+| The outside-clock version (patch 8) | 12 of 12 |
+| Control: one random pulse removed from the recording | 54 of 54 noticed |
+
+- Two real lessons. The Miller program takes an empty queue as the end of a frame, so a pausing host broke every frame (0 of 3); fed from
+  the chip's memory by the byte-engine it does not care. And clock recovery's half mode cannot run ticks slower than 0.73 ms (DSI needs 0.83),
+  so the dimmer uses twice the tick rate instead.
+- No fault in the chip. Several expectations about sigrok's habits were wrong at first and were corrected (idle level, small letters,
+  RC-6 header said twice).
+- Limits: Qi's bits are handed over with start, parity, stop and inverted. The seven segments change over a few clocks, not in the same
+  one. DMX has 479 lamps and not 512, because one word holds one slot. EM4100 is fed 64 bits with the parity worked out by the host.
+
+### Every bad line there is, not some of them (Dec 26 2026), 12-opponent.patch
+
+- Idea: proofs of the biphase mark protocol (Vaandrager and de Groot; Brown and Pike) treat the wire as an opponent. Here the receiver is
+  a program for our chip. The opponent picks every bit and moves every edge up to a limit; a search visits every state that program and
+  line can reach together, so frames may be of any length. The engine is the Python model that is proved equal to the Verilog.
+
+| Receive program from `test/` | Every edge may be off by | One step more | All cells too long or short, no jitter |
+|---|---|---|---|
+| Ethernet, 10 Mbit/s | 8.3 ns | 10.4 ns: lost | 17 % holds, 21 % lost |
+| USB low speed, 1.5 Mbit/s | 150 ns | 167 ns: lost | 5 % holds, 7.5 % lost |
+| UART, 1 Mbaud | 233 ns | 250 ns: lost | 5 % holds, 6.7 % lost |
+
+- Control: the opponent's shortest win, played to the Verilog of the engine, is misread there too, in all three.
+- Why it is worth having: one step beyond the limit, random lines of 200 bits were still read in 139 (Ethernet), 160 (USB) and 192 (UART)
+  of 200 tries. A random test can easily call that good. At the limit 200 of 200 passed in all three.
+- It agrees with what we had: Ethernet passed at 8 ns and lost frames at 10 ns in the random tests; UART's 5 % agrees with theory (5.3 %).
+- As a tuning tool: 288 variants of the Ethernet receiver (divider, delay, half mode, bits skipped), none stands more than the one we have.
+- Limits: the end of a frame is not part of it (idle pulse, SE0). A signal caught by the input flip-flops just as it changes may be
+  seen a clock later; that is not added, so take a clock off for real pins. USB and UART edges move in whole clocks. Not claimed as
+  a first: the method is old, we have only not seen it used on the programs of a protocol chip (two web searches).
+
+### Round 3 of the random real protocols (Dec 27 2026): twelve more, 36 of 45 done, 13-heldout-round3.patch
+
+| Protocol | What runs | Instructions |
+|---|---|---|
+| DCF77 | the German time signal: two whole minutes with date and parity, a thousand times faster than real time | 12 |
+| Microwire | reads and writes of a serial EEPROM, both ends | 13 |
+| Parallel bus | eight data lines and a clock from three engines, 2 to 3 MHz | 15 |
+| EM4305 | a reader writes an RFID tag by switching its 125 kHz field | 21 |
+| USB Power Delivery | source capabilities, request, accept, vendor message, 300 kbit/s biphase mark with 4b5b and CRC-32 | 11 |
+| Signature analysis | test points for an HP 5004A, 256 clocks each | 13 |
+| SD card | start-up commands and the card's answers on the same wire, 400 kHz | 22 |
+| AVR PDI | programmer and ATxmega on the same wire, seven kinds of instruction | 11 |
+| PT2262 | radio remote with three kinds of digit | 12 |
+| NEC infrared | address, command and their inverses, without the carrier | 20 |
+| MDIO | a controller reads and writes a PHY's registers, both ends, 2.5 MHz | 18 |
+| Maple bus | Dreamcast frames, two lines that take turns as the clock, about 2 Mbit/s | 23 |
+
+| Runs | Result |
+|---|---|
+| Merged v0.1, fresh random data | 97 of 97 |
+| Merged v0.1, a host that pauses up to 400 us before every word | 20 of 20 |
+| The outside-clock version (patch 8) | 12 of 12 |
+| Control: one random pulse removed from the recording | 60 of 68 noticed |
+
+- The eight that went unnoticed were looked at: a clock pulse while nothing is being sent (SD card, PDI), an edge in the preamble (USB
+  Power Delivery, 3) and, for EM4305, most likely one of the many cycles of the field. A real receiver would not mind those either.
+- No fault in the chip. Nine programs were right the first time; the other corrections were in the test (bit order, a name in sigrok's
+  list, words collected too late, and a data pattern that sigrok takes for the end of an EM4305 command).
+- Limits: DCF77 runs the program for real time with its divider set 1,000 times lower, and sigrok is told that time passes 1,000 times
+  slower. USB PD symbols, checksums and parities are worked out by the host. PDI's and Microwire's far ends are a second engine whose
+  answers the host hands over; for PDI also when to answer.
+
+## A second message on wires already in use (Dec 27 2026): keep as a demo, no chip change
+
+An SPI or I2C device looks at the data on a clock edge and does not care how long the clock then stays high, within limits. So each
+clock cycle can carry one more bit: a short or a long high time. `verify/under` does it with programs only: the sender puts the hidden
+bit on the clock line itself, the receiver reads the data line and, a little later, the clock line.
+
+| Bus | Ordinary device | Hidden message |
+|---|---|---|
+| SPI, 1.7, 7.5 and 8.6 MHz | verilog_spi (other people's core) and sigrok read the data right in 100 of 100 random frames each | right in 500 of 500 frames each, receiver's clock up to 100 ppm off, any phase, looks up to 5 ns early or late |
+| SPI, 10 and 12 MHz | same | fails in more than half |
+| SPI, 15 MHz | the core loses data (it needs two of its clocks of low time between bytes), sigrok does not | not usable |
+| I2C, 357 kbit/s | verilog-i2c's target acknowledges and stores the bytes, sigrok agrees; SCL at least 700 ns high and 1,633 ns low (fast mode asks for 600 and 1,300) | right, read by a second engine of the same chip |
+
+Controls: a changed data bit is seen by the ordinary devices, a changed hidden bit is not. A use: check bits in the hidden message
+repair a wrong data bit (29 of 29 single disturbances on the data wire); an ordinary SPI device has no check at all.
+
+It is not faster: an ordinary program clocks SPI at more than twice 8.6 MHz. The gain is only that old devices stay on the bus.
+It is not new: Qualcomm's US 9,710,423 (filed 2014) sends extra bits on I2C this way among others, its US 10,872,055 (filed 2016) puts one or two bits into the length of every clock pulse
+of a bus that carries data on both edges (not our case: we change the high time only, and ordinary devices sample one edge), and TACAN (2019) hides sender checks in
+the timing of CAN messages. RTL simulation with ideal wires; edges that rise more slowly than they fall eat into the margin of one clock.
+
+## The published faults of other makers' chips, tried on ours (Dec 27 2026): keep, tests and firmware only
+
+Makers of protocol hardware list the faults that reached their customers in errata sheets. That is a free catalogue of what goes
+wrong in blocks like ours and gets past everybody's tests. Sheets read: ST STM32F405 and STM32L433, NXP i.MX RT1050, Microchip PIC32CK,
+Nordic nRF52840 (one entry), Espressif ESP32-H2. Of TI's MSPM0 only the list of titles could be read. The faults that could exist here too became
+14 tests in `verify/errata`, each with the number of the fault it comes from.
+
+**The chip has none of those we tried, except one gap: there is no command to empty a queue.** A host that stops a transfer finds the words
+that were waiting at the start of the next one (nRF52840, 214, is the same symptom). A six-instruction program throws them away.
+
+**Four of our own sample programs or set-ups had such a fault, and all earlier tests had passed:**
+
+| Published fault | Ours | Repair |
+|---|---|---|
+| Glitch in the second half of a UART stop bit spoils the next character (STM32L433, 2.17.3) | same, for a glitch of 33 ns, when the sender is 2 % slow | the start bit must stay low for half a bit, `programs.py` |
+| I2C set-up time too short when the clock line is slow or held (STM32F405, 2.10.4) | the STOP did not wait for the clock line. If the target holds it after its last ACK there is no STOP at all | one more `wait`, `programs.py` |
+| A clock edge nobody asked for when SPI becomes controller (STM32F405, 2.12.2) | one, with chip select active, if the clock pin is handed over first | set the idle levels first, or hand over chip select first |
+| Requests around the end of a CAN frame go wrong (i.MX RT1050, ERR005829, ERR006032) | our node answered 1.4 bits after a frame, the standard asks for 3. WangXuan95's CAN core refused 7 of 8 answers, and each went out twice | `test/test_can.py`: clear the sender's own interrupt (found later, see the last section; at first only a longer wait) |
+
+The CAN one is the most useful: our own model of a CAN node never checked the pause, and the earlier test against the outside core asked only once,
+where the answer happens to be late enough. After the repair the core takes 8 of 8, and all 14 CAN tests pass, two of them new.
+
+No fault found: a word written at every clock around a frame's end, start and restart at every clock around a halt, stop at any moment (pins hold, nothing of the
+broken byte comes back), registers read back at once (99 registers, host and byte-engine), CRC with even polynomials (300 random ones), UART with 4 to 12.4 clocks to a bit.
+
+Controls: the four old programs fail. Four faults planted in the Verilog (CRC, queue, restart, pins on stop) are each caught by the test meant for it. Two of them
+were missed at first and showed that a "sweep over every clock" did not reach every clock; the tests were corrected. All 14 also pass on merged v0.1 (baf694d) without any optional change.
+
+Known elsewhere: RemembERR (ETH Zurich, 2022) sorted 2,563 errata entries of Intel and AMD processors and proposes to use them for testing. No README of the 380 saved contest entries
+mentions other makers' errata (keyword search). RTL simulation only; faults of pads and supplies, such as RP2350-E9, cannot be tried this way.
+
+## Answering before the question is complete (Dec 27 2026): keep, firmware only
+
+Many real parts with registers answer over SPI at once: the first data bit is due half a clock after the last address bit. A program that waits
+for the whole address must look it up in that half clock. In `verify/bet` the byte-engine starts one or two address bits early, hands over the
+answers of all registers that are still possible, bit by bit in turn, and the bit engine throws away the wrong ones as the last address
+bits come in. 21 of 32 program words, two engines, no chip change.
+
+30 made-up devices (0 to 4 leading bits, 5 to 8 address bits, 8 or 16 data bits, all four SPI modes, random contents), shortest clock period at
+which 40 of 40 random reads are right, any phase of the clock, answer stable 6 ns before the edge that takes it:
+
+| | merged v0.1 | with the fetch-ahead option (patch 14) |
+|---|---|---|
+| usual: wait for the whole address | 550 ns (1.8 MHz) | 325 ns (3.1 MHz) |
+| one bit early, 2 answers | 280 ns (3.6 MHz) | 170 to 180 ns |
+| two bits early, 4 answers | 200 to 210 ns (4.8 to 5 MHz) | 160 ns (6.3 MHz) |
+
+Three bits early does not fit the program store, and the loop that skips seven wrong bits would be too slow anyway.
+All registers of four devices are also read at 210 ns in random order, and sigrok reads the same bytes from the wires. Control: the usual program is wrong at that speed.
+
+Limits: single reads only, no writes and no run of registers yet; at least 0.6 us between transactions; the table takes 2^address x data bits of
+the SRAM, and a register that changes means rewriting one word for every 4 data bits (2 to 4 words). RTL simulation with ideal wires.
+
+Not new: serial memory chips do it inside, sensing all candidates and halving them with each address bit (Atmel, US 6,038,185, long expired according to Google). None of the
+380 saved contest READMEs mentions it (keyword search).
+
+## One mistake at a time in every protocol program (Dec 27 2026): keep, tests and firmware only
+
+`mutate/` breaks the chip to see whether the checks notice. `verify/firmware/breakit.py` does the same with the programs: one instruction is
+left out, waits for the other level, jumps one place wrong, uses the other lane or a number that is one off, and the tests with other
+people's cores run again. A program that is wrong and still passes is a hole in the tests, since the programs are what a user copies.
+
+The first count showed large holes. The tests sent a few bytes over a perfect line with everything ready in time, so whatever a program does about noise,
+a late host, the lines at rest or a second speaker on the bus was never needed. `demand.py` adds one demanding test for each of seven programs: glitches, a break
+and 3 % speed error for the UART; rules for when a line may move, how many clock edges there are and how the lines rest for SPI, JTAG and SWD; the times of
+the I2C specification and a target that holds the clock; for CAN two requests in a row, a rival that takes the bus from the answer, and a frame with a broken bit.
+
+| Program (mistakes tried) | noticed by the tests with other people's cores | now |
+|---|---|---|
+| UART (37) | 31 | 36 |
+| SPI controller (24) | 19 | 23 |
+| SPI target (16) | 10 | 11 |
+| I2C controller (44) | 36 | 40 |
+| JTAG probe, bit engine (15) | 9 | 12 |
+| JTAG probe, byte-engine (45) | 32 | 32 |
+| SWD probe, bit engine (12) | 6 | 7 |
+| SWD probe, byte-engine (45) | 29 | 29 |
+| CAN node, four bit engines (82) | 38 | 49 |
+| CAN node, byte-engine (288) | 153 | 206 |
+| all (608) | 363 | 445 |
+
+What is still not noticed was read through for the bit engines: nearly all of it changes nothing (a jump back that lands one place later in the same wait, a wait for an edge where
+only an edge can follow, a halt before empty memory). In the byte-engine it is mostly paths for long, remote and extended CAN frames, which the core never sends; `test/test_can.py` does.
+USB and PS/2 have no demanding test yet; there the first tests
+notice 39 of 57 and 36 of 60 mistakes in the bit engines and 41 of 60 and 20 of 60, drawn at random, in the byte-engine. The newer UART receiver of `errata/` was not in the first tests; now 28 of its 36 mistakes are noticed, the other 8 are such jumps.
+
+**Two faults in our CAN node, both in the program, none in the chip:**
+
+- When another node won the bus from its answer, ours did not listen to that frame: no acknowledge and nothing in the log. CAN asks the loser to become a
+  receiver. With only two nodes on the bus the winner would not have been acknowledged by anyone. Now the receiver runs beside the sender.
+- After its own answer the node took the sender's interrupt for the end of the frame. From the second request on it therefore started its next answer 6 bits
+  early. This is the real cause of the short pause in the errata section above; the repair there (waiting a number of ticks) only covered it for an answer of one
+  length. That wait is gone, the interrupt is cleared, and every answer now starts 6.7 bits after the pause begins instead of 9 the first time and 3 later.
+
+The 14 CAN tests pass at 500 kbit/s and 1 Mbit/s with the loser's acknowledge as the only one on the bus; the old program fails that. An answer begins about 2 to 17 bits later than
+the rules allow at the earliest, depending on its length, so a node that always has something to send goes first.
+
+Not new: the contest entries of Hem810, atlasmountainz and harshitha-venkatesh-2204 say in their READMEs that they break their firmware on purpose, and
+testing by planted faults is from the 1970s (DeMillo, Lipton and Sayward 1978). RTL simulation only.
+
+## A complete sensor at its full speed (Dec 27 2026): keep, firmware only
+
+The section before showed how an answer can start half a clock after the address, but only for single reads. `verify/sensor` is a whole device with 64 registers of a byte: single reads,
+runs of registers, writes, read-only registers, and transactions that are cut short at any bit. That is how the ADXL345 accelerometer (Analog Devices) and many
+other sensors work. No chip change; two engines, 28 and 27 of their 32 program words, 287 words of the SRAM.
+
+How: for the first byte the four registers still possible are handed over in turn, as before. For the rest of a run there is time to look up two registers at
+once. A write has to change four words, since each register is stored in both forms. Chip select is looked at on every clock level, and after each transaction the byte-engine restarts the
+answering engine twice: the first start runs four `pull`s, which empty the queue, the second one empties the shift register. This also answers the
+question from the errata section how to empty a queue quickly: about 10 clocks instead of a bit at a time.
+
+| | merged v0.1 | with the fetch-ahead option (patch 14) |
+|---|---|---|
+| shortest clock period, all four SPI modes | 195 ns; ADXL345 data sheet: 200 ns (5 MHz) | 170 ns |
+| rest between transactions after a read, enough at every speed tried | 1 us; data sheet: 0.15 us | 0.5 us (0.2 us at 5 MHz) |
+| rest after writing one register | 8 us | 2 us |
+| longest run of writes at 5 MHz | 4 with 20 us of rest; any length from 600 ns a bit up | 14 (longest tried) |
+
+Checked with made-up register contents, writable registers and traffic in all modes, clock duty 40 to 60 % and any phase; the answer has to stand 6 ns before the edge that takes it and a third of a bit
+after. Then as an ADXL345: another person's SPI controller (nandland) at exactly 5 MHz takes the steps of Analog Devices' quick start guide, reads ten samples of
+x, y and z in runs of six while the host puts in new ones, and sigrok reads the same bytes. All 7 tests also pass on the merged v0.1 chip.
+
+Controls: 180 ns is too fast and the test says so; a controller that comes back after 0.1 to 0.5 us gets wrong answers and the next one is right again; of 383 planted mistakes in the
+three programs the tests notice 316, and most of the 67 others change nothing (a jump that lands one step later in the same loop, for example).
+
+Limits: the data sheet's 0.15 us of rest is not met, and MISO settles later than the sensor's own 40 ns after the clock edge, though in time for the next one. MISO does not let go when chip select is high, so on a shared bus it needs
+one of the pins that can (not tried). New measurements must be put in between two transactions, or a run can mix old and new. Interrupt pins, the FIFO and tap detection of the real part are not there.
+RTL simulation with ideal wires.
+
+Not new: starkgit91 (edgecommit-asic) replays ADXL346-like and BMI160-like transactions, with dummy clocks before the data as far as its README says. Fetching from a partly received address was suggested in
+comp.arch.embedded for a design with even less time, and serial memories do it inside (see above).
+
+## A difficult computer at the other end (Dec 27 2026): keep, tests and firmware only
+
+**Question.** Our USB mouse and PS/2 keyboard programs pass their tests, but the other end in those tests is polite. Do they survive a computer
+that resets the bus, asks for more than there is, stops the keyboard in the middle of a key, gives up, or sends damaged bytes? The start was a
+forum case (Arduino, thread 585205): a home-made keyboard lost 2 to 5 % of its keys because it did not look at the clock line.
+
+**Answer: no.** The old USB program failed 7 of 14 situations and the old PS/2 program 9 of 11. The chip is fine; both programs are rewritten
+(`test/test_usb_ls.py`, `test/test_ps2.py`) and pass all of them, on merged v0.1 too.
+
+USB low-speed mouse, what was wrong:
+- It answered a request only if the length was exactly the expected one. Linux asks for 64 bytes first and Windows for 64 and 255, and both got STALL. (Tried with a real Linux later: it falls back to 8 bytes there, but then gives up at the 9-byte request, see the last section. Windows was not tried.)
+- It ignored a bus reset, so it kept its old address.
+- It went on offering data after the computer had ended the transfer.
+- GET_STATUS, GET_CONFIGURATION and the HID report descriptor were missing, and endpoint 1 never answered: a mouse that cannot move. `send_report()` now leaves a
+  report in the SRAM and the chip delivers it, again if the acknowledge is lost.
+- Answers start 4.0 to 5.2 bit times after the question (limit 6.5), also when the computer's clock is 1.5 % off with 50 ns of jitter. The image grew to 476 of 512 words.
+
+PS/2 keyboard, what was wrong:
+- It started a byte 5 to 50 us after the clock was let go; the rule is at least 50 us. Now 60 us or more.
+- Asked to repeat after its own "again" (0xFE), it repeated the 0xFE instead of the last real byte, so both sides could go round for ever.
+- An answer that was overtaken by the next command still came out. Now it is thrown away, and a key that was waiting comes after the answer.
+- Commands that do not exist were accepted, "which code set?" got no number, "stop scanning" did not stop the keys, and a new command in place of a second byte was taken for the value.
+
+Limits: a key is lost if the computer stops the clock in the last 4 to 5 us before the last clock pulse (seen once in 21 places x 3 stops); the chip cannot tell that edge from its own.
+A USB descriptor can be read only in the lengths that are listed (others get the next shorter one, or STALL). Endpoint 1 answers before the device is configured, and halting an endpoint is not supported.
+The two computers are our models after the documents and known habits of Linux and Windows, not the real systems. RTL simulation.
+
+Planted mistakes (`firmware/breakit.py -n60 usb ps2`), one instruction at a time, noticed by the tests:
+
+| | mistakes | noticed by the old tests | now |
+|---|---|---|---|
+| USB, bit engine | 60 | 35 | 44 |
+| USB, byte-engine | 60 | 29 | 48 |
+| PS/2, bit engine | 60 | 35 | 54 |
+| PS/2, byte-engine | 60 | 18 | 53 |
+
+The programs are new, so the rows compare the tests and not the same mistakes. What is left over mostly changes nothing (a constant that is loaded twice, a jump one step further in a waiting loop).
+
+Not new: by their READMEs, shaikhmubin02 (protocol-emulator-asic) and Het-Bhavsar (tessera) connect their simulated chip to a real Linux kernel through USB/IP and it accepts a keyboard and a mouse,
+which is a stronger proof than ours; Sarkar22, prasadp4009 and dhruvauppaluri also have devices that a host sets up. Relwire and harshitha-venkatesh-2204 test the computer stopping a PS/2 keyboard.
+We did the same later that day, see the last section.
+
+## Mending a damaged message with its own checksum (Dec 27 2026): keep, programs only
+
+**Idea.** A checksum is used to throw a damaged message away. But a CRC of 16 bits differs for every single place at which a short pulse can hit, so it also says where
+the damage is. Receivers for aircraft radio (dump1090, S. Sanfilippo) mend messages like this with a table; the method is Meggitt's decoder of 1961. Here the CRC unit checks the message while it
+comes in, and if it is wrong the byte-engine walks back from the end until the difference fits the place it is at, turns the bit (or two neighbours) back, and leaves a status word:
+undamaged, mended at bit n, or beyond repair. Works for any format whose polynomial, up to 16 bits, is given. No chip change (`verify/mend/`, patch 31).
+
+**Made-up formats** (`mend/race.py mendB 200`: random length, polynomial, start value, line code, speed 0.5 to 3.2 us a bit; 60 messages each with 1.2 pulses on average; programs frozen before this seed):
+
+| Checksum | messages | right before | right now | wrong before | wrong now |
+|---|---|---|---|---|---|
+| 14 to 16 bits | 7,440 | 4,753 (64 %) | 6,544 (88 %) | 2 | 16 (0.2 %) |
+| 8 to 12 bits | 4,560 | 2,993 (66 %) | 3,842 (84 %) | 2 | 303 (6.6 %) |
+
+So it is for 14 bits and more. With a short checksum too many wrong guesses fit; there it should stay off.
+
+**USB low speed**, 40 packets, damaged at three sets of places, read correctly of 120:
+
+| One pulse per packet | as before | receiver without clock recovery, and a patient end-of-packet program | the same, mended | mended wrongly |
+|---|---|---|---|---|
+| both wires, 0.3 bit | 48 | 76 | 113 | 0 |
+| both wires, half a bit | 67 | 60 | 110 | 0 |
+| both wires, a whole bit | 1 | 0 | 104 | 0 |
+| both wires, 0.3 bit, twice | 24 | 58 | 99 | 0 |
+| one wire, half a bit | 48 | 91 | 114 | 0 |
+| one wire, 1.5 bits | 14 | 40 | 58 | **16** |
+
+The clock recovery is a weakness here: it follows the edges of the pulse, a bit is lost or doubled, and no flip explains that (with it only 80, 85 and 98 are read after mending in the first three rows).
+Without it the sender's clock must be within about half a percent for a packet of this length, which is tighter than the 1.5 % that USB allows.
+
+**A trap: twins.** The 16 wrong ones are no accident. For the polynomial of USB (0x8005) a pulse over two bits changes the checksum exactly as a pulse over one bit 15 places away does, in 81 % of all
+places of an 8-byte packet. `twins()` finds this for any format. With pulses of up to three bits there is none for CAN (CRC-15), Modbus, HDLC and AIS (0x1021), Bluetooth LE, Mode S and Ethernet;
+1-Wire and SMBus (8 bits) have some. So USB should not be mended unless the pulses are known to be short, and USB repeats a bad packet anyway.
+
+**Time.** 8 us for an undamaged message (one step of our measurement), then about 0.6 us per bit walked back: at most 58 us for 80 bits and 140 us for 200 when one bit was flipped, 103 and 237 us when two were (corrected 19:15 UTC). Too slow to acknowledge a mended message in time, so this is for
+listening, and for senders that do not repeat: sensors, remote controls, loggers. While the walk runs, the queue holds the next 64 bits.
+
+**Tests** (9, also on merged v0.1): a pulse in every place of two formats, with the place reported; three far apart pulses are refused; undamaged messages are untouched.
+Control: a mender with another polynomial mends none of 30.
+
+Limits: one damaged place per message, one or two bits long; the mended message has spent part of the checksum's protection, so the status word tells the host which ones were mended.
+Stuffing can break a repair (seen in USB, not separated out). CAN was only checked on paper for twins. RTL simulation.
+
+Not new as a method, and not a first in this contest: Loom (thomasgilbert481) mends bursts in RDS radio data and one bit per codeword in a space-command format, whose codes were made for it (corrected 18:40 UTC; the first keyword search missed this). No saved README was found that does it with ordinary checksums that were only meant to detect.
+
+## A real Linux takes the chip for a mouse (Dec 27 2026): keep, test and firmware only
+
+**Test** (`verify/linux/`, patch 32). An unchanged Ubuntu kernel (6.8) boots in QEMU. Its USB-over-a-network driver sends every transfer to a small bridge, whose host controller plays it packet by
+packet on the wires of the simulated chip and sends back what the chip answered. No part of the kernel knows that the mouse is a simulation.
+
+**Result.** The kernel says `USB HID v1.11 Mouse`, and a program inside it reads the movements: 200 random reports with three buttons, both directions and the wheel arrive once each and in order,
+also when the computer's clock is 1.5 % off with 50 ns of jitter, and also on merged v0.1.
+
+**Was the mouse of this morning really broken?** Yes. The program from before patch 30 is refused by the same kernel: it gives up after 20 requests with `can't read configurations, error -32`. The reason is the
+9-byte request for the configuration. The 64-byte request alone, which we had blamed too, would not have been fatal: Linux falls back to 8 bytes after ten refusals.
+
+**What Linux still grumbled about**, now repaired in `test/test_usb_ls.py`: the descriptors promised a maker's and a product name that the chip did not have, and the power to wake up the computer.
+The mouse also carried the maker number of a real company; it now uses 1209:0001, which is set aside for tests.
+
+Control: without the 9-byte answer the test fails, as it should.
+
+Limits: the kernel's network driver keeps the bus reset and SET_ADDRESS to itself, so our bridge does those two in Linux's order. Simulated time runs only while there is traffic. RTL simulation.
+Linux only; Windows has not been tried.
+
+Not a first: by their READMEs shaikhmubin02 (a keyboard with its lamp) and Het-Bhavsar (tessera, a mouse) did the same before us. It is a good picture for a demo all the same.
+
+## The checksum unit looks for the flipped bit itself (Dec 27 2026): works, optional, small, no layout
+
+**The change** (`src/braavos_crc.v`, patch 33, on top of mending by program). The second checksum unit gets one more mode (CFG bit 11, off after reset). Software writes what the damage did to the checksum and what a flip of
+the last bit does; the unit then steps with zeros, one place per clock, until both agree, and the count that is left is the place of the flipped bit. A program needs 37 clocks for the same step. Works for any
+checksum of up to 32 bits, in either bit order by the same mathematics (only most-significant-first was tried), and the first unit stays free for the next message.
+
+**Time** from the middle of the last bit to the finished message, worst of the places tried (first bit, first two, last), 0.8 us a bit:
+
+| message with checksum | by program | with the search |
+|---|---|---|
+| 24 bits | 34.5 us | 7.0 us |
+| 80 bits | 103 us | 7.9 us |
+| 200 bits | 237 us | 12.7 us |
+| 240 bits, 32-bit checksum | not possible | 14.5 us |
+
+An undamaged message takes 3.4 us either way. Of the 7.9 us only 1.4 are the search itself (one place of 60 MHz each), the rest is the byte-engine storing words. So a mended message can be acknowledged when the protocol
+allows about 10 bits at 1.25 Mbit/s. Not for CAN (1 bit) or USB (6.5 bits at 1.5 Mbit/s, and its checksum has twins).
+
+**Fresh made-up formats** (`mend/race.py mendC 120 search`, 7,200 messages with one or more random pulses, on the changed chip):
+
+| checksum | messages | right without | right with | wrong with |
+|---|---|---|---|---|
+| 14 or 15 bits | 1,980 | 1,356 | 1,769 | 23 |
+| 16 or 21 bits | 2,040 | 1,352 | 1,836 | 1 |
+| 24 bits | 1,620 | 1,021 | 1,440 | 0 |
+| 32 bits | 1,560 | 1,070 | 1,440 | 0 |
+
+Together 67 % to 90 % right, 0.3 % wrong. "Wrong" means accepted with the wrong content; without mending there were none.
+
+**Nothing else changes.** Proved: a unit with the search switched off equals the old one from any state on every clock; the first unit, built without it, too; the search equals its model (64 proofs pass in all).
+Random programs on the whole chip agree with the model clock by clock, now with searches among them. 120 new made-up protocols (seeds mendE, fastMendE) give the same results as merged v0.1, 60 of 60 and 48 of 60.
+75 of 75 chip tests, 80 tests with other people's cores and difficult partners. Control: a count that goes down by two fails the proof.
+
+**Cost.** +0.8 % of the chip's cells (443,721 to 447,162 um2, synthesis); 1.5 % if both units had it. Estimated longest path unchanged. No layout.
+
+A mistake found on the way: with the search the program first flipped the wrong bits, though it named the right place; the every-place test showed it at once. And a write of a new start value now ends an old search.
+
+**Not new.** US 7,634,713 (error location in a chip's configuration memory) describes the same circuit: shift zeros, count down, stop at the match. The method is Meggitt's, 1961. What we can say is only that the format is free: any
+checksum to 32 bits, any length to 16,383 bits, set by registers. No saved README was found that does this in hardware (keyword search).
+
+Advice: no reason to reopen a finished chip. If it is reopened anyway and the listening story is wanted, it is cheap.
+
+## An ordinary debugger looks into the chip (Dec 27 2026): keep, firmware and tests only
+
+**Idea.** The program with which people debug real chips, OpenOCD, meets our simulated chip: first as it is, then with a new program that makes the chip a debug target *for itself*.
+
+**Our old targets.** OpenOCD (unchanged, xPack build of October 2025) moves the pins through its own remote_bitbang driver. It accepts the SWD and the JTAG target of `test/` as they are: IDs, power-up, AP list, scans.
+
+**New: a debug port onto the chip** (`verify/openocd/port.py`, patch 34, 431 of the 512 SRAM words, three bit-engines). Over two wires a debugger reads and writes everything the SPI host can: memory, all registers, bit programs,
+32 or 16 bits at a time (byte address = 2 x the chip's word address, so the chip ID is at 0x10102). Engine 3 stays free for the program to be debugged. In the test OpenOCD loads a serial transmitter into engine 3, starts it, sends
+"BRAAVOS" through its queue and reads that it runs. Any $5 SWD adapter would do instead of our host board, as long as the host has loaded the port once.
+
+| question | answer |
+|---|---|
+| fastest clock tried that works | 800 kHz (900 fails: the answer must start one clock after the request) |
+| transfers of all 16 kinds cut short after 1 to 46 clocks, then a line reset of 100 ones | 736 of 736 recover and still work |
+| the same with only 50 ones | 392 of 736, exactly where the model of the standard does; the target's own bits shorten the run |
+| one wrong bit anywhere in a write and a read-back by OpenOCD | 1,174 clocks: 920 reported by the debugger, 254 right all the same, 0 silently wrong |
+| on merged v0.1 | the same 10 tests pass |
+
+**Found on the way.** The first version checked for "damaged data" before each answer; that made the answers after a damaged write too late at 600 kHz. The cut-short test showed it. Now a second table of requests does it at no cost, and the port
+became faster as well (600 to 800 kHz). The old target in `test/test_swd.py` ignores a damaged write without raising WDATAERR, which the standard wants; a debugger would not notice the loss. Control: with the flag taken out of the new port,
+9 of 235 tried clocks are silently wrong (the write is lost, or another address is read) and OpenOCD says nothing.
+
+Limits: 8-bit accesses are refused ("Size 1 not supported"). Bit programs can only be read back while their engine stands still. Registers whose reading has an effect (queues) have it here too, and whoever overwrites the port's own memory
+or engines 0 to 2 loses the port. No WAIT answers, no multi-drop. The maker number is left empty. Tested with one debugger, RTL simulation.
+
+Not a first: by their READMEs AKLN0401 (Nuntius), NotCleo, Sameerakhatoon and shaikhmubin02 run OpenOCD against their chips, and parthDOOM played in its recorded requests. A memory access port is ordinary in every Arm chip. We found no
+entry that lets a debugger look into the emulator itself (keyword search in 380 READMEs).
+
+### Rules between two runs, no right answer needed (Dec 27 2026), 36-relations.patch
+
+**Idea.** Nobody has to know what a random program does to know that it must do the same in another engine. Such rules between two runs ("metamorphic relations", Chen 1998) test a chip without a model and without a written
+expectation. That is worth something here because our golden model was written with the Verilog in view: a misunderstanding in both would pass every proof.
+
+**Built.** `verify/relations/`, 16 rules on the plain Verilog through its pins, with random programs, settings and wires:
+- the same signals in any engine, on any pins, on any lanes, at any address of the store, at any time, beside any neighbour;
+- k times slower ticks stretch the signal k times, to the clock; last bit first with words written backwards changes nothing; every wire inverted gives the picture upside down;
+- what one engine codes another decodes, whatever code, stuffing, word length, speed and shape of loop; a receiver that follows the edges reads a sender with another clock;
+- a CRC is linear, the same in both units and from either end, 0 over a message with its own CRC, and the same in passing as byte by byte;
+- byte-engine: registers renamed, program moved, pauses put in; twelve numbers worked out by two ways; every question and its opposite; settings written by the host or by the byte-engine.
+
+**Results.**
+
+| question | answer |
+|---|---|
+| merged v0.1, and the newest version (branch openocd) | all 16 hold |
+| the first version of the chip (a477263) | the sender-and-receiver rule fails on two faults that were found and mended in December in another way: the length of a stuffed bit in a loop of two instructions, and the second wire of a pair with Manchester code. (The own-clock rule fails too, but only because that version lacks the setting it uses) |
+| 55 random small breaks in merged v0.1; the proofs say that 2 of the 7 nobody noticed change nothing, so 53 count | |
+| - noticed by the rules alone | 35 (66 %) |
+| - by the random comparison with the golden model | 42 (79 %) |
+| - by either | 47 (89 %); 5 only by the rules, among them a byte-engine that adds when it should subtract |
+| - by the chip's first 8 tests | 31 (58 %) |
+
+The other 5 that nothing noticed are all refused by the proofs. What the rules cannot see: a fault that treats both runs alike (an error flag that is never raised, a register that reads back wrong for everybody).
+
+**Found on the way.**
+- Stuffing after every single bit of either level (STUFF_N = 0 without ONES_ONLY) never gets to the data: the stuffed bit itself asks for the next one. Model and chip agree on it, and no protocol wants it, but the register table did not say so. Now it does. No chip change.
+- Our simulation library started three threads for every simulated chip and never ended them, so long random runs died after some thousand chips. Fixed (`verify/fuzz/harness.cpp`).
+
+**USB mouse: time to spare, measured again.** The rewritten program of patch 30 had not been measured. Same as before: every request may lose 1 clock, not 2, and one clock in 8 breaks nothing. New: the 28 difficult-computer tests, mouse
+reports included, still pass when a clock is taken after every 5 and fail at 3 (`verify/steal/partners.py`). A real host takes one in 64 at most. The PS/2 keyboard may lose 231 clocks on every request.
+
+**Not a first.** For processors: Riese, Herdt, Grosse, Drechsler, VLSI-SoC 2021 (95 rules on a RISC-V instruction simulator, all 390 planted faults noticed); for amplifier models Hassan, Grosse, Drechsler, ASP-DAC 2021. Among the contest entries
+[RelWire](https://github.com/lblommesteyn/relwire) has six such runs (cores, wires and roles renamed, on its I2C set-up, also on the netlist). We found no other in 380 READMEs (keyword search). Ours differs by random programs and by counting what the rules notice.
+
+Limits: RTL simulation; 55 breaks are a small sample (one more or less is 2 %); the rules were written before the breaks were drawn and not changed afterwards.
+
+### Is this very chip good? (Dec 27 2026), 37-silicon-check.patch
+
+**Idea.** All our proofs are about the design. A chip that comes back from the factory can still have a broken gate, and at 60 MHz nobody sees its pins without a logic analyser. Two bit-engines that have nothing to do can watch
+them: each looks at four pins, one per clock, and passes what it sees to a CRC unit, which makes one number of it. The byte-engine stops everything on a clock that it counts itself. So the number has to be the one that the simulation
+gives, whenever the host asks. **The chip as submitted can do this; it is firmware only.**
+
+**Built** (`verify/silicon/`): `selfcheck.py` has six kinds of checks: `registers` (write and read everything), `inputs` (every pin into every engine), `random` (two random bit programs and a random byte program, two engines watching),
+`busy` (all queues, mailbox, timer, CRC units, calls), `listen` (receive queues filled to the last word, reflex slots that fit and that miss by a bit), `slow` (every bit of the dividers). `checks.py` writes them with the right answers to a
+file that any SPI host can play. 96 checks take 4.4 million clocks, 73 ms, if the host is as fast as ours in simulation.
+
+**Do they find broken chips?** `faults.py` turns the synthesised netlist of merged v0.1 (29,966 cells) into a program that runs 512 chips at once, each with one cell output stuck at 0 or 1. The whole chip among them agrees with the Verilog on
+every clock of every check.
+
+| checks, on 4,088 faults drawn at random from 53,846 | noticed |
+|---|---|
+| the chip's first 8 tests, every pin watched on every clock | 1,289 (32 %) |
+| `registers` alone, over SPI | 1,711 (42 %) |
+| all 96 checks, over SPI | **3,786 (92.6 %)** |
+| the same with every pin watched on every clock | 3,792 |
+
+The faults and the random checks in this table were drawn after the kinds of checks had been settled, but for `inputs`, which was added when a planted break in an input went unnoticed. On the faults used for tuning `registers` and 60 random
+checks found 77 %; without the numbers of the pins 71 %. In the final mix those numbers add only 48 faults (1.2 %), because the other kinds bring most of it to where the host can read it.
+
+**A good chip must always pass.** A host with a random clock and random pauses reads the same answers (test); a random content of all memories at power-up changes nothing (netlist, 6 runs). Control: if the host stops the engines instead of the
+byte-engine, the numbers change from run to run. The checks also run on the half-clock chip and the newest version.
+
+**A mistake on the way.** The first version read empty receive queues, which show whatever was in them before. A good chip would have been called broken. Now every check first washes the queues, and the host reads only as many words as wait.
+
+**What is left (302 faults).** Mostly the upper bits of the dividers, some bits of the receive queues and the reflex slots. We don't know how many of them can never matter.
+
+**Not a first in industry.** It is called software-based self-test; Grosso, Rinaudo, Casalino and Sonza Reorda (VLSI-SoC 2019) reach 75 % of the stuck-at faults of a serial port that way, and scan chains, which our chip has not, 97 %.
+In the 380 saved READMEs of contest entries we found no word about stuck gates or tests after manufacture (keyword search).
+
+Limits: only stuck cell outputs, no shorts, no slow gates, no inputs of single cells, no faults inside the SRAM macro or on the clock; netlist before layout; never played on a real board. The board has to hold the free pins still during a check.
+
+**Also today: skip list, dropped without building.** The Propeller 2 can leave out instructions by a mask, so one program serves many variants. In more than 5,000 runs of made-up protocols none failed for lack of program space, so it solves no problem of ours.
+
+### Noise on the wires (Dec 28 2026), 39-spike-filter.patch
+
+**Idea.** The I2C rules (NXP UM10204) ask a fast-mode device to ignore pulses of up to 50 ns, and people who mend I2C boards blame such pulses often (i2c-bus.org, "Obscure problems"). A pin of our chip goes through two flip-flops and nothing
+else, so a program sees every pulse of a clock or longer. How bad is it, and does it need a chip change?
+
+**Tried** (`verify/spikes/`): one pulse of 1 to 3 clocks (17 to 50 ns), at every clock of an I2C message, on either line, seen by the chip only. The other end uses the shortest times of fast mode (400 kHz).
+
+| 50 ns pulse on | clock line | data line |
+|---|---|---|
+| our I2C target (program of patch 20), as it is | 1,773 of 2,319 moments spoil the message (76 %) | 580 of 2,319 (25 %) |
+| our I2C controller, as it is | 0 of 3,600 | 54 of 3,600 (1.5 %), wrong data without any notice |
+| either, behind the filter below | **0** | **0** |
+
+**Cure without a chip change.** One spare bit-engine copies the two lines to two free output pins, and passes a change on only if it is still there 3 clocks later. The engine that speaks I2C reads the copies inside the chip instead of the
+lines; its program stays as it is. 32 of 32 instructions, two output pins, no host. Counted: 105,120 messages, each with one pulse (every moment, both lines, 1 to 3 clocks; for the target with the data changing at 0, 20, 60, 300, 900 and 1,200 ns
+after the clock falls): none bad. Our own answer comes at most 333 ns after the clock falls instead of 133; fast mode allows 900. It also works on merged v0.1.
+
+**Two mistakes on the way.** The filter must also keep the order of the two lines, or "clock falls, then data changes" becomes a START. The first version still failed when a pulse hit just after the clock
+fell and the data changed at the same moment (3 of 332 moments tried); looking twice cured it. Many pulses in one message then showed that data which changes 100 ns before the clock rises could be overtaken by it (12 of 2,319 moments with one pulse); that is why the
+filter looks at the data before it lets the clock rise.
+
+**Controls.** Without the filter the same test fails as in the table. Pulses of 4 clocks (67 ns) get through the filter at 315 and 83 of 2,318 moments: it does what the rule asks and no more. A target that is not addressed stays silent.
+
+**Not a first.** Other contest entries have spike filters in hardware for I2C (soundgod10-droid) or for all inputs (markstanners1-arch, shadow30812, pratyush-n, Sandeep271958), and letterpress tests spikes on 10BASE-T, USB and CAN. A filter
+that is a program in one of the protocol engines we did not see (keyword search of 380 READMEs).
+
+Limits: RTL simulation, clean edges, pulses made of whole clocks; with a pulse every 130 to 270 ns some messages still fail when the data changes in the last 100 ns before the clock (1 of 40 at 100 ns, 4 of 40 at 50 ns). Fast mode only, not 1 MHz. SPI, UART,
+PS/2 and SWD programs not tried. A pulse shorter than a clock is seen as one clock or not at all.
+
+**Advice.** For the write-up: "a spare engine is the spike filter". If the chip is reopened, a small filter per pin in hardware would give the engine and the two pins back; other entries have one.
+### Protocols that strangers worked out (Dec 28 2026) kept, firmware and tests only: 41-forum-protocols.patch (after 37)
+
+The contest asks for protocols the chip was not designed for. sigrok's list (`heldout/`) has names and standards; these ten have neither a data sheet nor a name. People took devices apart and
+wrote in forums and READMEs what they saw: a Sparta e-bike, Bosch and Siemens washing machines, LG and two Midea air conditioners, a Canon printer's buttons, a Greenworks tool battery, a car's seat fan,
+a treadmill, and one that is not named. `verify/forum/README.md` has the table, `recordings.py` the messages as posted and where they come from.
+
+- **The recordings are checked first.** 66 recorded messages of five devices have a checksum, and one formula per device fits all of them. That settled four things the texts leave open or get wrong:
+  the e-bike's CRC is not named in its README (found by trying all: exactly one of 8 bits fits 31 of 31 messages), a second site describes the washing machine's CRC wrongly, two sums were not fully defined.
+- **All ten work, firmware only.** 2,343 of 2,343 checks in 55 fresh runs with a device clock up to 1.5 % off and edges up to 3 % of a bit off (seeds 2 to 6; 1 was for practice). On merged v0.1 and on the half-clock chip one run of each (seed 2): 484 of 484 on both.
+- **The chip answers as the devices did.** As the e-bike's display and as its motor it gives all 13 recorded answers byte for byte. The data in them (serial number, buttons, motor values) is laid ready by the host;
+  header, command, length and checksum are the chip's own. As a washing machine's board it gives the 14 recorded acknowledgements, and repeats up to three times what nobody acknowledges.
+- **Control:** one or two wrong bits in every message: 0 of 656 checks pass.
+- **Size:** 11 to 22 instructions in one or two engines, 81 to 179 words for the byte-engine.
+- **A fault in my first program, not in the chip:** it answered in the middle of the asker's stop bit, because the usual serial receiver hands over a byte after its last data bit. Any firmware that answers on the same wire has to wait one bit.
+- **Limits:** RTL simulation, ideal wires. No levels (some are 12 or 24 V). Nobody here owns such a device, so none has accepted the chip. LG's 104 bits a second are played 20 times too fast.
+  Fan and treadmill have no complete recorded message, so theirs are made up. The texts were read through a summary tool; for the 66 messages the checksums show that nothing was misread.
+- **Known elsewhere:** Conboy's Vernier and Chameleon run held-out lists of named protocols. Learning a device from its recordings is an old research subject (Conware, ASIACCS 2021, seen by title). Searching for an unknown CRC is what CRC RevEng does.
+  No saved contest README uses recordings from forums (keyword search of 380).
+- **For the write-up:** "a stranger's e-bike": a protocol that has no standard, taken from a README, answered byte for byte.
+- Also seen, not tried: Fujitsu's wire (posters disagree about the parity), HDQ, Makita, Hayward pool heater, BMS of a scooter; OpenCores I2C issue 41 (false arbitration loss while the target stretches).
+### What have all our tests in common? (Dec 27 2026, 11:30 PM Phoenix) kept, tests only: 43-unseen-pairs.patch (after 37)
+
+**The question.** We have a hundred tests, millions of random clocks and proofs. Which *combinations* did none of them ever see? Faults like to sit where two rare things meet: a stuffed bit is held back in the very clock in which the host fills the queue.
+
+**How** (`verify/unseen/`). 94 yes-or-no questions describe what a bit-engine is doing ("the receive queue is full", "a stuffed bit is due", "the clock recovery moves the tick"). Two of them, or one and the opposite of another, make a pair: 17,672.
+A copy of the chip that answers all 94 on every clock was put through our tests. Then a solver worked on the rest, from the Verilog alone: it either finds the shortest way from the reset to a pair (settings, program, wires, bus) or proves that no way exists.
+
+| | pairs that can happen, never seen |
+|---|---|
+| the chip's first 8 tests | 7,697 (44 %) |
+| all 75 tests of the chip together | 2,675 (15 %) |
+| 1,500 random engine programs | 1,123 (6 %) |
+| both together | **545** |
+| 202 runs written by the solver | **0** |
+
+- **Nothing is left open.** 17,301 pairs happen within 37 clocks of the start; the other 371 are proved impossible, whatever the program and however long it runs. The 371 are all of the plain kind ("jumps and pushes in one clock"): no surprise in the chip.
+- **No fault found.** The solver's runs were played on the Verilog and the golden model side by side. The two agree in all of them (3,565 tried), and every pair really shows up in the Verilog.
+- **What had been missed** is mostly a stuffed Manchester bit held back while something else happens, a receive counter at its end, and full queues.
+- **202 short runs are kept**, 18,871 clocks, under 2 seconds: every possible pair at least three times. 69 would do for once each, but a visit can hide a fault, because the damaged bit is overwritten before it shows.
+
+**Do they find faults that random tests miss?** The random test runs 58,600 clocks, three times as many.
+
+| planted faults | 202 runs | random test as it was | random test, mended |
+|---|---|---|---|
+| 300 small breaks anywhere in the bit-engine (seed 43), of which 294 change anything | **261** | 200 | 224 |
+| 300 that act only while one pair of situations holds (seed 44) | **290** | | 242 |
+| 200 of that kind, in pairs that no test had seen (seed 44) | **158** | | 22 |
+
+The older proofs were asked only about the 39 that neither test caught: six change nothing, the other 33 they notice. So the proofs stay the strongest check of the engine; the runs are the quick one, and look only at its ports.
+Of the 33 that the runs miss, 20 are in the reset values, mostly of registers that a start sets again anyway.
+Fairness: the runs were changed three times after looking at faults (every pair three times, all registers read at the end, something random before the reset). The faults with seed 44 were drawn after the first two changes, which are the ones that matter for them.
+
+**What we mended on the way.** The random engine test read only 7 of the engine's 32 register addresses and wrote only 5 while it ran. It now uses all of them; that is the third column. The mutation kit could crash when two workers saved at the same moment; it has a lock now.
+
+**Not new, and what is.** University of Florida (Koo and Mishra, GLSVLSI 2006) let a model checker write tests for processor units that act at the same time; University of Illinois' GoldMine guesses rules from runs and proves them; Rapita and Oxford (2015) close gaps in
+software tests with a bounded model checker; Google (ARGUS, arXiv 2611.26815, November 2026) lets a language model sort coverage holes into impossible and reachable, on OpenTitan. Testing all pairs of settings is NIST's subject. In 380 saved READMEs of contest entries, 50 speak of coverage; those we looked at mean lines,
+instructions or a list of features; none of pairs, and none proves what is left impossible (keyword search). Ours is closed on both sides: every pair either happens in a test that you can run or is proved impossible.
+
+**Limits.** The 94 questions are our choice; a fault that needs three things at once, or a long history, can still hide. Only the bit-engine, one at a time, at its own ports. "Agrees" means with our golden model, not with a protocol. Faults in the lowest bit of the receive register are missed most.
+### Who is speaking? The chip knows the nodes of a CAN bus by their clocks (Dec 28 2026, 12:30 AM Phoenix) works, firmware only: 44-clockprint.patch (after 37)
+
+**The question.** A CAN message does not say who sent it. Whoever gets onto a car's bus can pose as the brakes. Can the chip notice, without a key and without a change to the other nodes?
+
+**How** (`verify/clockprint/`). Every node counts out its bits with its own crystal, and no two crystals are alike. The chip as it is times the falling edges in the middle of each frame, where one node alone drives the wire. What is left over beyond whole bits
+is the difference between the two clocks. One frame shows far too little (one clock of ours in 100 bits is 80 millionths), so the byte-engine adds up 16,384 bits, about 71 frames, for each kind of frame. That sum is the sender's voice. If it changes, the byte-engine
+puts an alarm into the mailbox and names the kind of frame whose voice fits best. Two engines listen, 194 words of byte-engine program, up to 14 kinds of frame; two engines stay free. No pin is driven: it only listens.
+
+**Clocks as in real cars.** Cho and Shin (University of Michigan, 2016) measured the clocks of the nodes in three cars: 24 to 460 millionths from their own. I gave those clocks to simulated nodes and let every node pose as every other one, with right contents and checksum:
+
+| | noticed | after | false alarms |
+|---|---|---|---|
+| Honda Accord 2013, Toyota Camry 2010, Dodge Ram 2010, all 66 pairs | **64** | half within 0.6 s, the slowest 10 s | 0 |
+| 300 made-up buses of six very good crystals (20 millionths apart, one standard deviation) | 149 | typically 10 s | 0 |
+| control: 80 buses, the impostor has the very same clock | 0 | | 0 |
+
+(100 frames a second of each kind.) The two that slip through in the cars are the same pair in the Camry, 11 millionths apart.
+
+| difference between the two clocks, made-up buses | noticed |
+|---|---|
+| under 15 millionths | 1 of 131 |
+| 15 to 20 | 20 of 32 |
+| 20 to 30 | 51 of 59 |
+| over 30 | 77 of 78 |
+
+- **It also says who.** In the cars the first alarm names the right node in 41 of 64 cases, the second in 62, the third in all 64: the first sum is still a mixture of old and new sender.
+- **Honest buses stay quiet**, although all clocks wander, one frame in five collides with another at the start and edges shake by 5 ns. A node whose clock moves by 20 millionths in 10 seconds raised no alarm either (4 buses). That is the price of the blind spot: slow changes are taken for temperature.
+- **How it was counted.** Most buses ran on a copy of the firmware in plain Python (`paper.py`). It agrees with the simulated chip in every sum, voice and alarm if the bus rests for 12 bits between frames; on a crowded bus the chip skips an edge now and then (up to 8 % of the bits at 3 bits of rest).
+  Eight takeovers (six made-up buses, two cars) also ran on the simulated chip: the same six noticed and the same two missed as on paper, no false alarm; the alarm comes up to 1.5 s later, partly because the study reads the mailbox only every eighth round and frames follow closely there.
+- The thresholds were set on other seeds before these runs. The naming was mended once after looking at 60 buses (it named the victim); the runs above use fresh ones. The tests pass on merged v0.1 and on the half-clock chip.
+
+**Not new as a principle.** Michigan's CIDS (USENIX Security 2016, US 11,044,260) hears the clock in *when* periodic messages come; it can't name the sender of irregular ones, and Washington and others (arXiv 1710.02692) fooled it by sending at adjusted times.
+Patel (Virginia Tech, 2019) uses the edges inside a frame, as we do, with a special timing circuit, about 95 % in simulation; Ohira and others (Nara, 2020) use edge delays and call the clock error too small to matter in one frame; US 10,970,381 mentions the oscillator's frequency in its text.
+What we add is doing it with ordinary 16.7 ns clocks, by adding up many frames, in firmware on a protocol chip, for periodic and irregular messages alike. In 380 saved READMEs of contest entries we found nothing on impostors (keyword search).
+
+**Limits.** Simulation only, with idealised clocks; no real car. An impostor with a close clock is not noticed, nor one who builds a transmitter with an adjustable clock. It takes about 71 frames, so a single false message gets through. Classic CAN at 500 kbit/s only.
+Learning must happen while the bus is honest. The three cars' numbers come from message times, not from bit lengths; we assume both come from the same crystal. Michigan's and our numbers are for one temperature. An alarm is a hint, not a proof.
+
+### How much have our tests not seen? (Dec 28 2026, 1:10 AM Phoenix) kept, tests only: 45-census.patch (after 43)
+
+**The question.** Random tests run until nothing new shows up. How much is still out there? Ecologists have a sum for that: from the species they met only once or twice they estimate how many they never met (Good and Turing 1953, Chao 1984).
+Böhme (National University of Singapore, 2018) brought it to software testing. Whether it tells the truth is hard to check, because for real programs nobody knows the truth. For our bit-engine we do: the solver of idea 43 decided every pair of situations, 17,301 possible, 371 impossible.
+
+**How** (`verify/census/`). A species is a pair of situations. 22 campaigns of 10,000 independent random programs, one of them carried on to 300,000; at each milestone the estimate is compared with the truth and with what the next programs really brought.
+
+| random programs | pairs seen | really missing | Chao's estimate of what is missing | jackknife | Chao's "95 % sure" range holds the truth |
+|---|---|---|---|---|---|
+| 100 | 16,133 | 1,168 | 506 | 945 | 0 of 22 |
+| 300 | 16,747 | 554 | 275 | 504 | 3 of 22 |
+| 1,000 | 17,081 | 220 | 103 | 179 | 4 of 22 |
+| 3,000 | 17,195 | 106 | 32 | 64 | 0 of 22 |
+| 10,000 | 17,249 | 52 | 17 | 33 | 5 of 22 |
+| 300,000 (one campaign) | 17,286 | 15 | **0** | 2 | no |
+
+- **The estimate is a lower bound and nothing more** (its author says so): it finds a half to a third of what is missing, and the longer one tests the less. The range is far too narrow, because the situations of one program come in droves and are not independent.
+- **After 300,000 programs it says "nothing left".** Fifteen pairs are left, all of one kind: the engine is started or stopped from outside in the same clock in which the host reads or writes one of its registers. The recipe hardly ever does that; the solver needs a few clocks.
+- **It is good at the near future.** What the next two or three times as many programs will bring is foretold within a factor of two (from 1,000 to 3,000: 96 foretold, 114 came). So it can say whether going on is worth it, not whether one is done.
+- **A control:** where all species are equally common, estimate and range are right (tests).
+
+**Planted faults.** The 300 of idea 43, with 2,000 random programs each. After 300 programs 256 are noticed, and Chao expects 9 more; after 2,000 it is 268, and he expects none. At least two more show at the pins, for the solver's runs notice them; another 24 are different by proof, mostly wrong reset values that a start puts right.
+
+**Three at once.** Of 20,000 combinations of three situations, drawn at random, 1,198 hold a pair that is impossible. The solver found a way to every one of the other 18,802, within 45 clocks, and the Verilog and the golden model agree on all those ways: no fault.
+In this sample, what can happen two by two can happen three by three. 10,000 random programs miss 284 of them, and the estimate says 112.
+
+**Not new, and what is.** The method is Böhme's (arXiv 1803.02130). Liyanage, Gopinath and others (University of Sydney, arXiv 2507.17093, and a plan for a study at the NDSS fuzzing workshop 2026) want to test the estimators and propose artificial programs for it, because the truth must be known; both papers are plans without results.
+We found no other test of them on a real design whose reachable set is proved, and nobody who uses them for chips (one search each). 380 saved READMEs of contest entries: none has it (keyword search).
+
+**Limits.** One bit-engine, one recipe, our choice of 94 questions; other recipes may behave better or worse. Twelve estimators exist, three are in `count.py`.

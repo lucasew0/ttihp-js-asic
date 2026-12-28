@@ -1,0 +1,94 @@
+/* The only program of the little Linux in the emulator: loads the USB drivers, gives them the network connection to
+   bridge.py as if it were a USB port, and prints what the mouse does. */
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <linux/reboot.h>
+#include <net/if.h>
+#include <net/route.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+static void load(const char *name) {
+    int fd = open(name, O_RDONLY);
+    if (fd < 0 || syscall(SYS_finit_module, fd, "", 0)) printf("BENCH cannot load %s\n", name);
+    close(fd);
+}
+
+static struct sockaddr_in address(const char *ip, int port) {
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
+    inet_pton(AF_INET, ip, &a.sin_addr);
+    return a;
+}
+
+static void network(void) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    struct ifreq r = {.ifr_name = "eth0"};
+    struct sockaddr_in a = address("10.0.2.15", 0), m = address("255.255.255.0", 0);
+    memcpy(&r.ifr_addr, &a, sizeof a); ioctl(s, SIOCSIFADDR, &r);
+    memcpy(&r.ifr_netmask, &m, sizeof m); ioctl(s, SIOCSIFNETMASK, &r);
+    r.ifr_flags = IFF_UP | IFF_RUNNING; ioctl(s, SIOCSIFFLAGS, &r);
+    close(s);
+}
+
+static void show(const char *path, const char *name) {
+    char text[4096];
+    int fd = open(path, O_RDONLY), n = fd < 0 ? -1 : read(fd, text, sizeof text - 1);
+    if (n > 0) { text[n] = 0; printf("BENCH %s %s%s", name, text, text[n - 1] == '\n' ? "" : "\n"); }
+    close(fd);
+}
+
+int main(void) {
+    mkdir("/proc", 0755); mkdir("/sys", 0755); mkdir("/dev", 0755);
+    mount("none", "/proc", "proc", 0, 0); mount("none", "/sys", "sysfs", 0, 0); mount("none", "/dev", "devtmpfs", 0, 0);
+    int c = open("/dev/console", O_RDWR); dup2(c, 0); dup2(c, 1); dup2(c, 2);
+    setvbuf(stdout, 0, _IOLBF, 0);
+    const char *modules[] = {MODULES};
+    for (unsigned i = 0; i < sizeof modules / sizeof *modules; i++) load(modules[i]);
+    sleep(1);
+    network();
+    int s = -1;
+    for (int i = 0; i < 20; i++) {
+        struct sockaddr_in a = address("10.0.2.2", PORT);
+        s = socket(AF_INET, SOCK_STREAM, 0);
+        if (!connect(s, (void *)&a, sizeof a)) break;
+        close(s); s = -1; sleep(1);
+    }
+    char line[64];
+    int n = sprintf(line, "0 %d 65538 1", s), fd = open("/sys/devices/platform/vhci_hcd.0/attach", O_WRONLY);   /* 1: low speed */
+    printf("BENCH attach %s\n", write(fd, line, n) == n ? "ok" : "FAILED");
+    close(fd);
+    int e = -1;
+    for (int i = 0; i < SECONDS && e < 0; i++) { 
+        sleep(1);
+        for (int k = 0; k < 8 && e < 0; k++) {
+            char p[64], name[128] = "";
+            sprintf(p, "/dev/input/event%d", k);
+            int f = open(p, O_RDONLY);
+            struct input_id id;
+            if (f >= 0 && !ioctl(f, EVIOCGID, &id) && id.bustype == BUS_USB) {
+                ioctl(f, EVIOCGNAME(sizeof name), name);
+                printf("BENCH mouse %04x:%04x %s\n", id.vendor, id.product, name);
+                e = f;
+            } else if (f >= 0) close(f);
+        }
+    }
+    show("/proc/bus/input/devices", "inputs");
+    if (e < 0) printf("BENCH no mouse\n");
+    struct input_event ev;
+    struct pollfd p = {.fd = e, .events = POLLIN};
+    while (e >= 0 && poll(&p, 1, SECONDS * 1000) > 0 && read(e, &ev, sizeof ev) == sizeof ev)
+        printf("BENCH event %d %d %d\n", ev.type, ev.code, ev.value);
+    printf("BENCH end\n");
+    sleep(1);
+    reboot(LINUX_REBOOT_CMD_POWER_OFF);
+}

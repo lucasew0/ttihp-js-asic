@@ -66,7 +66,7 @@ name = "CODE"
 at = 0x06
 reset = 0
 fields = [["TX", 1, 0, "rw", "0 raw, 1 NRZI, 2 Manchester"], ["RX", 3, 2, "rw", "0 raw, 1 NRZI, 2 Manchester"],
-  ["STUFF_N", 6, 4, "rw", "stuff after this many equal bits, minus 1"], ["ONES_ONLY", 7, 7, "rw", "count only ones (USB), else either level (CAN)"],
+  ["STUFF_N", 6, 4, "rw", "stuff after this many equal bits, minus 1; 0 only with ONES_ONLY, else the sender stuffs for ever"], ["ONES_ONLY", 7, 7, "rw", "count only ones (USB), else either level (CAN)"],
   ["TX_STUFF", 8, 8, "rw", "insert stuffed bits; the MODE instruction changes it too"], ["RX_DESTUFF", 9, 9, "rw", "remove stuffed bits; the MODE instruction changes it too"],
   ["THOMAS", 10, 10, "rw", "Manchester polarity: 0 is IEEE 802.3, 1 is G. E. Thomas"], ["DPLL", 11, 11, "rw", "edges on DPLL_LANE restart the tick"],
   ["DPLL_LANE", 13, 12, "rw", ""]]
@@ -223,7 +223,8 @@ name = "CFG"
 at = 0x00
 reset = 0
 fields = [["WIDTH", 4, 0, "rw", "width minus 1"], ["REFLECT", 5, 5, "rw", ""], ["TAP", 6, 6, "rw", "follow an engine's data bits"], ["ENGINE", 8, 7, "rw", ""],
-  ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
+  ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"],
+  ["SEARCH_ON", 11, 11, "rw", "only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
 
 [[blocks.crc.regs]]
 name = "POLY"
@@ -252,7 +253,7 @@ fields = [["BITS", 15, 0, "rw", "low half, high half"]]
 [[blocks.crc.regs]]
 name = "FEED"
 at = 0x07
-fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock"]]
+fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock. With SEARCH_ON, bits 13:0 instead say how many places to search: VALUE steps with zeros, a place per clock, until it equals INIT; reads what is left, and bit 15 while it searches"]]
 
 # ---- instructions -----------------------------------------------------------------------------------
 #

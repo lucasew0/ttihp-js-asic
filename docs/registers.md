@@ -28,7 +28,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 11 | AUTOPUSH | rw | IN hands over a full word itself |
 | 0x06 | CODE | 0x0 | 1:0 | TX | rw | 0 raw, 1 NRZI, 2 Manchester |
 |  |  |  | 3:2 | RX | rw | 0 raw, 1 NRZI, 2 Manchester |
-|  |  |  | 6:4 | STUFF_N | rw | stuff after this many equal bits, minus 1 |
+|  |  |  | 6:4 | STUFF_N | rw | stuff after this many equal bits, minus 1; 0 only with ONES_ONLY, else the sender stuffs for ever |
 |  |  |  | 7 | ONES_ONLY | rw | count only ones (USB), else either level (CAN) |
 |  |  |  | 8 | TX_STUFF | rw | insert stuffed bits; the MODE instruction changes it too |
 |  |  |  | 9 | RX_DESTUFF | rw | remove stuffed bits; the MODE instruction changes it too |
@@ -109,11 +109,12 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 8:7 | ENGINE | rw |  |
 |  |  |  | 9 | TAP_RX | rw | received bits, else sent bits |
 |  |  |  | 10 | FEED_LSB | rw | FEED starts with the least significant bit |
+|  |  |  | 11 | SEARCH_ON | rw | only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED |
 |  |  |  | 15 | BUSY | ro | a fed byte is still going in |
 | 0x01 (+1 each, 2) | POLY | 0x0 | 15:0 | BITS | rw | low half, high half |
 | 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT |
 | 0x05 (+1 each, 2) | VALUE | 0x0 | 15:0 | BITS | rw | low half, high half |
-| 0x07 | FEED |  | 7:0 | BYTE | wo | take in one byte, a bit per clock |
+| 0x07 | FEED |  | 7:0 | BYTE | wo | take in one byte, a bit per clock. With SEARCH_ON, bits 13:0 instead say how many places to search: VALUE steps with zeros, a place per clock, until it equals INIT; reads what is left, and bit 15 while it searches |
 
 ## Bit-engine instructions
 

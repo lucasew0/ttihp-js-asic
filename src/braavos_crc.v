@@ -5,12 +5,15 @@
  * after the byte-engine/host writes FEED (CFG bit 15 reads 1 while busy).
  * Reflected mode expects the reflected polynomial.
  *   +0 CFG   [4:0] width-1, [5] reflect, [6] enable tap, [8:7] engine, [9] 0 tx / 1 rx tap,
- *            [10] feed LSB first
+ *            [10] feed LSB first, [11] +7 is SEARCH instead of FEED
  *   +1/+2 POLY lo/hi   +3/+4 INIT lo/hi   +5/+6 VALUE lo/hi (write sets)   +7 FEED byte
+ *   +7 SEARCH [13:0] how many places. Steps VALUE with zeros, one place per clock, until it equals INIT. Put into INIT what
+ *      damage did to the checksum and into VALUE what a flip of the last bit does: the count that is left is then the place
+ *      of the flipped bit, from 1 for the first. 0: nowhere. Bit 15 reads 1 while it searches.
  */
 `default_nettype none
 
-module braavos_crc (
+module braavos_crc #(parameter SEARCH = 1) (
     input  wire        clk,
     input  wire        rst,
     input  wire        csr_we,
@@ -20,7 +23,8 @@ module braavos_crc (
 
     input  wire [3:0]  tx_v, tx_bit, rx_v, rx_bit, init_tx, init_rx
 );
-  reg [10:0] cfg;
+  reg [11:0] cfg;
+  reg [13:0] left;
   reg [31:0] poly, init, crc;
 
   wire [4:0] wm1     = cfg[4:0];
@@ -65,29 +69,32 @@ module braavos_crc (
   reg  [3:0] feed_cnt;
   wire       feed_bit = cfg[10] ? feed_sr[0] : feed_sr[7];
   wire       feed_go  = (feed_cnt != 4'd0) & ~tap_v;
-  wire [31:0] crc_next = step(crc, poly, mask, wm1, reflect, tap_v ? tap_bit : feed_bit);
+  wire       search   = (SEARCH != 0) & cfg[11] & (left != 14'd0) & (crc != init);
+  wire [31:0] crc_next = step(crc, poly, mask, wm1, reflect, tap_v ? tap_bit : feed_bit & ~search);
 
   always @(posedge clk) begin
     if (rst) begin
-      cfg <= 11'd0; poly <= 32'd0; init <= 32'd0; crc <= 32'd0;
+      cfg <= 12'd0; left <= 14'd0; poly <= 32'd0; init <= 32'd0; crc <= 32'd0;
       feed_sr <= 8'd0; feed_cnt <= 4'd0;
     end else begin
       if (tap_ini)                crc <= init & mask;
-      else if (tap_v || feed_go)  crc <= crc_next;
+      else if (tap_v || feed_go || search) crc <= crc_next;
+      if (search)                 left <= left - 14'd1;
       if (feed_go) begin
         feed_cnt <= feed_cnt - 4'd1;
         feed_sr  <= cfg[10] ? {1'b0, feed_sr[7:1]} : {feed_sr[6:0], 1'b0};
       end
       if (csr_we) begin
         case (csr_addr)
-          3'd0: cfg <= csr_wdata[10:0];
+          3'd0: cfg <= {csr_wdata[11] & (SEARCH != 0), csr_wdata[10:0]};
           3'd1: poly[15:0]  <= csr_wdata;
           3'd2: poly[31:16] <= csr_wdata;
           3'd3: init[15:0]  <= csr_wdata;
           3'd4: init[31:16] <= csr_wdata;
-          3'd5: crc[15:0]   <= csr_wdata;
+          3'd5: begin crc[15:0] <= csr_wdata; left <= 14'd0; end      // ends an old search
           3'd6: crc[31:16]  <= csr_wdata;
-          default: begin feed_sr <= csr_wdata[7:0]; feed_cnt <= 4'd8; end
+          default: if ((SEARCH != 0) & cfg[11]) left <= csr_wdata[13:0];
+                   else begin feed_sr <= csr_wdata[7:0]; feed_cnt <= 4'd8; end
         endcase
       end
     end
@@ -95,14 +102,14 @@ module braavos_crc (
 
   always @* begin
     case (csr_addr)
-      3'd0: csr_rdata = {(feed_cnt != 4'd0), 4'd0, cfg};
+      3'd0: csr_rdata = {(feed_cnt != 4'd0), 3'd0, cfg};
       3'd1: csr_rdata = poly[15:0];
       3'd2: csr_rdata = poly[31:16];
       3'd3: csr_rdata = init[15:0];
       3'd4: csr_rdata = init[31:16];
       3'd5: csr_rdata = crc[15:0];
       3'd6: csr_rdata = crc[31:16];
-      default: csr_rdata = 16'd0;
+      default: csr_rdata = (SEARCH != 0) & cfg[11] ? {search, 1'b0, left} : 16'd0;
     endcase
   end
 endmodule

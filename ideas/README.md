@@ -1,0 +1,69 @@
+# Every idea tried on Braavos, on one page
+
+State: December 28, 2026. The number is the one of the section in [../verify/IDEAS.md](../verify/IDEAS.md), where the details and numbers are.
+
+This branch is v0.1-merged with every idea that needs only programs or tests, and two small chip repairs (22 and 33). The other chip changes are not
+applied; they are in `optional/`, made for v0.1-merged and the ideas with lower numbers that they name. `git apply --exclude='verify/IDEAS.md' --exclude='verify/README.md' FILE`
+works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 23 are contained in 38; 6 became branch v0.1-half-clock). None of them has been chosen for the submission.
+
+## Chip changes that work (none chosen yet)
+
+| No. | Idea | What it gives | Cost |
+|---|---|---|---|
+| 6 | Pin edges on half clocks | finer timing; became the half-clock chip | see branch v0.1-half-clock |
+| 8 | An outside clock sets the pace | SPI target receive 15 to 29.9 MHz; patch 24 makes it hardly needed | laid out locally |
+| 11 | The chip says when it was late | every stretched frame flagged, none falsely | 0.8 % of an engine |
+| 14 | The byte-engine fetches ahead | computed streams about 3 times as fast | 18 % of the byte-engine |
+| 19, 23 | Feeder: words move without the byte-engine | memory jobs at 12, now 2 clocks a bit | about 3 % of the chip |
+| 22 | Queues that repair themselves without reset | 14, now 72 of 72 tests after random power-up state | chip 0.5 % smaller |
+| 33 | The checksum unit finds the flipped bit | a damaged message mended in at most 8 us | 0.8 % |
+| 38 | Lookup: a received word is an address | a processor runs its program out of our chip | 1.1 % on top of 19 |
+| 40 | Undo: a message counts only if its checksum is right | bad messages leave no trace, refused ones go again by themselves | 2.1 % on top of 38 |
+| 42 | Twins: two engines do the same job and the chip compares them on every clock | every harmful flip in an engine noticed, wires let go in 2 clocks, the message sent again by itself | 1.0 %, and one engine per job |
+
+## New abilities by program alone (they run on merged v0.1)
+
+| No. | Idea |
+|---|---|
+| 24 and tuned-programs | SPI target receive at 26 MHz; fast made-up protocols 308, now 330 of 400 |
+| 25 | A second, hidden message on wires already in use |
+| 27 | Answering before the question is complete |
+| 29 | A complete motion sensor at its full speed |
+| 31 | Mending a damaged message with its own checksum |
+| 32 | A real Linux takes the chip for a mouse |
+| 34 | An ordinary debugger looks into the chip over two wires |
+| 39 | A spare engine filters noise off the I2C wires |
+| 41 | Ten devices without a data sheet, among them a stranger's e-bike |
+| 44 | The chip knows the nodes of a car's CAN bus by their clocks and names an impostor (64 of 66 with clocks measured in real cars) |
+
+## Verification ideas we kept
+
+| No. | Idea |
+|---|---|
+| 5 | Uncertain input timing; proof that no block disturbs a bit-engine; a sender with a shaky clock |
+| 7 | The computer learns our JTAG target's state machine and compares it with the standard |
+| 9, 10, 13, 16 | 45 real protocols drawn at random, all working |
+| 12 | An opponent who draws every bad line there is |
+| 15 | Taking bus turns away until a program breaks |
+| 18 | Every time that can pass between two edges of a program |
+| 20 | Every order in which things can happen on a bus |
+| 21 | Every stored bit random: can the chip be repaired without reset? |
+| 26 | The published faults of other makers' chips, tried on ours |
+| 28 | One mistake at a time in every protocol program |
+| 30 | A difficult computer at the other end |
+| 36 | Rules between two runs, no right answer needed |
+| 37 | Is this very chip good? Checks for the day it comes back from the factory |
+| 43 | What did all our tests never see? A solver writes the runs that are missing, or proves them impossible |
+| 45 | How much have random tests not seen? The ecologists' estimate, checked for the first time (as far as we found) against a proved truth: it finds a third to a half, and says "nothing" while 15 pairs are left |
+
+## Tried or looked at, and dropped
+
+| No. | Idea | Why |
+|---|---|---|
+| 17 | A counter loaded straight from the queue | almost no gain |
+| 35 | A pin that follows its input until a program takes over | small gain |
+| none | One program for both ends of a protocol | several entries have it |
+| none | The chip measures the other device's timing margin | several entries have it |
+| none | Writing programs from examples | several entries have it |
+| none | Skipping instructions by a mask | no test ever ran out of program space |
+| none | Standing in for a device that is pulled out | already shown by others |

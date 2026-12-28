@@ -51,6 +51,21 @@ module bench_spi_master (
       .o_RX_Count(), .o_RX_DV(rx_valid), .o_RX_Byte(rx_data), .o_SPI_Clk(wire_clk), .i_SPI_MISO(wire_miso),
       .o_SPI_MOSI(wire_mosi), .o_SPI_CS_n(wire_cs));
 endmodule
+// Mode 3 at 5 MHz, the most that an ADXL345 takes
+module bench_spi_fast (
+    input wire clk, input wire rst_n, input wire [7:0] ui_in, output wire [7:0] uo_out,
+    input wire [4:0] tx_count, input wire [7:0] tx_data, input wire tx_valid, output wire tx_ready,
+    output wire [7:0] rx_data, output wire rx_valid,
+    output wire wire_clk, output wire wire_mosi, output wire wire_miso, output wire wire_cs
+);
+  wire [7:0] outside_low = 8'd0;
+  assign wire_miso = uo_out[0];
+  `CHIP(({2'd0, wire_cs, wire_mosi, wire_clk}))
+  SPI_Master_With_Single_CS #(.SPI_MODE(3), .CLKS_PER_HALF_BIT(6), .MAX_BYTES_PER_CS(16), .CS_INACTIVE_CLKS(60)) core (
+      .i_Rst_L(rst_n), .i_Clk(clk), .i_TX_Count(tx_count), .i_TX_Byte(tx_data), .i_TX_DV(tx_valid), .o_TX_Ready(tx_ready),
+      .o_RX_Count(), .o_RX_DV(rx_valid), .o_RX_Byte(rx_data), .o_SPI_Clk(wire_clk), .i_SPI_MISO(wire_miso),
+      .o_SPI_MOSI(wire_mosi), .o_SPI_CS_n(wire_cs));
+endmodule
 
 // verilog-i2c (Alex Forencich): its controller and its target on one bus with the chip, uio[0] SDA, uio[1] SCL
 module bench_i2c (
@@ -86,10 +101,10 @@ module bench_can (
     input wire clk, input wire rst_n, input wire [7:0] ui_in, output wire [7:0] uo_out,
     input wire [31:0] tx_data, input wire tx_valid, output wire tx_ready,
     output wire [7:0] rx_data, output wire rx_valid, output wire rx_last, output wire [28:0] rx_id, output wire rx_ide,
-    output wire wire_can, output wire chip_txd, output wire core_txd
+    input wire disturb, output wire wire_can, output wire chip_txd, output wire core_txd
 );
   wire [7:0] outside_low = 8'd0;
-  assign chip_txd = &uo_out[1:0], wire_can = chip_txd & core_txd;
+  assign chip_txd = &uo_out[1:0], wire_can = chip_txd & core_txd & ~disturb;
   `CHIP({4'd0, wire_can})
   can_top #(.LOCAL_ID(11'h456), .RX_ID_SHORT_FILTER(11'd0), .RX_ID_SHORT_MASK(11'd0), .RX_ID_LONG_FILTER(29'd0),
             .RX_ID_LONG_MASK(29'd0), .default_c_PTS(16'd74), .default_c_PBS1(16'd15), .default_c_PBS2(16'd30)) core (

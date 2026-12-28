@@ -6,13 +6,29 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 |---|---|---|---|
 | `model/` | The whole chip as plain Python, block by block: a readable, executable specification | | |
 | `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 2 min |
+| `steal/` | Takes the byte-engine's turns on the bus away until the programs of `test/` break: how much room each has, and which instructions are tight | `make` in `test/`, then `python steal/slack.py` or `--host` | 15 min |
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 2.5 min |
+| `relations/` | Random programs run twice, in another engine, on other pins, later, slower, upside down: the signals must match. No model and no expected answer | `python -m pytest relations` | 1.5 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+| `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
+| `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
+| `forum/` | Ten devices without a data sheet (an e-bike, washing machines, air conditioners, ...), from what strangers wrote and recorded: the chip hears the recordings, sends them, and plays two of the devices | `python -m pytest forum`, `python forum/play.py` | 3 min |
+| `timing/` | Every time that can pass between two edges of a program, whatever the data, the other end and the host do, against the rules of its protocol | `python timing/rules.py -v`, `python -m pytest timing` | 1 min |
+| `events/` | Every order in which the lines of a bus can change, from every situation of a target program, against the rules of the bus | `python -m pytest events`, `python events/mistakes.py` | 1 min, 5 min |
+| `bet/` | An SPI register device that looks up all answers still possible before the last address bits arrive | `python -m pytest bet` | 5 s |
+| `errata/` | Faults that ST, NXP, Nordic and Microchip published about their own UART, SPI, I2C and CAN blocks, tried on this chip | `python -m pytest errata` | 2 min |
+| `under/` | A second message in the length of the clock's pulses, which ordinary SPI and I2C devices do not notice | `python -m pytest under` | 10 s |
+| `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
+| `spikes/` | Noise pulses of up to 50 ns at every moment of an I2C message, without and with a spike filter made of a spare bit-engine | `python -m pytest spikes`, `python spikes/bus.py --filter` | 25 s, 30 s |
+| `silicon/` | Checks for a chip that comes back from the factory, through its SPI port alone; `faults.py` counts how many stuck gates they notice | `python -m pytest silicon`, `python silicon/checks.py FILE` | 1 min |
+| `clockprint/` | Not a check but a use: the chip knows the nodes of a CAN bus by their clocks and notices an impostor | `python -m pytest clockprint`, `python clockprint/study.py 0 66 --cars` | 1.5 min, 5 min |
+| `census/` | How much of the bit-engine have random tests not seen? The sum ecologists use for unseen species, checked against the truth that `unseen/` proved | `python -m pytest census`, `python census/species.py` | 40 s, 5 min |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+| `unseen/` | Every pair of situations a bit-engine can be in, three times each, in 202 short runs that a solver wrote; proof that the other pairs cannot happen | `python -m pytest unseen`; `python -m unseen` writes the runs again | 2 s, 7 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 
-Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
+Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb aalpy`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
 `VERIFY_V01=1` for the chip as it was at a477263.
 
@@ -63,6 +79,20 @@ nobody could see from outside; at least five of the 13 breaks that fuzzing misse
 wrong subtraction in the byte-engine or a counter that steps by two. And a mistake that is in the model as well is
 invisible to both. The fuzz test was strengthened twice during this work after breaks that it missed, and the missed ones
 were then tried again, which flatters its score a little.
+
+`firmware/breakit.py` breaks the protocol programs instead of the chip, one instruction at a time, and `firmware/demand.py` holds the tests that were
+added because of it (`python -m pytest firmware`). Numbers and the two CAN faults that came out are in IDEAS.md.
+
+`sensor/` makes the chip a whole SPI sensor (an ADXL345 at 5 MHz) and tests it against another person's controller (`python -m pytest sensor`).
+
+`partner/` puts a difficult computer at the other end of the USB mouse and the PS/2 keyboard: bus resets, odd lengths, stopped clocks, damaged bytes
+(`python -m pytest partner`, 90 s).
+
+`mend/` lets the chip repair a damaged message with the message's own checksum (`python -m pytest mend`, 20 s; `python mend/race.py SEED N` for made-up formats, with `search` at the end for the search in the checksum unit).
+
+`openocd/` lets OpenOCD debug the simulated chip, also through a debug port onto the chip itself (`openocd/fetch.sh` once, then `python -m pytest openocd`, 2 min).
+
+`linux/` boots a real Linux kernel in QEMU and plugs the simulated chip in as a USB mouse (`linux/fetch.sh` once, then `python linux/run.py -v`, 30 s).
 
 ## Using this for another chip
 

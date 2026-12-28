@@ -156,8 +156,8 @@ class Access:
 
 
 class Chip:
-    def __init__(self, fixes=False):
-        self.fixes = fixes
+    def __init__(self, fixes=False, search=0):
+        self.fixes, self.search = fixes, search     # search: CRC1 can look for a flipped bit
         self.reset_pipe = [1, 1]
         self.ram, self.ram_out = [0] * 512, 0
         self.shown = self.driven = None
@@ -174,7 +174,7 @@ class Chip:
                 setattr(self.glue, n, getattr(old, n))
         self.engines = [E.Engine(self.fixes) for _ in range(4)]
         self.tx, self.rx = [Fifo() for _ in range(4)], [Fifo() for _ in range(4)]
-        self.crcs = [Crc(), Crc()]
+        self.crcs = [Crc(), Crc(can_search=self.search)]
         self.to_byte, self.to_host = Fifo(), Fifo()
         self.host, self.byte = HostPort(), ByteEngine()
 

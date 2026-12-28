@@ -1,0 +1,866 @@
+From 0b85ae3b55b63706a929976a6d7c4fec2000f98b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 11:00:21 +0000
+Subject: [PATCH] Optional: an engine's ticks from the edges of a lane (pace)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md         |   9 ++
+ docs/registers.md            |   1 +
+ src/braavos_bit_engine.v     |  23 +++--
+ sw/braavos/regs.py           |   1 +
+ sw/braavos/spec.toml         |   3 +-
+ sw/c/braavos_regs.h          |   2 +
+ test/Makefile                |   2 +-
+ test/test_pace.py            |  84 ++++++++++++++++++
+ verify/IDEAS.md              |  60 +++++++++++++
+ verify/README.md             |   1 +
+ verify/fuzz/test_lockstep.py |   2 +-
+ verify/model/engine.py       |  18 +++-
+ verify/pace/__init__.py      |   0
+ verify/pace/__main__.py      |  48 +++++++++++
+ verify/pace/race.py          | 121 ++++++++++++++++++++++++++
+ verify/pace/test_frames.py   | 160 +++++++++++++++++++++++++++++++++++
+ verify/pace/test_pace.py     |  43 ++++++++++
+ verify/prove/engine.py       |   1 +
+ 18 files changed, 566 insertions(+), 13 deletions(-)
+ create mode 100644 test/test_pace.py
+ create mode 100644 verify/pace/__init__.py
+ create mode 100644 verify/pace/__main__.py
+ create mode 100644 verify/pace/race.py
+ create mode 100644 verify/pace/test_frames.py
+ create mode 100644 verify/pace/test_pace.py
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index a777c5c..c6ada01 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -134,6 +134,15 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
+   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
+ 
++### 4.6 Pace: a clock from outside
++
++With SSCFG bits 5:4 the ticks come from a lane instead of the divider: its rises (1), falls (2) or both edges (3).
++CODE bits 13:12 name the lane. The program then runs in step with a clock that something else makes, at any
++rate and with any pauses, one instruction per edge: `in l1` alone receives a bit at every rise. `[n]` counts edges.
++IN reads its lane as it was at the edge. `WAIT ... resync` gives one tick at once, for a bit that must be on the
++wire before the first edge. A PULL or OUT that finds the FIFO empty uses up its tick, so wait for `txavail` first.
++The program counts every clock, selected or not; `verify/pace/test_frames.py` shows how to start it again after each frame.
++
+ ## 5. Mid-plane
+ 
+ - Per engine: TX FIFO and RX FIFO, 4 x 16 b each.
+diff --git a/docs/registers.md b/docs/registers.md
+index d4d19d8..06143d8 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -46,6 +46,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | 0x0a | SSCFG | 0x0 | 1:0 | LANE | rw | lane that side-set drives |
+ |  |  |  | 2 | DIFF | rw | OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level |
+ |  |  |  | 3 | DPLL_HALF | rw | an edge restarts the tick with half a tick (not in a477263) |
++|  |  |  | 5:4 | PACE | rw | ticks come from the divider (0), or from rises (1), falls (2) or both edges (3) of the lane in CODE.DPLL_LANE; WAIT with resync gives one tick at once |
+ | 0x0b | STATUS |  | 0 | REFLEX | ro | a reflex slot has matched |
+ |  |  |  | 1 | COLLISION | ro | a released or high lane read 0 |
+ |  |  |  | 2 | ERROR | ro | stuffing or Manchester error, or a full RX FIFO |
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..196bd9d 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -65,7 +65,8 @@ module braavos_bit_engine (
+   reg [13:0] cfg_code;      // see docs
+   reg [15:0] cfg_lane;      // per lane: [0] od [1] inv_out [2] inv_in [3] oe
+   reg [4:0]  cfg_in0, cfg_in1, cfg_in2, cfg_in3;
+-  reg [3:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode
++  reg [5:0]  cfg_ss;        // [1:0] side-set lane, [2] diff pair, [3] clock recovery in half mode,
++                            // [5:4] pace: ticks from the divider, or at rises, falls or both of a lane
+   reg [7:0]  rf_mask [0:3];
+   reg [7:0]  rf_match[0:3];
+   reg [7:0]  rf_ctl  [0:3]; // [4:0] count, [5] value, [6] irq, [7] en
+@@ -113,6 +114,7 @@ module braavos_bit_engine (
+   reg [15:0] div_cnt;
+   reg [7:0]  frac_acc;
+   reg [3:0]  lane_d;
++  reg        pace_go;        // pace: WAIT with resync gives one tick without an edge
+ 
+   assign pc_o = pc;
+   assign running = run;
+@@ -184,7 +186,12 @@ module braavos_bit_engine (
+   // Divider
+   // ------------------------------------------------------------------
+   wire [15:0] div_i = (cfg_div_int == 16'd0) ? 16'd1 : cfg_div_int;
+-  wire        tick  = run && (div_cnt <= 16'd1);
++  // Pace: the ticks are the edges of a lane (CODE bits 13:12), so a program runs in step with a clock
++  // from outside, whatever its rate, and stands still while that clock does.
++  wire        pace_on   = (cfg_ss[5:4] != 2'd0);
++  wire        pace_edge = (cfg_ss[4] &  lin[dpll_lane] & ~lane_d[dpll_lane])
++                        | (cfg_ss[5] & ~lin[dpll_lane] &  lane_d[dpll_lane]);
++  wire        tick  = run && (pace_on ? (pace_go | pace_edge) : (div_cnt <= 16'd1));
+   wire [8:0]  frac_sum = {1'b0, frac_acc} + {1'b0, cfg_div_frac};
+   // Clock recovery restarts the tick at every edge, with a whole tick or, in half mode, with half a
+   // tick. Half mode is for programs with one tick per sample: they then sample halfway between edges.
+@@ -548,7 +555,7 @@ module braavos_bit_engine (
+       cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0;
+       cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
+       cfg_in0 <= 5'd0; cfg_in1 <= 5'd0; cfg_in2 <= 5'd0; cfg_in3 <= 5'd0;
+-      cfg_ss <= 4'd0;
++      cfg_ss <= 6'd0;
+       for (ri = 0; ri < 4; ri = ri + 1) begin
+         rf_mask[ri] <= 8'd0; rf_match[ri] <= 8'd0; rf_ctl[ri] <= 8'd0;
+       end
+@@ -558,7 +565,7 @@ module braavos_bit_engine (
+       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
+       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
+       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
+-      div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
++      div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0; pace_go <= 1'b0;
+     end else begin
+       lane_d <= lin;
+ 
+@@ -573,6 +580,8 @@ module braavos_bit_engine (
+       err <= err_n; irq_f <= irq_n; run <= run_n;
+       cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
+ 
++      pace_go <= run & (resync | (pace_go & ~tick));
++
+       // ---------------- divider
+       if (!run) begin
+         div_cnt <= 16'd1; frac_acc <= 8'd0;
+@@ -588,7 +597,7 @@ module braavos_bit_engine (
+       // ---------------- start / stop (override execution)
+       if (do_start) begin
+         run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0;
+-        div_cnt <= 16'd1; frac_acc <= 8'd0;
++        div_cnt <= 16'd1; frac_acc <= 8'd0; pace_go <= 1'b0;
+         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
+         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
+       end else if (do_stop) begin
+@@ -607,7 +616,7 @@ module braavos_bit_engine (
+           5'd7:  cfg_lane <= csr_wdata;
+           5'd8:  begin cfg_in0 <= csr_wdata[4:0]; cfg_in1 <= csr_wdata[12:8]; end
+           5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
+-          5'd10: cfg_ss <= csr_wdata[3:0];
++          5'd10: cfg_ss <= csr_wdata[5:0];
+           5'd15: lane_val <= csr_wdata[3:0];
+           default: begin
+             if (csr_addr[4] && !csr_addr[3]) begin
+@@ -643,7 +652,7 @@ module braavos_bit_engine (
+       5'd7:  csr_rdata = cfg_lane;
+       5'd8:  csr_rdata = {3'd0, cfg_in1, 3'd0, cfg_in0};
+       5'd9:  csr_rdata = {3'd0, cfg_in3, 3'd0, cfg_in2};
+-      5'd10: csr_rdata = {12'd0, cfg_ss};
++      5'd10: csr_rdata = {10'd0, cfg_ss};
+       5'd11: csr_rdata = {2'd0, rxf_level, txf_level, doorbell, txf_full, ~rxf_empty, run, irq_f, err, coll, rflx_hit};
+       5'd12: csr_rdata = {13'd0, txf_level};
+       5'd13: csr_rdata = rxf_head;
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..9f0e5cb 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -14,6 +14,7 @@ E_YCNT, E_LANES = 24, 25
+ # E_SSCFG: side-set lane + these
+ SS_DIFF = 4             # OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level
+ SS_DPLL_HALF = 8        # an edge restarts the tick with half a tick: one tick per sample, taken between edges
++SS_PACE_RISE, SS_PACE_FALL, SS_PACE_BOTH = 16, 32, 48   # the ticks are edges of lane CODE[13:12], not the divider's
+ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks must fit in 16 bits
+ 
+ # Global CSRs
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 4efad3f..4a2e6d2 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -95,7 +95,8 @@ name = "SSCFG"
+ at = 0x0A
+ reset = 0
+ fields = [["LANE", 1, 0, "rw", "lane that side-set drives"], ["DIFF", 2, 2, "rw", "OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level"],
+-  ["DPLL_HALF", 3, 3, "rw", "an edge restarts the tick with half a tick (not in a477263)"]]
++  ["DPLL_HALF", 3, 3, "rw", "an edge restarts the tick with half a tick (not in a477263)"],
++  ["PACE", 5, 4, "rw", "ticks come from the divider (0), or from rises (1), falls (2) or both edges (3) of the lane in CODE.DPLL_LANE; WAIT with resync gives one tick at once"]]
+ 
+ [[blocks.engine.regs]]
+ name = "STATUS"
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index 52c6952..3891130 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -87,6 +87,8 @@
+ #define BRAAVOS_ENGINE_SSCFG_DIFF_MASK 0x0004u
+ #define BRAAVOS_ENGINE_SSCFG_DPLL_HALF_SHIFT 3u
+ #define BRAAVOS_ENGINE_SSCFG_DPLL_HALF_MASK 0x0008u
++#define BRAAVOS_ENGINE_SSCFG_PACE_SHIFT 4u
++#define BRAAVOS_ENGINE_SSCFG_PACE_MASK 0x0030u
+ #define BRAAVOS_ENGINE_STATUS(i) (0x800bu + 0x20u * (i))
+ #define BRAAVOS_ENGINE_STATUS_REFLEX_SHIFT 0u
+ #define BRAAVOS_ENGINE_STATUS_REFLEX_MASK 0x0001u
+diff --git a/test/Makefile b/test/Makefile
+index c464b09..f33296c 100644
+--- a/test/Makefile
++++ b/test/Makefile
+@@ -55,7 +55,7 @@ TOPLEVEL = tb
+ # List test modules to run, separated by commas and without the .py suffix.
+ # The bus tests are long, so gate level runs only the basic ones unless asked.
+ ifneq ($(GATES),yes)
+-COCOTB_TEST_MODULES ?= test,test_stuffing,test_usb_ls,test_eth10,test_can,test_jtag,test_swd,test_ps2
++COCOTB_TEST_MODULES ?= test,test_stuffing,test_usb_ls,test_eth10,test_can,test_jtag,test_swd,test_ps2,test_pace
+ else
+ COCOTB_TEST_MODULES ?= test
+ endif
+diff --git a/test/test_pace.py b/test/test_pace.py
+new file mode 100644
+index 0000000..1babd19
+--- /dev/null
++++ b/test/test_pace.py
+@@ -0,0 +1,84 @@
++"""An engine that takes its ticks from an outside clock (SSCFG bits 5:4), as an SPI target in mode 0."""
++
++import random
++
++import cocotb
++from cocotb.triggers import ClockCycles
++
++from braavos_host import reset, R
++from braavos.bitasm import assemble
++from wire import now, until
++
++SCK, MOSI, CS = 0, 1, 2           # ui pins
++
++TARGET = """
++        wait txavail            ; an OUT that finds no word uses up its tick
++        wait low l2 resync      ; one tick without an edge, for the first bit
++        out l3 tsr
++.wrap_target
++        in l1                   ; at each rise
++        out l3 tsr              ; at each fall
++.wrap
++"""
++
++
++async def frame(dut, h, mhz, words, rng, jitter=1.0):
++    """One frame of [(there, back)]; every edge is up to `jitter` ns off. Returns (at the chip, at the controller)."""
++    half = 500 / mhz
++    await h.write(R.glob(R.G_CTRL), 0)
++    h.set_input(CS, 1)
++    h.set_input(SCK, 0)
++    await h.setup_engine(0, assemble(TARGET), div=1, shift=R.shift_cfg(tx_lsb=False, rx_lsb=False),
++                         lanecfg=R.lane_cfg({3: {"oe"}}), lanein0=R.lane_in(R.ui(SCK), R.ui(MOSI)),
++                         lanein1=R.lane_in(R.ui(CS)), sscfg=R.SS_PACE_BOTH)
++    await h.write(R.glob(R.G_PINSEL) + R.uo(0), R.pinsel(0, 3))
++    await h.write(R.glob(R.G_CTRL), 1)
++    for _, back in words:
++        await h.write(R.eng(0, R.E_TXFIFO), back)
++    t = now() + 200 + rng.random() * 17
++    await until(t)
++    h.set_input(CS, 0)
++    t += 200
++    wobble = lambda: rng.uniform(-jitter, jitter)
++    got = []
++    for there, _ in words:
++        v = 0
++        for i in range(7, -1, -1):
++            await until(t + wobble())
++            h.set_input(SCK, 0)
++            h.set_input(MOSI, there >> i & 1)
++            await until(t + half + wobble())
++            v = v << 1 | int(str(dut.uo_out.value)[-1] == "1")
++            h.set_input(SCK, 1)
++            t += 2 * half
++        got.append(v)
++    await until(t)
++    h.set_input(SCK, 0)
++    await ClockCycles(dut.clk, 20)
++    seen = [await h.read(R.eng(0, R.E_RXFIFO)) for _ in words]
++    await h.write(R.eng(0, R.E_CTRL), 0)
++    return seen, got
++
++
++def words(rng):
++    return [(rng.getrandbits(8), rng.getrandbits(8)) for _ in range(4)]
++
++
++@cocotb.test()
++@cocotb.parametrize(mhz=[1, 7])
++async def test_pace_both_ways(dut, mhz):
++    """Every bit right in both directions."""
++    h, rng = await reset(dut), random.Random(mhz)
++    for _ in range(6):
++        w = words(rng)
++        assert await frame(dut, h, mhz, w, rng) == ([a for a, _ in w], [b for _, b in w])
++
++
++@cocotb.test()
++async def test_pace_receive_fast(dut):
++    """22 MHz into a 60 MHz chip: what arrives is right (replies are too late at this speed)."""
++    h, rng = await reset(dut), random.Random(22)
++    for _ in range(10):
++        w = words(rng)
++        seen, _ = await frame(dut, h, 22, w, rng)
++        assert seen == [a for a, _ in w]
+diff --git a/verify/IDEAS.md b/verify/IDEAS.md
+index 09bc363..77c2281 100644
+--- a/verify/IDEAS.md
++++ b/verify/IDEAS.md
+@@ -90,3 +90,63 @@ All 480 wrong turns in the program's state table, one at a time:
+   that many states.
+ - The first list of questions, tried on 331 wrong turns, missed 10, 5 of them real: with TDI held, the writable register could never be selected.
+ - One TCK rate (375 kHz) and one phase; RTL simulation only. TDI changes only inside the scan that selects the register.
++
++## The outside clock sets the pace (Dec 26 2026, daily run): works, optional, laid out
++
++From the BIO coprocessor of the Baochip-1x (Andrew "bunnie" Huang), whose cores can wait for a "quantum" that comes from a
++pin. Here the edges of a lane replace the divider's ticks (SSCFG bits 5:4), so a bit-engine does one instruction per edge of
++someone else's clock; `in l1` alone is a receiver. Off after reset. A separate patch (`8-pace.patch`), as it changes the chip.
++Externally clocked SPI targets are common in other entries; we did not check how each of them makes its ticks.
++
++SPI target, mode 0, both directions at once, one engine, frames of four bytes. Fastest tested SCK at which every frame
++was right (`pace/race.py`, RTL simulation, 5 ns allowed for the board):
++
++| | with WAIT | paced |
++|---|---|---|
++| Receiving, perfect clock (300 frames) | 15 MHz | 29.9 MHz |
++| Receiving, every edge up to 2 ns off (100 frames) | 13 MHz | 24 MHz |
++| Receiving, every edge up to 4 ns off (100 frames) | 12 MHz | 20 MHz |
++| Replying, perfect clock (300 frames) | 6.8 MHz | 9 MHz |
++
++| Check | Result |
++|---|---|
++| Switched off | the engine is proved equal to the one before (`python -m pace --old DIR`), and the control fails as it should |
++| Switched on | the Verilog is proved equal to the Python model, extended for it |
++| Older tests | 72 of 72 protocol tests, fuzzing, register list and the outside cores for UART, SPI, I2C, CAN, USB, JTAG, SWD and PS/2 all pass |
++| An SPI controller by someone else (nandland) | right in both directions |
++| Wrong edge chosen | all frames wrong, as they should be |
++| Cell area, synthesis of one engine | 58,649 to 58,574 um2: no difference that synthesis can show |
++| Slowest path of one engine alone, slow corner | 0.2 ns less to spare (6.7 to 6.5 ns) |
++
++- Replies gain little: most of the delay is the two flops that every input passes through.
++- An OUT that finds the FIFO empty uses up its tick. The first version of the program lost its first bit that way.
++
++Local layout of the whole chip (librelane 3.1.0rc1, same settings as the merged version):
++
++| | merged v0.1 | with pace |
++|---|---|---|
++| Slow corner, spare at 60 MHz | 3.10 ns (73.7 MHz) | 2.79 ns (72.1 MHz) |
++| Smallest hold slack | 0.15 ns | 0.12 ns |
++| Cells, utilisation | 41,513, 55.6 % | 40,755, 55.2 % |
++
++- No setup or hold violations in any corner, no routing or antenna violations, LVS clean. Placement luck is worth about
++  0.9 ns, so the two timings are the same as far as one run can tell.
++- On the routed gates (no wire delays, random power-up state) 30 of 30 tests pass: the 8 basic ones, 17 on stuffed bits,
++  2 on JTAG and the 3 of `test/test_pace.py` (both ways at 1 and 7 MHz, receiving at 22 MHz with edges 1 ns off).
++- In RTL with uncertain input timing (`make UNSURE=...`), those three pass with 1 and 3 ns of doubt; with 6 and 16 ns
++  receiving at 22 MHz fails and 1 and 7 MHz still pass.
++- Not done: sign-off DRC, the Tiny Tapeout precheck, a GitHub build, the rest of the protocol tests on the gates.
++
++Awkward cases, prompted by a review by Codex, all in RTL simulation (`verify/pace/test_frames.py`):
++
++| Case | Result |
++|---|---|
++| First SCK rise soon after the select falls | needs 40 ns to receive and 80 ns to reply; the WAIT program needs the same |
++| Nobody empties the receive FIFO | the fifth word is lost and ERROR is raised |
++| 400 words in one frame, byte-engine storing them | 16-bit words arrive right up to 29.9 MHz (24 MHz with edges 2 ns off), 8-bit words up to 16 MHz |
++| 300 words both ways in one frame, byte-engine storing and feeding | right at 5, 8 and 9 MHz |
++| Whole frames in a row, no restart | right |
++| Clocks for another chip while not selected, or a frame cut inside a byte | the bare program loses its place for good, like the WAIT program. With engine 1 watching the select and the byte-engine starting engine 0 again it recovers, if the select stays high for 1.5 us |
++
++- "Switched off" in the proof means SSCFG bits 5:4 are 0. The old chip ignored those bits, so software that wrote ones there
++  would notice a difference; none of ours does.
+diff --git a/verify/README.md b/verify/README.md
+index e4fd1cf..00bc708 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -10,6 +10,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
+ | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+ | `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
++| `pace/` | Ticks from an outside clock: how fast, and nothing changes when off | `python -m pytest pace`, `python -m pace --old DIR` | 30 s |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+ | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+ 
+diff --git a/verify/fuzz/test_lockstep.py b/verify/fuzz/test_lockstep.py
+index c52eb54..c456d23 100644
+--- a/verify/fuzz/test_lockstep.py
++++ b/verify/fuzz/test_lockstep.py
+@@ -45,7 +45,7 @@ def engine_settings(draw):
+     top = draw(st.integers(0, 11))
+     s = {R.E_WRAP: draw(st.integers(0, top)) << 8 | top, R.E_DIV_INT: draw(st.sampled_from([0, 1, 2, 3, 5, 8]))}
+     rare = {R.E_DIV_FRAC: st.integers(0, 255), R.E_SHIFT: st.integers(0, 0xFFF), R.E_CODE: word, R.E_LANECFG: word,
+-            R.E_SSCFG: st.integers(0, 15), R.E_START: st.integers(0, 11)}
++            R.E_SSCFG: st.integers(0, 63), R.E_START: st.integers(0, 11)}
+     for reg, values in rare.items():
+         if draw(st.booleans()):
+             s[reg] = draw(values)
+diff --git a/verify/model/engine.py b/verify/model/engine.py
+index fbf425a..e1d9907 100644
+--- a/verify/model/engine.py
++++ b/verify/model/engine.py
+@@ -67,6 +67,7 @@ class State:
+     div: int = 1            # clocks to the next tick
+     frac: int = 0
+     lin_d: int = 0          # lanes one clock ago
++    pace_go: int = 0        # pace: one tick without an edge
+     tx_gap: int = 0         # ticks since the last coded bit, for the length of a stuffed one
+     tx_wait: int = 0        # the last gap between two of them
+     tx_seen: int = 0        # a coded bit came before, and nothing stalled since
+@@ -154,11 +155,21 @@ class Engine:
+         return out, oe
+ 
+     # -- time ----------------------------------------------------------------------------------
++    def find_tick(self, lin):
++        """Is this clock a tick? The divider makes them, or in pace mode the edges of a lane."""
++        s, ss, lane = self.s, self.cfg.ss, field_(self.cfg.code, 12, 2)
++        self.tick = pick(s.div <= 1, 1, 0)
++        if self.fixes:
++            now, before = bit(lin, lane), bit(s.lin_d, lane)
++            edge = (bit(ss, 4) & now & (before ^ 1)) | (bit(ss, 5) & (now ^ 1) & before)
++            self.tick = pick(field_(ss, 4, 2) == 0, self.tick, s.pace_go | edge)
++
+     def ticking(self):
+-        return self.s.div <= 1
++        return self.tick != 0
+ 
+     def advance_divider(self, lin, resync, running):
+         s, cfg = self.s, self.cfg
++        s.pace_go = running & (resync | (s.pace_go & (self.tick ^ 1)))
+         if not running:
+             s.div, s.frac = 1, 0
+             return
+@@ -485,7 +496,7 @@ class Engine:
+     def start(self):
+         s = self.s
+         s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
+-        s.div, s.frac = 1, 0
++        s.div, s.frac, s.pace_go = 1, 0, 0
+         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
+         s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = 0
+ 
+@@ -514,7 +525,7 @@ class Engine:
+         elif addr == 9:
+             c.in2, c.in3 = v & 31, field_(v, 8, 5)
+         elif addr == 10:
+-            c.ss = v & (15 if self.fixes else 7)
++            c.ss = v & (63 if self.fixes else 7)
+         elif addr == 14:                    # FLAGS: 1 clears; bit 8 rings the doorbell, 9 silences it
+             events = events if self.fixes else 0            # v0.1 lost them
+             s.hit = (s.hit & (bit(v, 0) ^ 1)) | bit(events, 0)
+@@ -591,6 +602,7 @@ class Engine:
+     def step(self, instr, wires, fifo, we=0, addr=0, data=0, g_start=0, g_stop=0):
+         lin = self.lane_in(wires)
+         was_running = self.s.run
++        self.find_tick(lin)
+         act = self.execute(instr, lin, fifo)
+         self.advance_divider(lin, act.resync, was_running)
+         self.s.lin_d = lin
+diff --git a/verify/pace/__init__.py b/verify/pace/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/verify/pace/__main__.py b/verify/pace/__main__.py
+new file mode 100644
+index 0000000..9ea4ec0
+--- /dev/null
++++ b/verify/pace/__main__.py
+@@ -0,0 +1,48 @@
++"""python -m pace --old DIR: with pace off, the engine is the one it was (DIR: the Verilog before the change)."""
++
++import argparse
++import os
++import sys
++
++import z3
++
++from lib.prove import Counterexample, run_jobs, valid
++from lib.rtl import Rtl
++
++SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src")
++
++
++def same_when_off(old, loose=False):
++    """One clock of the new and the old engine from the same state, SSCFG[5:4] zero and kept zero."""
++    new, ref = (Rtl([os.path.join(d, f) for f in ("braavos_bit_engine.v", "braavos_fifo.v")], "braavos_bit_engine", prefix="x")
++                for d in (SRC, old))
++    if set(new.state) - set(ref.state) != {"pace_go"}:
++        raise Counterexample("unexpected registers")
++    ss = new.state["cfg_ss"]
++    off = [] if loose else [z3.Extract(5, 4, ss) == 0]
++    i = new.inputs
++    quiet = z3.Or(i["csr_we"] == 0, i["csr_addr"] != 10, z3.Extract(5, 4, i["csr_wdata"]) == 0)
++    put = [(ref.state["cfg_ss"], z3.Extract(3, 0, ss))]         # the old register is the low part of the new one
++    for n, t in ref.next.items():
++        n_new = z3.Extract(3, 0, new.next[n]) if n == "cfg_ss" else new.next[n]
++        valid(z3.substitute(t, *put) == n_new, off)
++    for n, t in ref.outputs.items():
++        valid(z3.substitute(t, *put) == new.outputs[n], off)
++    valid(z3.Extract(5, 4, new.next["cfg_ss"]) == 0, off + [quiet])
++    return 0
++
++
++def loose(old):
++    try:
++        same_when_off(old, True)
++    except Counterexample:
++        return 0
++    raise Counterexample("equal with pace on: the comparison sees nothing")
++
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("--old", required=True)
++    a = p.parse_args()
++    sys.exit(0 if run_jobs([("switched off, the engine is the one it was", same_when_off, (a.old,)),
++                            ("control: switched on, it differs", loose, (a.old,))]) else 1)
+diff --git a/verify/pace/race.py b/verify/pace/race.py
+new file mode 100644
+index 0000000..5537a02
+--- /dev/null
++++ b/verify/pace/race.py
+@@ -0,0 +1,121 @@
++"""How fast an SPI controller can clock the chip as a target: with WAIT instructions, and in step with SCK (pace).
++
++    python pace/race.py
++
++SPI mode 0, both directions at once. SCK has nothing to do with the chip's clock: its edges fall at any time, at
++random offsets. The controller reads MISO at its rising edge, `BOARD` ns after the chip put it on the pin."""
++
++import os
++import random
++import sys
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, os.path.join(HERE, ".."))
++sys.path.insert(0, os.path.join(HERE, "../fuzz"))
++from design import CHIP, TOP  # noqa: E402
++from lib.board import Board, R  # noqa: E402
++from braavos.bitasm import assemble  # noqa: E402
++
++CLK = 1e3 / 60                  # ns
++BOARD = 5.0                     # ns from pin to pin and back, taken off the time to read MISO
++SCK, MOSI, CS = 1, 2, 4
++
++WAITING = """
++        wait low l2
++        out l3 tsr
++.wrap_target
++        wait rise l0
++        in l1
++        wait fall l0
++        out l3 tsr
++.wrap
++"""
++RECEIVE = """
++.wrap_target
++        wait rise l0
++        in l1
++.wrap
++"""
++SEND = """
++        wait low l2
++        out l3 tsr
++.wrap_target
++        wait fall l0
++        out l3 tsr
++.wrap
++"""
++PACED = """
++        wait txavail            ; an OUT that finds no word uses up its tick
++        wait low l2 resync      ; one tick without an edge, for the first bit
++        out l3 tsr
++.wrap_target
++        in l1                   ; at each rise
++        out l3 tsr              ; at each fall
++.wrap
++"""
++WAYS = {"WAIT, one engine": [(WAITING, 0)], "WAIT, two engines": [(RECEIVE, 0), (SEND, 0)],
++        "paced, one engine": [(PACED, R.SS_PACE_BOTH)]}
++
++
++def exchange(programs, mhz, words, rng, jitter=0):
++    """(what the chip received, what the controller received) for `words` = [(there, back)] in one frame.
++    Every edge of SCK and MOSI is up to `jitter` ns early or late."""
++    b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
++    b.ui = CS
++    b.clock(4)
++    for e, (text, pace) in enumerate(programs):
++        b.setup_engine(e, assemble(text), div=1, shift=R.shift_cfg(tx_lsb=False, rx_lsb=False), sscfg=pace,
++                       lanecfg=R.lane_cfg({3: {"oe"}}), lanein0=R.lane_in(R.ui(0), R.ui(1)), lanein1=R.lane_in(R.ui(2)))
++    sender = len(programs) - 1
++    b.write(R.glob(R.G_PINSEL) + R.uo(0), R.pinsel(sender, 3))
++    b.write(R.glob(R.G_CTRL), (1 << len(programs)) - 1)
++    for _, back in words:
++        b.write(R.eng(sender, R.E_TXFIFO), back)
++    half, t = 500 / mhz, rng.random() * CLK
++    events, reads = [(t, None, CS, 0)], []
++    t += 10 * CLK
++    for there, _ in words:
++        for i in range(7, -1, -1):
++            events.append((t, None, MOSI, there >> i & 1))      # with the fall before, half a period early
++            t += half
++            events.append((t, "read", SCK, 1))
++            t += half
++            events.append((t, None, SCK, 0))
++    events = sorted(((t + rng.uniform(-jitter, jitter), *e) for t, *e in events), key=lambda e: e[0])
++    s, history = b.sim, []
++    n = int(t / CLK) + 12
++    ui, at = b.ui, 0
++    for k in range(n):                                          # clock edge k is at k * CLK
++        while at < len(events) and events[at][0] <= k * CLK:
++            _, _, pin, level = events[at]
++            ui = ui & ~pin | pin * level
++            at += 1
++        s.ui_in = 1 << 6 | ui
++        s.clock()
++        history.append(s.uo_out & 1)                            # on the pin from edge k on
++    for when, what, _, _ in events:
++        if what:
++            reads.append(history[int((when - BOARD) / CLK)])
++    b.ui = 0
++    sent = [sum(v << 7 - i for i, v in enumerate(reads[8 * w:8 * w + 8])) for w in range(len(words))]
++    got = [b.read(R.eng(0, R.E_RXFIFO)) for _ in words]
++    return got, sent
++
++
++def score(programs, mhz, frames=60, seed=1, jitter=0):
++    """Frames of four bytes that arrive whole: (at the chip, at the controller)."""
++    rng, there, back = random.Random(f"{seed} {mhz}"), 0, 0
++    for _ in range(frames):
++        words = [(rng.getrandbits(8), rng.getrandbits(8)) for _ in range(4)]
++        got, sent = exchange(programs, mhz, words, rng, jitter)
++        there += got == [a for a, _ in words]
++        back += sent == [c for _, c in words]
++    return there, back
++
++
++if __name__ == "__main__":
++    speeds = [4, 5, 6, 6.5, 7, 7.5, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 29]
++    print("MHz".ljust(20), *(str(m).rjust(6) for m in speeds))
++    for name, programs in WAYS.items():
++        r = [score(programs, m) for m in speeds]
++        print(name.ljust(20), *(f"{a:3}/{c:<2}" for a, c in r))
+diff --git a/verify/pace/test_frames.py b/verify/pace/test_frames.py
+new file mode 100644
+index 0000000..cbb92ac
+--- /dev/null
++++ b/verify/pace/test_frames.py
+@@ -0,0 +1,160 @@
++"""Pace, the awkward cases: a clock that starts right after the select, long frames, clocks while not
++selected, frames cut short. The questions came from a review by another AI (Codex)."""
++
++import os
++import random
++import sys
++
++import pytest
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [HERE, os.path.join(HERE, "..")]
++from race import BOARD, CLK, CHIP, CS, MOSI, PACED, SCK, TOP, Board, R, assemble  # noqa: E402
++from braavos.byteasm import assemble as basm  # noqa: E402
++
++BUF = 60
++RECEIVE = """
++        wait low l2
++.wrap_target
++        in l1
++.wrap
++"""
++SELECT_GONE = """
++.wrap_target
++        wait rise l2
++        irq
++.wrap
++"""
++# Stores every word that arrives
++STORE = """
++        li r4, BUF
++loop:   waitev 0x01
++        in r1, 0x0D
++        st r1, [r4]
++        addi r4, r4, 1
++        b loop
++"""
++# The same, and starts engine 0 again when engine 1 says that the select has gone
++GUARD = """
++        li r4, BUF
++        ldi r2, 3
++        ldi r3, 8
++loop:   waitev 0x41
++        in r1, 0x2B
++        andi r1, 0x08
++        bne over
++        in r1, 0x0B
++        andi r1, 0x20
++        beq loop
++        in r1, 0x0D
++        st r1, [r4]
++        addi r4, r4, 1
++        b loop
++over:   out r2, 0x00
++        out r3, 0x2E
++        b loop
++"""
++
++
++def chip(program, pace, bits=8, firmware=None, replies=()):
++    b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
++    b.ui = CS
++    b.clock(4)
++    k = dict(div=1, shift=R.shift_cfg(tx_lsb=False, rx_lsb=False, rx_bits=bits & 15), lanein0=R.lane_in(R.ui(0), R.ui(1)),
++             lanein1=R.lane_in(R.ui(2)))
++    b.setup_engine(0, assemble(program), sscfg=pace, lanecfg=R.lane_cfg({3: {"oe"}}), **k)
++    b.setup_engine(1, assemble(SELECT_GONE), **k)
++    b.write(R.glob(R.G_PINSEL) + R.uo(0), R.pinsel(0, 3))
++    for v in replies:
++        b.write(R.eng(0, R.E_TXFIFO), v)
++    if firmware:
++        b.write(R.SRAM_BASE, basm(firmware, consts={"BUF": BUF})[0])
++    b.write(R.glob(R.G_CTRL), 0x103 if firmware else 3)
++    b.clock(80)
++    return b
++
++
++def play(b, events, tail=3000):
++    """Edges (ns, pin, level) into the chip. Returns uo[0] after each clock."""
++    events, ui, at, out = sorted(events, key=lambda e: e[0]), b.ui, 0, []
++    for k in range(int((events[-1][0] + tail) / CLK)):
++        while at < len(events) and events[at][0] <= k * CLK:
++            _, pin, level = events[at]
++            ui, at = ui & ~pin | pin * level, at + 1
++        b.sim.ui_in = 1 << 6 | ui
++        b.sim.clock()
++        out.append(b.sim.uo_out & 1)
++    b.ui = ui
++    return out
++
++
++def clocks(t, half, bits):
++    """Edges for `bits` from t on, the first rise half a period later; data moves just after each fall."""
++    e = []
++    for i, v in enumerate(bits):
++        s = t + 2 * half * i
++        e += [(s, MOSI, v), (s + half, SCK, 1), (s + 2 * half - 0.001, SCK, 0)]
++    return e
++
++
++def as_bits(words, n=8):
++    return [w >> i & 1 for w in words for i in range(n - 1, -1, -1)]
++
++
++def stored(b, n):
++    return [b.read(R.SRAM_BASE + BUF + i) for i in range(n)]
++
++
++@pytest.mark.parametrize("gap,received,replied", [(40, True, False), (80, True, True)])
++def test_select_to_clock(gap, received, replied):
++    """From the fall of the select to the first rise of SCK, 8 MHz: 40 ns to receive, 80 ns to reply as well."""
++    rng, chip_ok, reply_ok = random.Random(gap), 0, 0
++    for _ in range(40):
++        there, back, t = rng.getrandbits(8), rng.getrandbits(8), 50 + rng.random() * CLK
++        b = chip(PACED, R.SS_PACE_BOTH, replies=[back])
++        out = play(b, [(t, CS, 0)] + clocks(t + gap - 62.5, 62.5, as_bits([there])))
++        chip_ok += b.read(R.eng(0, R.E_RXFIFO)) == there
++        reply_ok += [out[int((t + gap + 125 * i - BOARD) / CLK)] for i in range(8)] == as_bits([back])
++    assert (chip_ok == 40, reply_ok == 40) == (received, replied)
++
++
++@pytest.mark.parametrize("bits,mhz,ok", [(8, 15, True), (8, 18, False), (16, 29.5, True)])
++def test_long_frame(bits, mhz, ok):
++    """400 words in one frame, moved to SRAM as they come: 16-bit words keep up at any speed, 8-bit words to 16 MHz."""
++    rng = random.Random(bits)
++    words = [rng.getrandbits(bits) for _ in range(400)]
++    b = chip(RECEIVE, R.SS_PACE_RISE, bits, STORE)
++    t = 40 + rng.random() * CLK
++    play(b, [(t, CS, 0)] + clocks(t + 200, 500 / mhz, as_bits(words, bits)))
++    assert (stored(b, 400) == words) == ok
++    assert b.read(R.eng(0, R.E_STATUS)) >> 2 & 1 == (not ok)            # a lost word raises ERROR
++
++
++def test_nobody_empties_the_fifo():
++    b = chip(RECEIVE, R.SS_PACE_RISE)
++    play(b, [(50, CS, 0)] + clocks(250, 50, as_bits(range(1, 7))))
++    assert [b.read(R.eng(0, R.E_RXFIFO)) for _ in range(4)] == [1, 2, 3, 4]
++    assert b.read(R.eng(0, R.E_STATUS)) >> 2 & 1
++
++
++@pytest.mark.parametrize("kind,firmware,high,ok", [
++    ("whole", STORE, 100, True), ("noise", STORE, 2000, False), ("short", STORE, 2000, False),
++    ("whole", GUARD, 1500, True), ("noise", GUARD, 1500, True), ("short", GUARD, 1500, True)])
++def test_frames_in_a_row(kind, firmware, high, ok):
++    """Twelve frames at 10 MHz, not selected for `high` ns between them. The bare program counts every clock, so
++    clocks for another chip ("noise") or a frame cut inside a byte ("short") put it out of step for good.
++    With engine 1 watching the select and the byte-engine starting engine 0 again, it recovers in 1.5 us."""
++    for seed in range(5):
++        rng = random.Random(seed)
++        b, t, events, want = chip(RECEIVE, R.SS_PACE_RISE, 8, firmware), 40 + rng.random() * CLK, [], []
++        for _ in range(12):
++            bits = [rng.getrandbits(1) for _ in range(rng.randint(1, 32) if kind == "short" else 8 * rng.randint(1, 4))]
++            events += [(t, CS, 0)] + clocks(t + 100, 50, bits)
++            want += [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits) - 7, 8)]
++            t += 150 + 100 * len(bits)
++            events.append((t, CS, 1))
++            if kind == "noise":
++                events += [e for e in clocks(t + 20, 50, [0] * rng.randint(1, 7))]
++            t += high
++        play(b, events)
++        assert (stored(b, len(want)) == want) == ok, seed
+diff --git a/verify/pace/test_pace.py b/verify/pace/test_pace.py
+new file mode 100644
+index 0000000..f0cfa7a
+--- /dev/null
++++ b/verify/pace/test_pace.py
+@@ -0,0 +1,43 @@
++"""Pace: ticks from the edges of a lane. See race.py for how fast it goes."""
++
++import os
++import random
++import sys
++
++import pytest
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [HERE, os.path.join(HERE, ".."), os.path.join(HERE, "../cores")]
++import race  # noqa: E402
++from race import PACED, R, score  # noqa: E402
++
++
++@pytest.mark.parametrize("mhz", [0.05, 1, 6.5, 9])
++def test_both_ways(mhz):
++    n = 3 if mhz < 1 else 30
++    assert score([(PACED, R.SS_PACE_BOTH)], mhz, frames=n, seed=2) == (n, n)
++
++
++def test_receives_faster_than_with_wait():
++    assert score([(PACED, R.SS_PACE_BOTH)], 28, frames=30, seed=2)[0] == 30
++    assert score(race.WAYS["WAIT, one engine"], 28, frames=30, seed=2)[0] == 0
++
++
++@pytest.mark.parametrize("wrong", [0, R.SS_PACE_RISE, R.SS_PACE_FALL])
++def test_wrong_setting_is_seen(wrong):
++    assert score([(PACED, wrong)], 6, frames=5) == (0, 0)
++
++
++def test_core_by_someone_else(monkeypatch):
++    """nandland's SPI_Master, with sigrok on the wires: the test of cores/ with the paced program."""
++    import test_cores
++    monkeypatch.setattr(test_cores, "SPI_TARGET", PACED.replace("wait low l2 resync", "wait low l0 resync"))
++    make = test_cores.bench
++
++    def bench(*a, **k):
++        b = make(*a, **k)
++        plain = b.setup_engine
++        b.setup_engine = lambda *a, **k: plain(*a, **k, sscfg=R.SS_PACE_BOTH)
++        return b
++    monkeypatch.setattr(test_cores, "bench", bench)
++    test_cores.test_spi_target()
+diff --git a/verify/prove/engine.py b/verify/prove/engine.py
+index e67a9fe..0ae6991 100644
+--- a/verify/prove/engine.py
++++ b/verify/prove/engine.py
+@@ -22,6 +22,7 @@ STATE = {"run": "run", "pc": "pc", "delay": "dly_cnt", "half": "phase", "held_bi
+          "doorbell": "doorbell", "div": "div_cnt", "frac": "frac_acc", "lin_d": "lane_d"}
+ # registers that a477263 does not have
+ ADDED = {f"{d}_{n}": f"{d}_{n}" for d in ("tx", "rx") for n in ("gap", "wait", "seen", "timed")}
++ADDED["pace_go"] = "pace_go"
+ CONFIG = {"start": "cfg_start", "wrap_top": "cfg_wrap_top", "wrap_bot": "cfg_wrap_bot",
+           "div_int": "cfg_div_int", "div_frac": "cfg_div_frac", "shift": "cfg_shift", "code": "cfg_code",
+           "lane": "cfg_lane", "in0": "cfg_in0", "in1": "cfg_in1", "in2": "cfg_in2", "in3": "cfg_in3",
+-- 
+2.43.0
+

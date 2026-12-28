@@ -1,0 +1,1195 @@
+From 0adab0fafc36ae2eeafc72948e12aab76139539b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 07:03:59 +0000
+Subject: [PATCH] A feeder moves words between memory and the engines' queues
+ by itself
+
+Four channels, off after reset. It takes only bus clocks that neither the host
+nor the byte-engine wants, so it can't delay them (proved side by side with the
+chip without it). Golden model, proofs, fuzzing, made-up jobs, own tests.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md         |   7 +-
+ docs/registers.md            |  14 ++++
+ fpga/de10_lite/braavos.qsf   |   1 +
+ info.yaml                    |   1 +
+ src/braavos_feeder.v         | 126 +++++++++++++++++++++++++++++++++++
+ src/project.v                |  34 +++++++---
+ sw/braavos/spec.toml         |  27 ++++++++
+ sw/c/braavos_regs.h          |  23 +++++++
+ test/Makefile                |   2 +-
+ verify/README.md             |   1 +
+ verify/cores/test_board.py   |   2 +-
+ verify/feeder/jobs.py        | 125 ++++++++++++++++++++++++++++++++++
+ verify/feeder/test_feeder.py |  72 ++++++++++++++++++++
+ verify/fuzz/design.py        |   5 +-
+ verify/fuzz/test_lockstep.py |   9 ++-
+ verify/model/chip.py         |  43 ++++++++----
+ verify/model/feeder.py       |  88 ++++++++++++++++++++++++
+ verify/mutate/braavos.toml   |  10 ++-
+ verify/prove/alone.py        |  77 +++++++++++++++++++++
+ verify/prove/parts.py        |  37 ++++++++++
+ verify/prove/top.py          |  28 +++++---
+ 21 files changed, 693 insertions(+), 39 deletions(-)
+ create mode 100644 src/braavos_feeder.v
+ create mode 100644 verify/feeder/jobs.py
+ create mode 100644 verify/feeder/test_feeder.py
+ create mode 100644 verify/model/feeder.py
+ create mode 100644 verify/prove/alone.py
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index a777c5c..6303d3d 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -150,6 +150,10 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+ clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
+ `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
+ 
++The feeder (`src/braavos_feeder.v`, CSR 0xC0) moves words between the SRAM and the engines' queues on its own: four channels, each
++with an engine, a direction, an address and a count, or an endless ring. A word takes 5 clocks. It uses the bus only when neither the host nor the
++byte-engine wants it, so it never delays them. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
++
+ | op[15:12] | name | fields |
+ |---|---|---|
+ | 0 | ALU rd, rs | [11:9] rd, [8:6] rs, [2:0] fn: add sub and or xor shl shr mov |
+@@ -183,7 +187,8 @@ Host accesses win arbitration; the byte-engine waits a cycle.
+ CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
+ LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
+ Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
+-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
++select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8,
++feeder at 0xC0.
+ Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
+ 
+ ## 8. Area estimate
+diff --git a/docs/registers.md b/docs/registers.md
+index d4d19d8..bbdbd0c 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -99,6 +99,20 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 9 | RUN | ro |  |
+ | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+ 
++## Feeder channel: 0x80c0 + 0x4 each, 4 of them
++
++| Offset | Register | Reset | Bits | Field | Access | Meaning |
++|---|---|---|---|---|---|---|
++| 0x00 | CTRL | 0x0 | 1:0 | ENGINE | rc | whose queue; this and the next three change only when RUN is written as 1 |
++|  |  |  | 2 | TO_MEMORY | rc | 0: memory to the TX queue, 1: RX queue to memory |
++|  |  |  | 3 | ENDLESS | rc | LEFT does not count |
++|  |  |  | 6:4 | RING | rc | n > 0: ADDR goes round inside 2^(n+1) words |
++|  |  |  | 7 | RUN | rc | goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are |
++|  |  |  | 8 | BUSY | ro | a word is on its way; after a stop wait for 0 |
++|  |  |  | 9 | DONE | ro | last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ |
++| 0x01 | ADDR | 0x0 | 8:0 | ADDR | rc | next word of memory; write it only while the channel is stopped |
++| 0x02 | LEFT | 0x0 | 8:0 | WORDS | rc | words still to move, 0 for 512 |
++
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+ 
+ | Offset | Register | Reset | Bits | Field | Access | Meaning |
+diff --git a/fpga/de10_lite/braavos.qsf b/fpga/de10_lite/braavos.qsf
+index f95d42b..52c9112 100644
+--- a/fpga/de10_lite/braavos.qsf
++++ b/fpga/de10_lite/braavos.qsf
+@@ -15,6 +15,7 @@ set_global_assignment -name VERILOG_FILE ../../src/braavos_host_spi.v
+ set_global_assignment -name VERILOG_FILE ../../src/braavos_bit_engine.v
+ set_global_assignment -name VERILOG_FILE ../../src/braavos_fifo.v
+ set_global_assignment -name VERILOG_FILE ../../src/braavos_crc.v
++set_global_assignment -name VERILOG_FILE ../../src/braavos_feeder.v
+ set_global_assignment -name VERILOG_FILE ../../src/braavos_byte_engine.v
+ set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED WITH WEAK PULL-UP"
+ 
+diff --git a/info.yaml b/info.yaml
+index 512f4b0..71baf88 100644
+--- a/info.yaml
++++ b/info.yaml
+@@ -22,6 +22,7 @@ project:
+     - "braavos_bit_engine.v"
+     - "braavos_fifo.v"
+     - "braavos_crc.v"
++    - "braavos_feeder.v"
+     - "braavos_byte_engine.v"
+     - "braavos_store.v"
+     - "sram_bb.v"
+diff --git a/src/braavos_feeder.v b/src/braavos_feeder.v
+new file mode 100644
+index 0000000..c6a15e7
+--- /dev/null
++++ b/src/braavos_feeder.v
+@@ -0,0 +1,126 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ * BRAAVOS feeder: moves words between the SRAM and the engines' queues without the byte-engine.
++ * CH channels, each tied to one engine and one direction, share one state machine. It takes the bus only on
++ * clocks when neither the host nor the byte-engine wants it, so it never delays either of them.
++ * One word takes 5 clocks. See docs/architecture.md section 6.
++ */
++`default_nettype none
++
++module braavos_feeder #(parameter CH = 4) (
++    input  wire        clk,
++    input  wire        rst,
++
++    input  wire        csr_we,        // write to one of our registers
++    input  wire [3:0]  csr_addr,      // [3:2] channel, [1:0] register
++    input  wire [15:0] csr_wdata,
++    output reg  [15:0] csr_rdata,
++
++    input  wire [3:0]  tx_space,      // per engine: room in the TX queue, a word in the RX queue
++    input  wire [3:0]  rx_avail,
++
++    output wire        bus_req,
++    output wire        bus_we,
++    output wire [15:0] bus_addr,
++    output wire [15:0] bus_wdata,
++    input  wire        bus_free,      // nobody else has the bus on this clock
++    input  wire        bus_rvalid,
++    input  wire [15:0] bus_rdata,
++
++    output wire        done           // a channel has moved its last word and was not restarted yet
++);
++  localparam S_PICK = 2'd0, S_READ = 2'd1, S_DATA = 2'd2, S_WRITE = 2'd3;
++
++  reg [CH-1:0] run, fin, endless, dir;     // dir: 0 SRAM to TX queue, 1 RX queue to SRAM
++  reg [1:0]    eng  [0:CH-1];
++  reg [2:0]    ring [0:CH-1];              // 0: no ring, n: the address stays inside 2^(n+1) words
++  reg [8:0]    addr [0:CH-1];
++  reg [8:0]    left [0:CH-1];              // 0 stands for 512
++
++  reg [1:0]  state, ch;
++  reg [15:0] hold;
++
++  // The channel after the last one served that can move a word now
++  wire [3:0] want;
++  genvar g;
++  generate
++    for (g = 0; g < 4; g = g + 1) begin : g_want
++      if (g < CH) begin : g_on
++        assign want[g] = run[g] & (dir[g] ? rx_avail[eng[g]] : tx_space[eng[g]]);
++      end else begin : g_off
++        assign want[g] = 1'b0;
++      end
++    end
++  endgenerate
++  wire [1:0] c1 = ch + 2'd1, c2 = ch + 2'd2, c3 = ch + 2'd3;
++  wire [1:0] pick = want[c1] ? c1 : want[c2] ? c2 : want[c3] ? c3 : ch;
++
++  // The access: the queue side also needs the queue to be ready on this very clock
++  wire        d     = dir[ch];
++  wire        queue = (state == S_READ) == d;
++  wire        ready = d ? rx_avail[eng[ch]] : tx_space[eng[ch]];
++  wire [15:0] at_queue = {8'h80, 1'b0, eng[ch], 4'b0110, d};       // CSR 12 (TX) or 13 (RX) of the engine
++  assign bus_req   = ((state == S_READ) | (state == S_WRITE)) & bus_free & (~queue | ready);
++  assign bus_we    = (state == S_WRITE);
++  assign bus_addr  = queue ? at_queue : {7'd0, addr[ch]};
++  assign bus_wdata = hold;
++  assign done      = |fin;
++
++  wire [8:0] mask = (ring[ch] == 3'd0) ? 9'h1FF : ((9'd2 << ring[ch]) - 9'd1);
++  wire [8:0] next = (addr[ch] & ~mask) | ((addr[ch] + 9'd1) & mask);
++  wire       moved = (state == S_WRITE) & bus_req;
++  wire       ours  = ({1'b0, csr_addr[3:2]} < CH);
++
++  integer i;
++  always @(posedge clk) begin
++    if (rst) begin
++      state <= S_PICK; ch <= 2'd0; hold <= 16'd0;
++      run <= {CH{1'b0}}; fin <= {CH{1'b0}}; endless <= {CH{1'b0}}; dir <= {CH{1'b0}};
++      for (i = 0; i < CH; i = i + 1) begin
++        eng[i] <= 2'd0; ring[i] <= 3'd0; addr[i] <= 9'd0; left[i] <= 9'd0;
++      end
++    end else begin
++      case (state)
++        S_PICK:  if (want[pick]) begin ch <= pick; state <= S_READ; end
++        S_READ:  if (bus_req) state <= S_DATA; else if (queue & ~ready) state <= S_PICK;
++        S_DATA:  if (bus_rvalid) begin hold <= bus_rdata; state <= S_WRITE; end
++        default: if (bus_req) state <= S_PICK;
++      endcase
++      if (moved) begin
++        addr[ch] <= next;
++        if (!endless[ch]) begin
++          left[ch] <= left[ch] - 9'd1;
++          if (left[ch] == 9'd1) begin run[ch] <= 1'b0; fin[ch] <= 1'b1; end
++        end
++      end
++      if (csr_we && ours) begin
++        case (csr_addr[1:0])
++          2'd0: begin
++            run[csr_addr[3:2]] <= csr_wdata[7];
++            fin[csr_addr[3:2]] <= 1'b0;
++            if (csr_wdata[7]) begin              // a stop leaves the rest alone: a word may still be on its way
++              eng[csr_addr[3:2]]     <= csr_wdata[1:0];
++              dir[csr_addr[3:2]]     <= csr_wdata[2];
++              endless[csr_addr[3:2]] <= csr_wdata[3];
++              ring[csr_addr[3:2]]    <= csr_wdata[6:4];
++            end
++          end
++          2'd1: addr[csr_addr[3:2]] <= csr_wdata[8:0];
++          2'd2: left[csr_addr[3:2]] <= csr_wdata[8:0];
++          default: ;
++        endcase
++      end
++    end
++  end
++
++  wire [1:0] cr = csr_addr[3:2];
++  always @* begin
++    csr_rdata = 16'd0;
++    if (ours) case (csr_addr[1:0])
++      2'd0: csr_rdata = {6'd0, fin[cr], (state != S_PICK) & (ch == cr), run[cr], ring[cr], endless[cr], dir[cr], eng[cr]};
++      2'd1: csr_rdata = {7'd0, addr[cr]};
++      2'd2: csr_rdata = {7'd0, left[cr]};
++      default: ;
++    endcase
++  end
++endmodule
+diff --git a/src/project.v b/src/project.v
+index e9b607b..1dc8f61 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -44,12 +44,13 @@ module tt_um_lucasew0_braavos (
+   wire        bus_rvalid;
+   wire [15:0] bus_rdata;
+   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
++  reg         rd_by_f1, rd_by_f2;     // the same for the feeder
+ 
+   braavos_host_spi u_host (
+       .clk(clk), .rst(rst),
+       .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
+       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
+-      .bus_rvalid(bus_rvalid & ~rd_by_be2), .bus_rdata(bus_rdata)
++      .bus_rvalid(bus_rvalid & ~rd_by_be2 & ~rd_by_f2), .bus_rdata(bus_rdata)
+   );
+ 
+   // ------------------------------------------------------------------
+@@ -73,11 +74,13 @@ module tt_um_lucasew0_braavos (
+   // ------------------------------------------------------------------
+   // Shared bus (one access per cycle, fixed 2-cycle read latency)
+   // ------------------------------------------------------------------
+-  wire        b_req   = h_req | be_gnt;
+-  wire        b_we    = h_req ? h_we    : be_we;
+-  wire [15:0] b_addr  = h_req ? h_addr  : be_addr;
+-  wire [15:0] b_wdata = h_req ? h_wdata : be_wdata;
+-  wire        b_by_be = ~h_req;
++  wire        f_req, f_we, f_done;                // the feeder takes only clocks that nobody else wants
++  wire [15:0] f_addr, f_wdata, f_rdata;
++  wire        b_req   = h_req | be_gnt | f_req;
++  wire        b_we    = h_req ? h_we    : be_req ? be_we    : f_we;
++  wire [15:0] b_addr  = h_req ? h_addr  : be_req ? be_addr  : f_addr;
++  wire [15:0] b_wdata = h_req ? h_wdata : be_req ? be_wdata : f_wdata;
++  wire        b_by_be = ~h_req & ~f_req;
+ 
+   wire sel_sram = (b_addr[15:14] == 2'b00);
+   wire sel_bank = (b_addr[15:14] == 2'b01);
+@@ -222,6 +225,17 @@ module tt_um_lucasew0_braavos (
+                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
+                       .init_tx(ini_tx), .init_rx(ini_rx));
+ 
++  // ------------------------------------------------------------------
++  // Feeder: SRAM to and from the engines' queues, CSR 0xC0 to 0xCF
++  // ------------------------------------------------------------------
++  braavos_feeder u_feed (
++      .clk(clk), .rst(rst),
++      .csr_we(csr_we & (ca[7:4] == 4'hC)), .csr_addr(ca[3:0]), .csr_wdata(b_wdata), .csr_rdata(f_rdata),
++      .tx_space(e_txs), .rx_avail(e_rxa),
++      .bus_req(f_req), .bus_we(f_we), .bus_addr(f_addr), .bus_wdata(f_wdata),
++      .bus_free(~h_req & ~be_req), .bus_rvalid(bus_rvalid & rd_by_f2), .bus_rdata(bus_rdata), .done(f_done)
++  );
++
+   // ------------------------------------------------------------------
+   // Mailbox: host <-> byte-engine
+   // ------------------------------------------------------------------
+@@ -287,6 +301,7 @@ module tt_um_lucasew0_braavos (
+     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
+     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
+     else if (ca == 8'hB8) csr_rd = timer;
++    else if (ca[7:4] == 4'hC) csr_rd = f_rdata;
+   end
+ 
+   // Read pipeline: data returns two cycles after the request
+@@ -295,11 +310,12 @@ module tt_um_lucasew0_braavos (
+   always @(posedge clk) begin
+     if (rst) begin
+       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
+-      rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
++      rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_by_f1 <= 1'b0; rd_by_f2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
+     end else begin
+       rd1 <= b_req & ~b_we; rd2 <= rd1;
+       rd_sram1 <= sel_sram; rd_sram2 <= rd_sram1;
+       rd_by_be1 <= b_by_be; rd_by_be2 <= rd_by_be1;
++      rd_by_f1 <= f_req; rd_by_f2 <= rd_by_f1;
+       rd_q1 <= csr_rd;
+       rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_q1;
+     end
+@@ -309,9 +325,9 @@ module tt_um_lucasew0_braavos (
+ 
+   // ------------------------------------------------------------------
+   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,
+-  // [5] mailbox from host, [6] any bit-engine IRQ, [7] timer wrap
++  // [5] mailbox from host, [6] any bit-engine IRQ or a feeder channel done, [7] timer wrap
+   // ------------------------------------------------------------------
+-  assign be_events = {timer == 16'hFFFF, |e_irq, ~h2b_empty, |e_txs, e_rxa};
++  assign be_events = {timer == 16'hFFFF, (|e_irq) | f_done, ~h2b_empty, |e_txs, e_rxa};
+ 
+   // ------------------------------------------------------------------
+   // Outputs
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 4efad3f..8d02c2d 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -212,6 +212,33 @@ name = "TIMER"
+ at = 0x38
+ fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
+ 
++[blocks.feeder]
++base = 0xC0
++count = 4
++stride = 4
++doc = "Feeder channel"
++
++[[blocks.feeder.regs]]
++name = "CTRL"
++at = 0x00
++reset = 0
++fields = [["ENGINE", 1, 0, "rc", "whose queue; this and the next three change only when RUN is written as 1"], ["TO_MEMORY", 2, 2, "rc", "0: memory to the TX queue, 1: RX queue to memory"],
++  ["ENDLESS", 3, 3, "rc", "LEFT does not count"], ["RING", 6, 4, "rc", "n > 0: ADDR goes round inside 2^(n+1) words"],
++  ["RUN", 7, 7, "rc", "goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are"],
++  ["BUSY", 8, 8, "ro", "a word is on its way; after a stop wait for 0"], ["DONE", 9, 9, "ro", "last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ"]]
++
++[[blocks.feeder.regs]]
++name = "ADDR"
++at = 0x01
++reset = 0
++fields = [["ADDR", 8, 0, "rc", "next word of memory; write it only while the channel is stopped"]]
++
++[[blocks.feeder.regs]]
++name = "LEFT"
++at = 0x02
++reset = 0
++fields = [["WORDS", 8, 0, "rc", "words still to move, 0 for 512"]]
++
+ [blocks.crc]
+ base = 0x90
+ count = 2
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index 52c6952..1d2ad36 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -201,6 +201,29 @@
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_SHIFT 0u
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_MASK 0xffffu
+ 
++/* Feeder channel */
++#define BRAAVOS_FEEDER_CTRL(i) (0x80c0u + 0x4u * (i))
++#define BRAAVOS_FEEDER_CTRL_ENGINE_SHIFT 0u
++#define BRAAVOS_FEEDER_CTRL_ENGINE_MASK 0x0003u
++#define BRAAVOS_FEEDER_CTRL_TO_MEMORY_SHIFT 2u
++#define BRAAVOS_FEEDER_CTRL_TO_MEMORY_MASK 0x0004u
++#define BRAAVOS_FEEDER_CTRL_ENDLESS_SHIFT 3u
++#define BRAAVOS_FEEDER_CTRL_ENDLESS_MASK 0x0008u
++#define BRAAVOS_FEEDER_CTRL_RING_SHIFT 4u
++#define BRAAVOS_FEEDER_CTRL_RING_MASK 0x0070u
++#define BRAAVOS_FEEDER_CTRL_RUN_SHIFT 7u
++#define BRAAVOS_FEEDER_CTRL_RUN_MASK 0x0080u
++#define BRAAVOS_FEEDER_CTRL_BUSY_SHIFT 8u
++#define BRAAVOS_FEEDER_CTRL_BUSY_MASK 0x0100u
++#define BRAAVOS_FEEDER_CTRL_DONE_SHIFT 9u
++#define BRAAVOS_FEEDER_CTRL_DONE_MASK 0x0200u
++#define BRAAVOS_FEEDER_ADDR(i) (0x80c1u + 0x4u * (i))
++#define BRAAVOS_FEEDER_ADDR_ADDR_SHIFT 0u
++#define BRAAVOS_FEEDER_ADDR_ADDR_MASK 0x01ffu
++#define BRAAVOS_FEEDER_LEFT(i) (0x80c2u + 0x4u * (i))
++#define BRAAVOS_FEEDER_LEFT_WORDS_SHIFT 0u
++#define BRAAVOS_FEEDER_LEFT_WORDS_MASK 0x01ffu
++
+ /* CRC unit */
+ #define BRAAVOS_CRC_CFG(i) (0x8090u + 0x10u * (i))
+ #define BRAAVOS_CRC_CFG_WIDTH_SHIFT 0u
+diff --git a/test/Makefile b/test/Makefile
+index c464b09..36ff76b 100644
+--- a/test/Makefile
++++ b/test/Makefile
+@@ -6,7 +6,7 @@ SIM ?= icarus
+ FST ?= -fst # Use more efficient FST format
+ TOPLEVEL_LANG ?= verilog
+ SRC_DIR = $(PWD)/../src
+-PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
++PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_fifo.v braavos_crc.v braavos_feeder.v braavos_byte_engine.v braavos_store.v sram_bb.v
+ 
+ # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
+ # SIM also skips the macro's blackbox declaration in src/sram_bb.v.
+diff --git a/verify/README.md b/verify/README.md
+index 9b35029..bbd2781 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -13,6 +13,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
+ | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
+ | `timing/` | Every time that can pass between two edges of a program, whatever the data, the other end and the host do, against the rules of its protocol | `python timing/rules.py -v`, `python -m pytest timing` | 1 min |
++| `feeder/` | Made-up jobs that move words between memory and the queues, by the feeder or by firmware; its proofs are in `prove/` | `python feeder/jobs.py`, `python -m pytest feeder`, `python -m prove.alone OLD_SRC` | 1 min |
+ | `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+ | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+diff --git a/verify/cores/test_board.py b/verify/cores/test_board.py
+index b0adada..6d26632 100644
+--- a/verify/cores/test_board.py
++++ b/verify/cores/test_board.py
+@@ -18,7 +18,7 @@ class Wires:
+ 
+ def test_tilt():
+     files = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v",
+-                                            "braavos_crc.v", "braavos_host_spi.v")]
++                                            "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v")]
+     files += [os.path.join(FPGA, f) for f in ("de10_lite.v", "loader.v", "fpga_cells.v")] + [os.path.join(HERE, "board.v")]
+     n = len(open(os.path.join(FPGA, "boot.hex")).read().split())
+     here = os.getcwd()
+diff --git a/verify/feeder/jobs.py b/verify/feeder/jobs.py
+new file mode 100644
+index 0000000..830934a
+--- /dev/null
++++ b/verify/feeder/jobs.py
+@@ -0,0 +1,125 @@
++"""python feeder/jobs.py [--seeds N] [--first S] [--by firmware|ahead|feeder]: made-up jobs that move words between memory and the queues.
++
++A job is drawn at random: one to four engines, each sending words out of memory or writing down in memory what another one
++sends, with its own word length, bit order and bit time. No gap is allowed: every bit on every line is checked in its place
++and every received word in its place in memory. The bit time shrinks until the chip can't keep up.
++`firmware` lets the byte-engine do the moving, and counts a job as done if either of two loops does it: one word at a time,
++or two and three at a time. `ahead` is the same on a chip whose byte-engine can fetch ahead (patch 14)."""
++
++import argparse
++import json
++import multiprocessing
++import os
++import random
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../heldout"))
++from bench import UIO, Bench, R, basm  # noqa: E402
++
++TIMES = (24, 16, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1)
++CODE, ROOM, MOST = 64, 112, 90                  # words of code, words of memory per engine, words moved at most
++FEED = 0xC0
++
++
++def draw(rng):
++    n = rng.randint(1, 4)
++    senders = rng.randint(1, n)
++    line = [dict(word=rng.randint(8, 16), lsb=rng.random() < 0.5, slower=rng.choice((1, 1, 2, 3))) for _ in range(senders)]
++    line[0]["slower"] = 1
++    hears = [rng.randrange(senders) for _ in range(n - senders)]
++    return dict(line=line, hears=hears, data=[[rng.getrandbits(16) for _ in range(ROOM)] for _ in range(senders)])
++
++
++def home(e):
++    return CODE + ROOM * e
++
++
++def firmware(f, burst, fast):
++    """r1 to r4 point at the next word of each engine."""
++    n = len(f["line"])
++    text = " li r7, 0x800\n out r7, 0x80\n" if fast else ""
++    text += "".join(f" li r{e + 1}, {home(e)}\n" for e in range(n + len(f["hears"]))) + "top:\n"
++    for e in range(n + len(f["hears"])):
++        r, port = f"r{e + 1}", 32 * e
++        text += f" in r7, {port + 11}\n"
++        step = [f" ld r6, [{r}+{{k}}]\n out r6, {port + 12}\n", f" in r6, {port + 13}\n st r6, [{r}+{{k}}]\n"][e >= n]
++        if not burst:
++            text += f" andi r7, {0x40 if e < n else 0x20}\n {'bne' if e < n else 'beq'} n{e}\n"
++        else:                                                   # queue nearly empty: three words; two have come in: two words
++            text += f" shri r7, 9\n andi r7, 3\n bne n{e}\n" if e < n else f" shri r7, 12\n andi r7, 3\n beq n{e}\n"
++        k = 1 if not burst else 3 if e < n else 2
++        text += "".join(step.format(k=i) for i in range(k)) + f" addi {r}, {r}, {k}\nn{e}:\n"
++    code, _ = basm(text + " b top\n")
++    assert len(code) <= CODE
++    return code
++
++
++def play(f, ticks, by, burst=False, slow_host=0):
++    b, n = Bench(1), len(f["line"])
++    line, hears = f["line"], f["hears"]
++    per_word = [l["word"] * l["slower"] * ticks for l in line]
++    span = MOST * min(per_word)
++    count = [span // p for p in per_word] + [span // per_word[s] for s in hears]
++    for e, l in enumerate(line):
++        b.engine(e, " wait txavail\n set l0=0\n.wrap_target\n out l0 tsr\n.wrap", ticks * l["slower"] * 1000 / 60, out={0: UIO + e},
++                 bits=l["word"] & 15, lsb=l["lsb"])
++        b.write(home(e), f["data"][e])
++    for e, s in enumerate(hears, n):
++        l = line[s]
++        b.engine(e, " wait fall l0 resync\n.wrap_target\n in l0\n.wrap", ticks * l["slower"] * 1000 / 60, read={0: UIO + s},
++                 rx_bits=l["word"] & 15, lsb=l["lsb"], autopush=True)
++        b.write(home(e), [0] * ROOM)
++    if by == "feeder":
++        for e in range(n + len(hears)):
++            b.write(R.glob(FEED + 4 * e + 1), [home(e), count[e]])
++            b.write(R.glob(FEED + 4 * e), 0x80 | (e >= n) << 2 | e)
++    else:
++        b.write(R.SRAM_BASE, firmware(f, burst, by == "ahead"))
++        b.write(R.glob(R.G_CTRL), 0x500)
++    b.clock(500)
++    b.record()
++    b.write(R.glob(R.G_CTRL), (1 << n + len(hears)) - 1)
++    b.clock(span + (200 if by != "feeder" else 1000))
++    b.write(R.glob(R.G_CTRL), 0x2F0)
++    pins = b.pins
++    for e, l in enumerate(line):
++        level, moves = 1, []
++        for t, v in pins:
++            if v >> e & 1 != level:
++                level ^= 1
++                moves.append(t)
++        if not moves:
++            return False
++        w, step, k, at = l["word"], ticks * l["slower"], 0, moves[0]
++        end = at + step * (1 + (count[e] - 1) * w)
++        if any((t - at) % step for t in moves if t < end):
++            return False
++        for j, v in enumerate(f["data"][e][:count[e] - 1]):
++            for i in range(w):
++                while k < len(moves) and moves[k] <= at + step * (1.5 + j * w + i):
++                    k += 1
++                if 1 ^ k & 1 != v >> (i if l["lsb"] else w - 1 - i) & 1:
++                    return False
++    for e, s in enumerate(hears, n):
++        want = [v & (1 << line[s]["word"]) - 1 for v in f["data"][s][:count[e] - 6]]
++        if b.read(home(e), len(want)) != want:
++            return False
++    return True
++
++
++def one(a):
++    seed, by = a
++    f = draw(random.Random(f"feeder {seed}"))
++    ok = [t for t in TIMES if any(play(f, t, by, burst) for burst in ((False,) if by == "feeder" else (False, True)))]
++    return dict(seed=seed, sends=len(f["line"]), hears=len(f["hears"]), ok=ok)
++
++
++if __name__ == "__main__":
++    a = argparse.ArgumentParser()
++    a.add_argument("--seeds", type=int, default=100)
++    a.add_argument("--first", type=int, default=1)
++    a.add_argument("--by", choices=("firmware", "ahead", "feeder"), default="feeder")
++    a = a.parse_args()
++    with multiprocessing.Pool(4) as p:
++        for row in p.imap(one, [(s, a.by) for s in range(a.first, a.first + a.seeds)]):
++            print(json.dumps(row), flush=True)
+diff --git a/verify/feeder/test_feeder.py b/verify/feeder/test_feeder.py
+new file mode 100644
+index 0000000..ba20d78
+--- /dev/null
++++ b/verify/feeder/test_feeder.py
+@@ -0,0 +1,72 @@
++"""The feeder at work: made-up jobs, rings, stops, and the byte-engine's timing beside it."""
++
++import os
++import random
++import sys
++
++import pytest
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path[:0] = [HERE, os.path.join(HERE, "..")]
++from jobs import FEED, UIO, Bench, R, basm, draw, play  # noqa: E402
++
++RUN, ENDLESS, RX = 0x80, 8, 4
++
++
++@pytest.mark.parametrize("seed", range(6))
++def test_job(seed):
++    assert play(draw(random.Random(f"test feeder {seed}")), 3, "feeder")
++
++
++def sender(b, tick=8):
++    b.engine(0, " wait txavail\n set l0=0\n.wrap_target\n out l0 tsr\n.wrap", tick * 1000 / 60, out={0: UIO}, bits=8, lsb=True)
++    b.engine(1, " wait fall l0 resync\n.wrap_target\n in l0\n.wrap", tick * 1000 / 60, read={0: UIO}, rx_bits=8, lsb=True, autopush=True)
++
++
++def test_ring_and_stop():
++    """Eight words of memory go out for ever, are stopped, and go on where they stopped; the count and DONE are right."""
++    b = Bench(1)
++    sender(b)
++    ring = [0x80 + 7 * k for k in range(8)]
++    b.write(0x40, ring)
++    b.write(R.glob(FEED + 1), [0x43, 5])                    # starts inside the ring
++    b.write(R.glob(FEED), RUN | ENDLESS | 2 << 4 | 0)       # 8 words
++    b.write(R.glob(FEED + 5), [0x80, 40])
++    b.write(R.glob(FEED + 4), RUN | RX | 1)
++    b.write(R.glob(R.G_CTRL), 3)
++    b.clock(8 * 8 * 20)
++    b.write(R.glob(FEED), 0)
++    b.clock(8 * 8 * 8)                                      # the queue runs dry, the line waits
++    assert b.read(R.glob(FEED)) == ENDLESS | 2 << 4 and b.read(R.glob(FEED + 2)) == 5
++    at = b.read(R.glob(FEED + 1))
++    assert 0x40 <= at < 0x48
++    b.write(R.glob(FEED), RUN | ENDLESS | 2 << 4 | 0)
++    b.clock(8 * 8 * 40)
++    assert b.read(R.glob(FEED + 4)) == 0x200 | RX | 1 and b.read(R.glob(FEED + 2 + 4)) == 0
++    got = b.read(0x80, 40)
++    assert got[:16] == [ring[(3 + k) % 8] for k in range(16)]
++    b.write(R.glob(FEED + 4), 0)
++    assert b.read(R.glob(FEED + 4)) & 0x380 == 0            # DONE is gone
++
++
++def test_byte_engine_keeps_its_pace():
++    """The same program takes the same clocks with four channels busy and with none, and a finished channel wakes it."""
++    took = []
++    for busy in (0, 1):
++        b = Bench(1)
++        sender(b, 2)
++        b.write(0x100, [random.Random(1).getrandbits(8) for _ in range(256)])
++        code, _ = basm(" ldi r1, 0\n out r1, 0xB8\n ldi r2, 200\nl: ld r3, [r2+5]\n st r3, [r0+28]\n addi r2, r2, -1\n bne l\n in r4, 0xB8\n"
++                       " st r4, [r0+29]\n waitev 0x40\n in r4, 0xC2\n st r4, [r0+30]\n halt")
++        b.write(0, code)
++        b.write(30, [77])
++        if busy:
++            b.write(R.glob(FEED + 5), 0x100)
++            b.write(R.glob(FEED + 4), RUN | ENDLESS | 5 << 4 | RX | 1)
++            b.write(R.glob(FEED + 1), [0x100, 400 & 511])
++        b.write(R.glob(R.G_CTRL), 0x503)
++        b.write(R.glob(FEED), RUN * busy | 6 << 4)               # in both, since the host's own access costs the program a clock
++        b.clock(12000)
++        took.append(b.read(29))
++        assert b.read(30) == (0 if busy else 77)
++    assert took[0] == took[1] > 4000
+diff --git a/verify/fuzz/design.py b/verify/fuzz/design.py
+index efb1b64..dedf583 100644
+--- a/verify/fuzz/design.py
++++ b/verify/fuzz/design.py
+@@ -8,8 +8,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+ SRC = os.environ.get("VERIFY_SRC", os.path.join(ROOT, "src"))
+ FIXES = not os.environ.get("VERIFY_V01")
+ TOP = "tt_um_lucasew0_braavos"
+-CHIP = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v",
+-                                       "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v")]
++CHIP = [os.path.join(SRC, n) for n in ("project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v",
++                                       "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v", "braavos_store.v")
++        if n != "braavos_feeder.v" or os.path.exists(os.path.join(SRC, n))]     # older chips have no feeder
+ CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))
+ ENGINE = CHIP[1:3]
+ 
+diff --git a/verify/fuzz/test_lockstep.py b/verify/fuzz/test_lockstep.py
+index c52eb54..ae61408 100644
+--- a/verify/fuzz/test_lockstep.py
++++ b/verify/fuzz/test_lockstep.py
+@@ -187,7 +187,7 @@ def byte_program(draw):
+         if op in (4, 5):
+             w = w & 0xE00 | draw(st.integers(0, 63))                        # [r0 + imm]
+         elif op in (6, 7):
+-            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8]))
++            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8] + list(range(0xC0, 0xD0))))
+             w = w & 0xE00 | port
+         elif op == 8:
+             w = draw(st.integers(0, 6)) << 8 | draw(st.integers(0, 2))      # short, forwards
+@@ -202,7 +202,9 @@ def board(draw):
+     engines = draw(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings(),
+                                       st.lists(st.integers(0, 20), min_size=4, max_size=4)), min_size=1, max_size=2))
+     return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
+-                byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xBF), min_size=6, max_size=6)),
++                byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xCF), min_size=6, max_size=6)),
++                feeder=draw(st.dictionaries(st.integers(0, 3), st.tuples(st.sampled_from([0x80, 0x88]) | st.just(0), st.integers(0, 0x7F),
++                                                                         st.integers(0, 511), st.integers(0, 40)), max_size=4)),
+                 crc=draw(st.none() | st.tuples(st.integers(0, 0x7FF), word, word, word, word)),
+                 after=draw(st.lists(st.tuples(st.integers(1, 60), st.integers(0, 31), st.integers(0, 255), st.none() | word), max_size=12)))
+ 
+@@ -225,6 +227,9 @@ def test_chip(b):
+         p.write(R.glob(R.CRC0), [c[0], c[1], c[2], c[3], c[4]])
+     if b["byte"]:
+         p.write(R.SRAM_BASE, b["byte"])
++    for ch, (run, how, at, n) in b["feeder"].items():
++        p.write(R.glob(0xC1 + 4 * ch), [at, n])
++        p.write(R.glob(0xC0 + 4 * ch), [run | how])
+     p.write(R.glob(R.G_CTRL), [(0x100 if b["byte"] else 0) | sum(1 << (b["first"] + k) % 4 for k in range(len(b["engines"])))])
+     e = b["first"]
+     for clocks, ui, low, send in b["after"]:
+diff --git a/verify/model/chip.py b/verify/model/chip.py
+index ca455b9..df6a5ae 100644
+--- a/verify/model/chip.py
++++ b/verify/model/chip.py
+@@ -9,6 +9,7 @@ from lib.sym import choose, pick
+ from model import engine as E
+ from model.byte_engine import ByteEngine
+ from model.engine import bit, field_
++from model.feeder import Feeder
+ from model.host import HostPort
+ from model.parts import Crc, Fifo
+ 
+@@ -16,7 +17,7 @@ CHIP_ID = 0xC401
+ SRAM, PROGRAMS, REGISTERS = 0, 1, 2         # top two address bits
+ # Registers outside the engines
+ G_CTRL, G_ID, PINSEL, CRC0, CRC1 = 0x80, 0x81, 0x82, 0x90, 0xA0
+-MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++MAILBOX, MAILBOX_STATUS, HOST_IRQ, BYTE_STATUS, TIMER, FEEDER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8, 0xC0
+ PINS = 14                                   # uio[7:0], then uo[5:0]
+ 
+ 
+@@ -47,6 +48,8 @@ class Glue:
+     from_ram2: int = 0
+     by_byte1: int = 0
+     by_byte2: int = 0
++    by_feeder1: int = 0
++    by_feeder2: int = 0
+     value1: int = 0
+     value2: int = 0
+ 
+@@ -70,11 +73,13 @@ class Glue:
+         return sum(bit(source, field_(select, 5 * k, 5)) << k for k in range(4))
+ 
+     # -- bus -----------------------------------------------------------------------------------
+-    def bus(self, host, byte):
+-        """The access of this clock; the host goes first."""
+-        h = host.req
+-        return Access(h | byte.req, pick(h, host.we, byte.we), pick(h, host.addr, byte.addr),
+-                      pick(h, host.data, byte.data), h, h & host.spec)
++    def bus(self, host, byte, feeder):
++        """The access of this clock: the host goes first, then the byte-engine. `feeder`: (req, we, addr, data)"""
++        h, e = host.req, byte.req
++        req, *third = feeder
++        we, addr, data = (pick(h, a, pick(e, b, c)) for a, b, c in
++                          zip((host.we, host.addr, host.data), (byte.we, byte.addr, byte.data), third))
++        return Access(h | e | req, we, addr, data, h, h & host.spec, req & ((h | e) ^ 1))
+ 
+     def read_register(self, b, blocks):
+         a = b.addr & 255
+@@ -92,7 +97,7 @@ class Glue:
+         if a >> 3 == CRC1 >> 3:
+             return blocks.crc_read(1, a & 7)
+         if a == MAILBOX:
+-            return blocks.mailbox_head(b.by_host)
++            return blocks.mailbox_head(b.by_host | b.by_feeder)      # the feeder only gets here with a memory address
+         if a == MAILBOX_STATUS:
+             to_byte, to_host = blocks.mailbox_levels()
+             return (to_byte | (to_host << 3) | (pick(to_byte != 0, 1, 0) << 6) | (pick(to_host != 0, 1, 0) << 7))
+@@ -102,6 +107,8 @@ class Glue:
+             return blocks.byte_pc() | (self.byte_run << 9)
+         if a == TIMER:
+             return self.timer
++        if a >> 4 == FEEDER >> 4:
++            return blocks.feeder_read(a & 15)
+         return 0
+ 
+     def read_data(self, ram_out):
+@@ -116,7 +123,8 @@ class Glue:
+         self.value1 = value
+         self.read1, self.read2 = b.valid & (b.we ^ 1), self.read1
+         self.from_ram1, self.from_ram2 = pick(area == SRAM, 1, 0), self.from_ram1
+-        self.by_byte1, self.by_byte2 = b.by_host ^ 1, self.by_byte1
++        self.by_byte1, self.by_byte2 = (b.by_host | b.by_feeder) ^ 1, self.by_byte1
++        self.by_feeder1, self.by_feeder2 = b.by_feeder, self.by_feeder1
+         self.store_addr, self.from_store = b.addr & 127, pick(area == PROGRAMS, 1, 0)
+         self.ram_on = b.valid & pick(area == SRAM, 1, 0)
+         self.ram_write = self.ram_on & b.we
+@@ -142,6 +150,7 @@ class Access:
+     data: int
+     by_host: int
+     spec: int
++    by_feeder: int
+ 
+     def writes_register(self):
+         return self.valid & self.we & pick(self.addr >> 14 == REGISTERS, 1, 0)
+@@ -176,7 +185,7 @@ class Chip:
+         self.tx, self.rx = [Fifo() for _ in range(4)], [Fifo() for _ in range(4)]
+         self.crcs = [Crc(), Crc()]
+         self.to_byte, self.to_host = Fifo(), Fifo()
+-        self.host, self.byte = HostPort(), ByteEngine()
++        self.host, self.byte, self.feeder = HostPort(), ByteEngine(), Feeder()
+ 
+     # what Glue.read_register asks for
+     def engine_read(self, k, a):
+@@ -194,6 +203,9 @@ class Chip:
+     def mailbox_levels(self):
+         return self.to_byte.level, self.to_host.level
+ 
++    def feeder_read(self, a):
++        return self.feeder.read(a)
++
+     def byte_pc(self):
+         return self.byte.pc
+ 
+@@ -210,16 +222,21 @@ class Chip:
+     def step(self, ui, uio, rst_n=1):
+         g = self.glue
+         uo = self.outputs()[0] & 63
+-        b = g.bus(self.host, self.byte)
++        space = sum(int(f.level < 4) << k for k, f in enumerate(self.tx))
++        avail = sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
++        free = (self.host.req | self.byte.req) ^ 1
++        b = g.bus(self.host, self.byte, self.feeder.access(free, space, avail))
+         value = self.read_register(b)
+-        returned, by_byte, data = g.read2, g.by_byte2, g.read_data(self.ram_out)
++        returned, by_byte, by_feeder, data = g.read2, g.by_byte2, g.by_feeder2, g.read_data(self.ram_out)
+         word = [p[e.s.pc & 31 if e.s.run else g.store_addr & 31] for p, e in zip(self.programs, self.engines)]
+         store_word = word[g.store_addr >> 5]
+         events = (sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
+                   | (int(any(f.level < 4 for f in self.tx)) << 4) | (int(self.to_byte.level > 0) << 5)
+-                  | (int(any(e.s.irq for e in self.engines)) << 6) | (int(g.timer == 0xFFFF) << 7))
++                  | (int(any(e.s.irq for e in self.engines) or any(self.feeder.done)) << 6) | (int(g.timer == 0xFFFF) << 7))
+         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+ 
++        self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, returned & by_feeder, data)
++
+         # engines and their FIFOs
+         taps = []
+         for k, e in enumerate(self.engines):
+@@ -256,7 +273,7 @@ class Chip:
+         halted, byte_reset, run = self.byte.halted, g.byte_reset, g.byte_run
+         sck, csn, mosi = bit(g.ui2, 7), bit(g.ui2, 6), bit(g.ui2, 5)
+         grant = self.byte.req & (b.by_host ^ 1)
+-        self.host.step(sck, csn, mosi, returned & (by_byte ^ 1), data)
++        self.host.step(sck, csn, mosi, returned & ((by_byte | by_feeder) ^ 1), data)
+         if byte_reset:
+             self.byte = ByteEngine()
+         else:
+diff --git a/verify/model/feeder.py b/verify/model/feeder.py
+new file mode 100644
+index 0000000..20c22c0
+--- /dev/null
++++ b/verify/model/feeder.py
+@@ -0,0 +1,88 @@
++"""Golden model of the feeder: four channels that move words between memory and the engines' queues, one at a time."""
++
++from dataclasses import dataclass, field
++
++from lib.sym import choose, pick
++
++PICK, READ, DATA, WRITE = range(4)
++CHANNELS = 4
++TX, RX = 12, 13                             # queue registers of an engine
++four = lambda: field(default_factory=lambda: [0] * CHANNELS)
++
++
++@dataclass
++class Feeder:
++    run: list = four()
++    done: list = four()
++    endless: list = four()
++    dir: list = four()                      # 0: memory to a TX queue, 1: an RX queue to memory
++    eng: list = four()
++    ring: list = four()                     # n > 0: the address goes round inside 2^(n+1) words
++    addr: list = four()
++    left: list = four()                     # 0 stands for 512
++    phase: int = PICK
++    ch: int = 0
++    hold: int = 0
++
++    def ready(self, k, tx_space, rx_avail):
++        e = choose(self.eng, k)
++        return pick(choose(self.dir, k) == 1, rx_avail >> e, tx_space >> e) & 1
++
++    def access(self, free, tx_space, rx_avail):
++        """(req, we, addr, data) of this clock. `free`: neither the host nor the byte-engine wants the bus."""
++        to_mem = choose(self.dir, self.ch) == 1
++        reading = self.phase == READ
++        at_queue = pick(reading, pick(to_mem, 1, 0), pick(to_mem, 0, 1))
++        moving = pick(reading, 1, pick(self.phase == WRITE, 1, 0))
++        req = moving & free & pick(at_queue == 1, self.ready(self.ch, tx_space, rx_avail), 1)
++        queue = 0x8000 | (choose(self.eng, self.ch) << 5) | pick(to_mem, RX, TX)
++        return req, pick(self.phase == WRITE, 1, 0), pick(at_queue == 1, queue, choose(self.addr, self.ch)), self.hold
++
++    def read(self, a):
++        k, reg = a >> 2 & 3, a & 3
++        if reg == 0:
++            busy = pick(self.phase != PICK, pick(self.ch == k, 1, 0), 0)
++            get = lambda f: choose(f, k)
++            return (get(self.eng) | (get(self.dir) << 2) | (get(self.endless) << 3) | (get(self.ring) << 4) | (get(self.run) << 7)
++                    | (busy << 8) | (get(self.done) << 9))
++        return choose(self.addr, k) if reg == 1 else choose(self.left, k) if reg == 2 else 0
++
++    def step(self, write, a, v, free, tx_space, rx_avail, returned, data):
++        """`write`: register `a` is written with `v`; never on a clock when the feeder has the bus itself."""
++        req, _, _, _ = self.access(free, tx_space, rx_avail)
++        if self.phase == PICK:
++            want = [choose(self.run, k) & self.ready(k, tx_space, rx_avail) for k in ((self.ch + n) & 3 for n in range(1, 5))]
++            for n in range(CHANNELS):                   # the one after the last served goes first
++                if want[n] == 1:
++                    self.ch, self.phase = (self.ch + n + 1) & 3, READ
++                    break
++        elif self.phase == READ:
++            from_queue = choose(self.dir, self.ch)
++            if req == 1:
++                self.phase = DATA
++            elif (from_queue & (self.ready(self.ch, tx_space, rx_avail) ^ 1)) == 1:
++                self.phase = PICK                       # somebody else took the word
++        elif self.phase == DATA:
++            if returned == 1:
++                self.hold, self.phase = data, WRITE
++        elif req == 1:
++            self.phase = PICK
++            put = lambda f, value: [pick(self.ch == k, value, x) for k, x in enumerate(f)]
++            at, ring = choose(self.addr, self.ch), choose(self.ring, self.ch)
++            inside = pick(ring == 0, 511, ((2 << ring) - 1) & 511)
++            last = pick(choose(self.left, self.ch) == 1, 1, 0) & (choose(self.endless, self.ch) ^ 1)
++            self.left = put(self.left, (choose(self.left, self.ch) - (choose(self.endless, self.ch) ^ 1)) & 511)
++            self.run = put(self.run, choose(self.run, self.ch) & (last ^ 1))
++            self.done = put(self.done, choose(self.done, self.ch) | last)
++            self.addr = put(self.addr, (at & (inside ^ 511)) | ((at + 1) & inside))
++        if write == 1:
++            on = v >> 7 & 1
++            for k in range(CHANNELS):
++                hit = lambda reg: a == (k << 2 | reg)
++                new = lambda f, reg, value: setattr(self, f, [pick(hit(reg), value, x) if j == k else x for j, x in enumerate(getattr(self, f))])
++                new("run", 0, on)
++                new("done", 0, 0)
++                for f, value in (("eng", v & 3), ("dir", v >> 2 & 1), ("endless", v >> 3 & 1), ("ring", v >> 4 & 7)):
++                    new(f, 0, pick(on == 1, value, getattr(self, f)[k]))      # a stop leaves them alone
++                new("addr", 1, v & 511)
++                new("left", 2, v & 511)
+diff --git a/verify/mutate/braavos.toml b/verify/mutate/braavos.toml
+index 959c077..db73039 100644
+--- a/verify/mutate/braavos.toml
++++ b/verify/mutate/braavos.toml
+@@ -2,7 +2,7 @@
+ 
+ src = "../../src"
+ copy = ["src", "sw", "test"]
+-files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v"]
++files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v", "braavos_store.v"]
+ oracle = "proofs"                # a change that this layer accepts is no change, unless another layer objects
+ 
+ [layers.first8]
+@@ -52,5 +52,13 @@ only."braavos_fifo.v" = ["FIFO"]
+ only."braavos_byte_engine.v" = ["byte-engine"]
+ only."braavos_crc.v" = ["CRC"]
+ only."braavos_host_spi.v" = ["'host port'"]
++only."braavos_feeder.v" = ["feeder"]
+ failed = '^FAILED|rror'
+ limit = 1500
++
++[layers.feeder]
++title = "The feeder's own tests"
++cwd = "{verify}"
++commands = ["{python} -m pytest -q -x -p no:cacheprovider feeder"]
++failed = '^FAILED|^ERROR'
++limit = 300
+diff --git a/verify/prove/alone.py b/verify/prove/alone.py
+new file mode 100644
+index 0000000..ad62c6d
+--- /dev/null
++++ b/verify/prove/alone.py
+@@ -0,0 +1,77 @@
++"""The feeder against the chip without it: python -m prove.alone OLD_SRC
++
++The two top levels, side by side, their blocks answering with anything at all. The host and the byte-engine see the same
++grants, the same values on the same clock, whatever the feeder does; and with the feeder silent everything is the same on
++every clock. So the feeder can't slow a program down, and a chip that doesn't use it is the old chip."""
++
++import os
++import sys
++
++import z3
++
++from lib.prove import run_jobs, valid
++from lib.rtl import Rtl
++from prove.top import BLOCKS, FILES, MEMORIES, REGS, TOP
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++STAGES = (("rd1", "rd_sram1", "rd_by_be1", "rd_by_f1"), ("rd2", "rd_sram2", "rd_by_be2", "rd_by_f2"))
++VALUES = {"rd_q1", "rd_q2", "rd_bank1", "bank_raddr"}
++
++
++def pair(old, new):
++    o = Rtl([os.path.join(old, f) for f in FILES if f != "braavos_feeder.v"], TOP, cut=BLOCKS[:-1] + MEMORIES)
++    n = Rtl([os.path.join(new, f) for f in FILES], TOP, cut=BLOCKS + MEMORIES)
++    return o, n
++
++
++def beside(old, new, silent):
++    o, n = pair(old, new)
++    # the same names are the same signals in z3; the old chip's registers get names of their own
++    mine = {k: z3.BitVec("old " + k, v.size()) for k, v in o.state.items()}
++    sub = lambda t: z3.substitute(t, *[(o.state[k], mine[k]) for k in o.state])
++    onext, oout = {k: sub(v) for k, v in o.next.items()}, {k: sub(v) for k, v in o.outputs.items()}
++
++    def alike(a, b):
++        """a: registers of the old chip, b: of the new one"""
++        same = lambda k: a[k] == b[k]
++        out = [same(k) for k in a if k not in VALUES | {x for t in STAGES for x in t} and not k.startswith("sram_")]
++        # a value on its way counts where it will be used: not under a word from memory or from a program store
++        value = [z3.And(same("rd_bank1"), z3.If(b["rd_bank1"] == 1, same("bank_raddr"), same("rd_q1"))), same("rd_q2")]
++        for (rd, ram, byte, fed), v in zip(STAGES, value):
++            normal = z3.And(same(rd), z3.Implies(b[rd] == 1, z3.And(same(ram), same(byte), z3.Or(b[ram] == 1, v))))
++            out.append(z3.If(b[fed] == 1, z3.And(a[rd] == 0, b[byte] == 0), normal))
++        fed = b["rd_by_f1"] == 1
++        out.append(z3.If(fed, a["sram_men"] == 0, z3.And(same("sram_men"), z3.Implies(b["sram_men"] == 1, z3.And(
++            [same(k) for k in ("sram_wen", "sram_addr", "sram_din")])))))
++        if silent:
++            out += [b["rd_by_f1"] == 0, b["rd_by_f2"] == 0]
++        return z3.And(out)
++    now, i = alike(mine, n.state), n.inputs
++    fed = i["u_feed.bus_addr"]
++    assume = [now, z3.Implies(i["u_feed.bus_req"] == 1, n.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), fed & 0xFF9E == 0x800C),
++              i["u_feed.done"] == 0]                    # what it does to the queues and to memory is what it is for; a DONE wakes WAITEV 0x40
++    # registers 0xC0 to 0xCF read 0 in the old chip (address bit 14 counts for nothing there)
++    for who in ("u_host", "u_be"):
++        assume.append(z3.Not(z3.And(i[who + ".bus_req"] == 1, i[who + ".bus_we"] == 0, i[who + ".bus_addr"] & 0x80F0 == 0x80C0)))
++    if silent:
++        assume += [i["u_feed.bus_req"] == 0]
++    valid(alike(onext, n.next), assume)
++    valid(z3.substitute(alike(onext, n.next), (i["rst"], z3.BitVecVal(1, 1))) if "rst" in i else alike(
++        {k: z3.substitute(v, (mine["rst"], z3.BitVecVal(1, 1))) for k, v in onext.items()},
++        {k: z3.substitute(v, (n.state["rst"], z3.BitVecVal(1, 1))) for k, v in n.next.items()}),
++        [mine["rst_a"] == n.state["rst_a"]] + [mine[k] == n.state[k] for k in mine if k.startswith(("ui", "bank_raddr", "rd_bank1"))])
++    seen = ["uo_out", "uio_out", "uio_oe"] + [k for k in oout if k.startswith(("u_host.", "u_be.")) and not k.endswith("bus_rdata")]
++    if silent:                                          # every line of every block; an address or a value only when it is used
++        idle = lambda k: k.endswith(("bus_rdata", "csr_addr", "csr_wdata", "waddr", "wdata", "raddr")) or k.startswith("sram.A_")
++        seen = [k for k in oout if not idle(k)]
++    valid(z3.And([oout[k] == n.outputs[k] for k in seen]), assume)
++    for who in ("u_host", "u_be"):                      # the value too, on the clock when it counts
++        k = who + ".bus_rdata"
++        valid(oout[k] == n.outputs[k], assume + [oout[who + ".bus_rvalid"] == 1])
++    return len(seen)
++
++
++if __name__ == "__main__":
++    new = os.path.join(HERE, "..", "..", "src") if len(sys.argv) < 3 else sys.argv[2]
++    sys.exit(0 if run_jobs([("the host and the byte-engine never wait for the feeder", beside, (sys.argv[1], new, False)),
++                            ("a silent feeder changes nothing", beside, (sys.argv[1], new, True))], 2) else 1)
+diff --git a/verify/prove/parts.py b/verify/prove/parts.py
+index ca45786..42b3e41 100644
+--- a/verify/prove/parts.py
++++ b/verify/prove/parts.py
+@@ -8,6 +8,7 @@ from lib.prove import check_paths, valid
+ from lib.rtl import Rtl
+ from lib.sym import Sym
+ from model.byte_engine import ByteEngine
++from model.feeder import CHANNELS, Feeder
+ from model.host import HostPort
+ from model.parts import Crc, Fifo
+ 
+@@ -107,8 +108,44 @@ def host(src):
+ OPS = "ALU ADDI LDI LUI LD ST IN OUT B JAL JR WAITEV CMPI ANDI SHI HALT/NOP".split()
+ 
+ 
++FEEDER = dict(run="run", done="fin", endless="endless", dir="dir", eng="eng", ring="ring", addr="addr", left="left")
++
++
++def feeder(src, phase):
++    """It does what the model does on every clock, and what the top level counts on: it asks only for a free bus, and only
++    for memory or a queue that is ready; with every channel off it asks for nothing and stays off until it is started."""
++    r = load(src, "braavos_feeder")
++    i, s, o = named(r), r.state, r.outputs
++    bits = lambda at, v, k: z3.Extract(k, k, at[v]) if v in at else at[f"{v}_{k}_"]
++    cells = lambda at: {f: [bits(at, v, k) for k in range(CHANNELS)] for f, v in FEEDER.items()}
++    quiet = z3.Implies(r.inputs["csr_we"] == 1, o["bus_req"] == 0)       # one access a clock
++
++    def run():
++        m = Feeder(**{f: [Sym(x) for x in v] for f, v in cells(s).items()}, phase=phase, ch=Sym(s["ch"]), hold=Sym(s["hold"]))
++        req, we, addr, data = m.access(i["bus_free"], i["tx_space"], i["rx_avail"])
++        out = [("req", req, o["bus_req"]), ("we", we, o["bus_we"]), ("data", data, o["bus_wdata"]),
++               ("done", m.done[0] | m.done[1] | m.done[2] | m.done[3], o["done"]), ("read", m.read(i["csr_addr"]), o["csr_rdata"])]
++        if phase in (1, 3):
++            out.append(("addr", addr, o["bus_addr"]))
++        m.step(i["csr_we"], i["csr_addr"], i["csr_wdata"], i["bus_free"], i["tx_space"], i["rx_avail"], i["bus_rvalid"], i["bus_rdata"])
++        out += [("phase", m.phase, r.next["state"]), ("ch", m.ch, r.next["ch"]), ("hold", m.hold, r.next["hold"])]
++        return out + [(f"{f}{k}", getattr(m, f)[k], x) for f, v in cells(r.next).items() for k, x in enumerate(v)]
++    n = check_paths(run, [r.inputs["rst"] == 0, s["state"] == phase, quiet])
++    valid(z3.Implies(o["bus_req"] == 1, r.inputs["bus_free"] == 1))
++    e, a = z3.Extract(6, 5, o["bus_addr"]), o["bus_addr"]
++    flag = lambda v: z3.Extract(0, 0, z3.LShR(v, z3.ZeroExt(2, e))) == 1
++    valid(z3.Or(z3.ULE(a, 511), z3.And(a & 0xFF9F == 0x800C, o["bus_we"] == 1, flag(r.inputs["tx_space"])),
++                z3.And(a & 0xFF9F == 0x800D, o["bus_we"] == 0, flag(r.inputs["rx_avail"]))), [o["bus_req"] == 1])
++    off = lambda at: z3.And(at["run"] == 0, at["fin"] == 0, at["state"] == 0)
++    started = z3.And(r.inputs["csr_we"] == 1, r.inputs["csr_addr"] & 3 == 0, z3.Extract(7, 7, r.inputs["csr_wdata"]) == 1)
++    valid(z3.And(o["bus_req"] == 0, o["done"] == 0, z3.Or(started, off(r.next))), [off(s), r.inputs["rst"] == 0])
++    valid(z3.substitute(off(r.next), (r.inputs["rst"], z3.BitVecVal(1, 1))))
++    return n
++
++
+ def jobs(src):
+     out = [("FIFO", fifo, (src,)), ("CRC unit", crc, (src,)), ("host port", host, (src,))]
++    out += [(f"feeder: {n}", feeder, (src, k)) for k, n in enumerate(("pick", "read", "wait", "write"))]
+     out += [(f"byte-engine: {n}", byte_engine, (src, 2, k)) for k, n in enumerate(OPS)]
+     return out + [(f"byte-engine: {n} phase", byte_engine, (src, k, None)) for k, n in
+                   ((0, "fetch"), (1, "fetch wait"), (3, "bus"), (4, "bus wait"), (5, "sleep"))]
+diff --git a/verify/prove/top.py b/verify/prove/top.py
+index 1d8d900..ebf9c3f 100644
+--- a/verify/prove/top.py
++++ b/verify/prove/top.py
+@@ -10,17 +10,17 @@ from lib.sym import Sym, pick
+ from model import chip as C
+ from model.engine import bit
+ 
+-FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v",
++FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v",
+          "braavos_host_spi.v", "braavos_store.v", "sram_bb.v"]
+ MEMORIES = ["braavos_store", "RM_IHPSG13_1P_512x16_c2_bm_bist"]
+-BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi"]
++BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi", "braavos_feeder"]
+ TOP = "tt_um_lucasew0_braavos"
+ 
+ REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be_run", byte_reset="be_rst_req",
+             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
+             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
+             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
+-            by_byte1="rd_by_be1", by_byte2="rd_by_be2", value1="rd_q1", value2="rd_q2")
++            by_byte1="rd_by_be1", by_byte2="rd_by_be2", by_feeder1="rd_by_f1", by_feeder2="rd_by_f2", value1="rd_q1", value2="rd_q2")
+ 
+ _cache = {}
+ 
+@@ -42,8 +42,11 @@ def glue(src, lo, hi):
+     i, o = {n: Sym(v) for n, v in r.inputs.items()}, r.outputs
+     eng = lambda k, p: i[f"g_eng_{k}_.u_eng.{p}"]
+     ca = lambda n: z3.Extract(7, 0, r.inputs[n])
+-    addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), ca("u_be.bus_addr"))
+-    assume = [r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
++    addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), z3.If(r.inputs["u_be.bus_req"] == 1, ca("u_be.bus_addr"), ca("u_feed.bus_addr")))
++    fed = r.inputs["u_feed.bus_addr"]           # what the feeder promises (feeder: only clocks nobody wants, prove/feeder.py)
++    queue = z3.And(fed & 0xFF9E == 0x800C)
++    assume = [z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
++              r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
+ 
+     class Blocks:
+         engine_read = staticmethod(lambda k, a: C.choose([eng(x, "csr_rdata") for x in range(4)], k))
+@@ -51,6 +54,7 @@ def glue(src, lo, hi):
+         crc_read = staticmethod(lambda k, a: i[f"u_crc{k}.csr_rdata"])
+         mailbox_head = staticmethod(lambda by_host: pick(by_host, i["u_b2h.rdata"], i["u_h2b.rdata"]))
+         mailbox_levels = staticmethod(lambda: (i["u_h2b.level"], i["u_b2h.level"]))
++        feeder_read = staticmethod(lambda a: i["u_feed.csr_rdata"])
+         byte_pc = staticmethod(lambda: i["u_be.pc_o"])
+     for f in ("u_h2b", "u_b2h"):
+         assume.append((r.inputs[f + ".empty"] == 1) == (r.inputs[f + ".level"] == 0))
+@@ -64,21 +68,27 @@ def glue(src, lo, hi):
+             setattr(byte, f, i["u_be." + v])
+         host.spec = i["u_host.bus_spec"]
+         out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") for k in range(4)])
+-        b = g.bus(host, byte)
++        b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata")])
+         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+         is_ = lambda x, y: pick(x == y, 1, 0)
+         data = g.read_data(i["sram.A_DOUT"])
+         any_ = lambda name: pick(sum(eng(k, name) << k for k in range(4)) != 0, 1, 0)
+         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
+-                  | ((i["u_h2b.empty"] ^ 1) << 5) | (any_("irq") << 6) | (is_(g.timer, 0xFFFF) << 7))
++                  | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"]) << 6) | (is_(g.timer, 0xFFFF) << 7))
+         box = is_(a, C.MAILBOX)
+         out_pairs = [
+             ("uo_out", uo | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
+             ("uio_out", out, o["uio_out"]), ("uio_oe", oe, o["uio_oe"]),
+             ("host sck", bit(g.ui2, 7), o["u_host.sck"]), ("host csn", bit(g.ui2, 6), o["u_host.csn"]),
+             ("host mosi", bit(g.ui2, 5), o["u_host.mosi"]),
+-            ("host valid", g.read2 & (g.by_byte2 ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
++            ("host valid", g.read2 & ((g.by_byte2 | g.by_feeder2) ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
+             ("byte valid", g.read2 & g.by_byte2, o["u_be.bus_rvalid"]), ("byte data", data, o["u_be.bus_rdata"]),
++            ("feeder valid", g.read2 & g.by_feeder2, o["u_feed.bus_rvalid"]), ("feeder data", data, o["u_feed.bus_rdata"]),
++            ("feeder free", (host.req | byte.req) ^ 1, o["u_feed.bus_free"]),
++            ("feeder space", sum(eng(k, "tx_space") << k for k in range(4)), o["u_feed.tx_space"]),
++            ("feeder avail", sum(eng(k, "rx_avail") << k for k in range(4)), o["u_feed.rx_avail"]),
++            ("feeder we", wr & is_(a >> 4, C.FEEDER >> 4), o["u_feed.csr_we"]), ("feeder reg", a & 15, o["u_feed.csr_addr"]),
++            ("feeder wdata", b.data, o["u_feed.csr_wdata"]),
+             ("byte grant", byte.req & (host.req ^ 1), o["u_be.bus_gnt"]), ("byte run", g.byte_run, o["u_be.run"]),
+             ("byte reset", g.byte_reset, o["u_be.rst"]), ("events", events, o["u_be.events"]),
+             ("to_byte push", wr & box & b.by_host, o["u_h2b.push"]), ("to_byte pop", rd & box & (b.by_host ^ 1), o["u_h2b.pop"]),
+@@ -123,7 +133,7 @@ def reset(src):
+                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
+                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
+                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
+-                    ["u_be", "u_host", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
++                    ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+     return 0
+ 
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,383 @@
+From a95276631462f9f3736b8cc896030ae2ab3549da Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 04:37:47 +0000
+Subject: [PATCH] bit-engine: ld x|y tx, a counter loaded from the message
+ (idea test, not recommended)
+
+Proved to change nothing for any other instruction. On 200 made-up signals v0.1
+already makes every one down to 3 clocks a unit, so the gain is too small.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ docs/architecture.md     |   2 +-
+ docs/registers.md        |   2 +-
+ src/braavos_bit_engine.v |  25 +++++++-
+ sw/braavos/bitasm.py     |   4 +-
+ sw/braavos/spec.py       |   4 +-
+ sw/braavos/spec.toml     |   4 +-
+ verify/README.md         |   1 +
+ verify/ldtx/__init__.py  |   0
+ verify/ldtx/__main__.py  |  34 ++++++++++
+ verify/ldtx/intervals.py | 135 +++++++++++++++++++++++++++++++++++++++
+ verify/model/engine.py   |  19 ++++--
+ 11 files changed, 215 insertions(+), 15 deletions(-)
+ create mode 100644 verify/ldtx/__init__.py
+ create mode 100644 verify/ldtx/__main__.py
+ create mode 100644 verify/ldtx/intervals.py
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index a777c5c..bd92b10 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -81,7 +81,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
+ | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
+ | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
+ | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
+-| 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
++| 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count, 3 the next 8 bits of TSR (refilled from the FIFO like OUT, and it waits like OUT) | load a counter |
+ | 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP |
+ | 7 | (reserved, NOP) | | |
+ 
+diff --git a/docs/registers.md b/docs/registers.md
+index d4d19d8..556d490 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -125,7 +125,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
+ | `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
+ | `100ssdddmmmmvvvv` | `set l0={v} l1={v} ...` | set several lanes at once |
+-| `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
++| `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt\|tx` | load a counter with a number, the last 8 received bits, the count of received bits or the next 8 bits of the message |
+ | `110ssdddeeeeaaaa` | `pull\|push\|irq\|clr\|crcinit\|mode\|halt\|nop {a}` | pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff |
+ 
+ Conditions c, from 0: always, x--, y--, pin, reflex, coll, txavail, rxspace, err, txempty, doorbell.  
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..192f90c 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -483,9 +483,28 @@ module braavos_bit_engine (
+         OP_LD: begin
+           aligned = rx_align(rsr, rx_cnt, rx_lsb);
+           ld_val  = (instr[11:10] == 2'd0) ? arg : (instr[11:10] == 2'd1) ? aligned[7:0] : {3'd0, rx_cnt};
+-          if (instr[12] == 1'b0) x_n = ld_val;
+-          else                   y_n = ld_val;
+-          dly_n = 5'd0; pc_n = next_pc_seq;
++          dly_n = 5'd0;
++          // The next 8 bits of the message, refilled as OUT does
++          if (instr[11:10] == 2'd3) begin
++            need_load = (tx_cnt == 5'd0) && autopull;
++            if (need_load) begin
++              eff_tsr = tx_align(txf_head, tx_thr, tx_lsb);
++              eff_cnt = tx_thr;
++            end
++            ld_val = tx_lsb ? eff_tsr[7:0] : eff_tsr[15:8];
++          end
++          if (need_load && txf_empty) begin
++            tx_seen_n = 1'b0; rx_seen_n = 1'b0;          // stall: retry on the next tick
++          end else begin
++            if (instr[11:10] == 2'd3) begin
++              txf_pop  = need_load;
++              tsr_n    = tx_lsb ? {8'd0, eff_tsr[15:8]} : {eff_tsr[7:0], 8'd0};
++              tx_cnt_n = (eff_cnt < 5'd8) ? 5'd0 : eff_cnt - 5'd8;
++            end
++            if (instr[12] == 1'b0) x_n = ld_val;
++            else                   y_n = ld_val;
++            pc_n = next_pc_seq;
++          end
+         end
+ 
+         // ---------------------------------------------------------- CTL
+diff --git a/sw/braavos/bitasm.py b/sw/braavos/bitasm.py
+index 249de8a..b6e39fb 100644
+--- a/sw/braavos/bitasm.py
++++ b/sw/braavos/bitasm.py
+@@ -11,7 +11,7 @@ Syntax (one instruction per line, `;` or `#` comments):
+     out  lN tsr|0|1|reflex [crc]
+     in   lN [dec] [crc]
+     set  lN=v [lN=v ...]
+-    ld   x|y imm|rx|rxcnt
++    ld   x|y imm|rx|rxcnt|tx
+     pull [block] | push [block] | irq | halt | nop
+     clr  reflex coll err rx     crcinit tx rx     mode [txstuff] [rxdestuff]
+ 
+@@ -180,6 +180,8 @@ def _encode(pc, line, labels):
+             src, imm = 1, 0
+         elif args[1] == "rxcnt":
+             src, imm = 2, 0
++        elif args[1] == "tx":
++            src, imm = 3, 0
+         else:
+             src, imm = 0, int(args[1], 0) & 0xFF
+         return (OP_LD << 13) | (dst << 12) | (src << 10) | imm
+diff --git a/sw/braavos/spec.py b/sw/braavos/spec.py
+index eb15115..f343569 100644
+--- a/sw/braavos/spec.py
++++ b/sw/braavos/spec.py
+@@ -66,9 +66,7 @@ def disassemble_bit(word):
+         elif n == "set":
+             s = "set " + " ".join(f"l{i}={f['v'] >> i & 1}" for i in range(4) if f["m"] >> i & 1)
+         elif n == "ld":
+-            if f["e"] == 3:
+-                return None
+-            return f"ld {'xy'[f['r']]} {(f['i'], 'rx', 'rxcnt')[f['e']]}"
++            return f"ld {'xy'[f['r']]} {(f['i'], 'rx', 'rxcnt', 'tx')[f['e']]}"
+         else:
+             names = {0: ("block",), 1: ("block",), 3: ("reflex", "coll", "err", "rx"), 4: ("tx", "rx"), 5: ("txstuff", "rxdestuff")}
+             s = ("pull", "push", "irq", "clr", "crcinit", "mode", "halt", "nop")[f["e"]] if f["e"] < 8 else None
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index 4efad3f..28130ad 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -304,8 +304,8 @@ doc = "set several lanes at once"
+ [[bit_engine.ops]]
+ name = "ld"
+ bits = "101reexxiiiiiiii"
+-text = "ld x|y {i}|rx|rxcnt"
+-doc = "load a counter with a number, the last 8 received bits or the count of received bits"
++text = "ld x|y {i}|rx|rxcnt|tx"
++doc = "load a counter with a number, the last 8 received bits, the count of received bits or the next 8 bits of the message"
+ 
+ [[bit_engine.ops]]
+ name = "ctl"
+diff --git a/verify/README.md b/verify/README.md
+index 38c9377..5b49384 100644
+--- a/verify/README.md
++++ b/verify/README.md
+@@ -12,6 +12,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
+ | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+ | `learn/` | Draws the JTAG target's state machine from its answers and asks the chip every question that could tell it from the standard | `python -m pytest learn` | 5 min |
+ | `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
++| `ldtx/` | `ld x tx`, a counter loaded from the message: nothing else changes (proof), and what it gains on made-up signals | `python -m ldtx OLD_SRC`, `python ldtx/intervals.py` | 2 min |
+ | `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
+ | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
+ | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+diff --git a/verify/ldtx/__init__.py b/verify/ldtx/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/verify/ldtx/__main__.py b/verify/ldtx/__main__.py
+new file mode 100644
+index 0000000..5d39605
+--- /dev/null
++++ b/verify/ldtx/__main__.py
+@@ -0,0 +1,34 @@
++"""python -m ldtx OLD_SRC: `ld x|y tx` changes nothing for a program that does not use it.
++
++For every state, input and instruction other than the new one, the bit-engine and that of OLD_SRC (v0.1-merged) give the same
++outputs and the same next state. The control drops the exception and must find a difference."""
++
++import os
++import sys
++
++import z3
++
++from prove.engine import load
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++
++
++def differs(old, new, but_new):
++    a, b = load(old), load(new)
++    assert set(a.state) == set(b.state) and set(a.inputs) == set(b.inputs) and set(a.outputs) == set(b.outputs)
++    s = z3.Solver()
++    instr = b.inputs["instr"]
++    if but_new:
++        s.add(z3.Not(z3.And(z3.Extract(15, 13, instr) == 5, z3.Extract(11, 10, instr) == 3)))
++    # the two were read apart: the same names stand for the same values
++    s.add([z3.BoolVal(True) if x.eq(y) else x == y for g in ("state", "inputs") for n, x in getattr(a, g).items() for y in [getattr(b, g)[n]]])
++    s.add(z3.Or([t != u for g in ("next", "outputs") for n, t in getattr(a, g).items() for u in [getattr(b, g)[n]]]))
++    return s.check()
++
++
++if __name__ == "__main__":
++    new = os.path.join(HERE, "../../src")
++    same, control = differs(sys.argv[1], new, True), differs(sys.argv[1], new, False)
++    print("every other instruction, from every state: " + ("the same" if same == z3.unsat else f"NOT PROVED ({same})"))
++    print("control, the new one included: " + ("a difference, as it should be" if control == z3.sat else f"WRONG ({control})"))
++    raise SystemExit(same != z3.unsat or control != z3.sat)
+diff --git a/verify/ldtx/intervals.py b/verify/ldtx/intervals.py
+new file mode 100644
+index 0000000..b27d7ab
+--- /dev/null
++++ b/verify/ldtx/intervals.py
+@@ -0,0 +1,135 @@
++"""python verify/ldtx/intervals.py [--seeds N] [--first S]: made-up signals whose message is the time between two edges.
++
++A signal is drawn at random: 60 times between a shortest and a longest, in units. The unit shrinks until the chip can't make every
++edge on its exact clock. `ld` uses the new instruction. The other programs run on v0.1 as it is, and the best of them counts:
++loop     says the number on a spare lane and hears it itself, which is the only way to a counter
++code4/8  the host turns a time into steps of 4 or 8 units and a rest
++samples  the host draws the wire, one bit a unit
++All words come from the chip's memory, so all are fed equally fast."""
++
++import argparse
++import json
++import multiprocessing
++import os
++import random
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../heldout"))
++from bench import UO, Bench  # noqa: E402
++
++CLOCK, UNITS, N = 1e3 / 60, (24, 16, 12, 8, 6, 5, 4, 3, 2, 1), 60
++
++
++def draw(seed):
++    r = random.Random(f"intervals {seed}")
++    short = round(3 * 13 ** r.random())
++    long = r.randint(short + 1, 200)
++    return [r.randint(short, long) for _ in range(N)]
++
++
++def words(bs):
++    bs = bs + [0] * (-len(bs) % 16)
++    return [int("".join(map(str, bs[k:k + 16])), 2) for k in range(0, len(bs), 16)]
++
++
++def both(phase):
++    return ".wrap_target\n" + phase.format(v=1) + phase.format(v=0) + ".wrap"
++
++
++def ld(times, wait):
++    if wait or min(times) < 3:
++        return None
++    return both("set l0={v}\n ld x tx\na{v}: jmp x-- a{v}\n"), words([int(b) for t in times for b in f"{t - 3:08b}"])
++
++
++def loop(times, wait):
++    rest = [t - 4 - 8 * (3 + wait) for t in times]
++    if min(rest) < 0:
++        return None
++    return (both(f"set l0={{v}}\n ld x 7\na{{v}}: out l1 tsr [{wait}]\n in l1\n jmp x-- a{{v}}\n ld y rx\nh{{v}}: jmp y-- h{{v}}\n"),
++            words([int(b) for t in rest for b in f"{t:08b}"]))
++
++
++def code(k):
++    step = 1 << k
++
++    def make(times, wait):
++        least, spare = 1 + k * (2 + wait) + step, step - 2 - wait
++        if min(times) < least or spare < 0:
++            return None
++        text = "set l0={v}\n"
++        for i in range(k):
++            text += f" out l1 tsr [{wait}]\n jmp !pin l1 s{i}{{v}}\n nop [{(1 << i) - 1}]\ns{i}{{v}}: "
++        text += f"nop\nu{{v}}: out l1 tsr [{wait}]\n" + (f" nop [{spare - 1}]\n" if spare else "") + " jmp pin l1 u{v}\n"
++        least += 1                                              # the nop that carries the last label
++        if min(times) < least:
++            return None
++        bs = []
++        for t in times:
++            n, rest = divmod(t - least, step)
++            bs += [rest >> i & 1 for i in range(k)] + [1] * n + [0]
++        return both(text), words(bs)
++    return make
++
++
++def samples(times, wait):
++    if wait:
++        return None
++    return ".wrap_target\n out l0 tsr\n.wrap", words([1 - i % 2 for i, t in enumerate(times) for _ in range(t)] + [1])
++
++
++HOW = {"ld": ld, "loop": loop, "code4": code(2), "code8": code(3), "samples": samples}
++
++
++def works(how, times, unit):
++    """Does any version of this program make every edge on its clock? The number of memory words it needs, or None."""
++    for wait in range(5):
++        made = HOW[how](times, wait)
++        if not made or len(made[1]) > 480:
++            continue
++        b = Bench(0)
++        try:
++            b.engine(0, made[0], tick=unit * CLOCK, out={0: UO, 1: UO + 1}, start={0: 0, 1: 0})
++        except Exception:                                       # too long for the program store
++            continue
++        b.pump(made[1])
++        b.record()
++        b.go(pump=True)
++        b.wait(5)
++        b.go(0)
++        b.wait(sum(times) * unit / 60 + 2)
++        edges, last = [], 0
++        for t, v in b.pins:
++            if (v >> UO & 1) != last:
++                edges.append(t)
++                last ^= 1
++        if [y - x for x, y in zip(edges, edges[1:])][:N - 1] == [t * unit for t in times[:N - 1]]:
++            return len(made[1])
++    return None
++
++
++def one(job):
++    seed, hows = job
++    times, out = draw(seed), {}
++    for how in hows:
++        out[how] = {u: n for u in UNITS for n in [works(how, times, u)] if n}
++    return dict(seed=seed, short=min(times), long=max(times), out=out)
++
++
++if __name__ == "__main__":
++    a = argparse.ArgumentParser()
++    a.add_argument("--seeds", type=int, default=20)
++    a.add_argument("--first", type=int, default=0)
++    a.add_argument("--how", default=",".join(HOW))
++    a.add_argument("--json")
++    a = a.parse_args()
++    with multiprocessing.Pool(4) as p:
++        rows = list(p.imap(one, [(s, a.how.split(",")) for s in range(a.first, a.first + a.seeds)]))
++    if a.json:
++        json.dump(rows, open(a.json, "w"))
++    old = [h for h in HOW if h != "ld"]
++    print("clocks per unit ", *(f"{u:4}" for u in UNITS))
++    for name, hows in [(h, [h]) for h in a.how.split(",")] + [("best without", old)]:
++        print(f"{name:16}", *(f"{sum(any(u in r['out'].get(h, ()) for h in hows) for r in rows):4}" for u in UNITS))
++    print("memory words, typical: ", {h: sorted(n)[len(n) // 2] for h in a.how.split(",")
++                                      for n in [[w for r in rows for w in r["out"][h].values()]] if n})
+diff --git a/verify/model/engine.py b/verify/model/engine.py
+index fbf425a..5e6b5db 100644
+--- a/verify/model/engine.py
++++ b/verify/model/engine.py
+@@ -207,7 +207,7 @@ class Engine:
+         if op == JMP:
+             self.op_jmp(instr, lin, fifo)
+         elif op == LD:
+-            self.op_ld(instr)
++            self.op_ld(instr, fifo, act)
+         else:
+             wire = s.lanes          # NRZI and the collision check use the level before any side-set
+             if s.half == 0:
+@@ -431,14 +431,25 @@ class Engine:
+         act.rx_push, act.rx_data = 1, word
+         return True
+ 
+-    def op_ld(self, instr):
+-        s, source = self.s, field_(instr, 10, 2)
++    def op_ld(self, instr, fifo, act):
++        s, cfg, source = self.s, self.cfg, field_(instr, 10, 2)
+         if source == 0:
+             v = instr & 255
+         elif source == 1:
+             v = rx_word(self.cfg, s.rsr, s.rx_cnt) & 255
+-        else:
++        elif source == 2:
+             v = s.rx_cnt
++        else:                                           # the next 8 bits of the message
++            if bit(cfg.shift, 10) and s.tx_cnt == 0:
++                if fifo.tx_empty:
++                    self.stalled()
++                    return
++                act.tx_pop = 1
++                s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
++            lsb = bit(cfg.shift, 8)
++            v = pick(lsb, s.tsr & 255, s.tsr >> 8)
++            s.tsr = pick(lsb, s.tsr >> 8, (s.tsr << 8) & 0xFFFF)
++            s.tx_cnt = pick(s.tx_cnt < 8, 0, (s.tx_cnt + 24) & 31)
+         if bit(instr, 12):
+             s.y = v
+         else:
+-- 
+2.43.0
+

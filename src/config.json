@@ -59,6 +59,10 @@
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0,
   "GRT_RESIZER_ALLOW_SETUP_VIOS": true,
 
+  "//": "Antenna repair after routing adds diodes, routes again and checks again. With the default 3 rounds it went",
+  "//": "from 42 faults to 2, 1 and 1, and stopped there. It ends by itself when nothing is left to repair.",
+  "DRT_ANTENNA_REPAIR_ITERS": 10,
+
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,

@@ -22,6 +22,15 @@ commands = ["SIM_BUILD=b1 COCOTB_TEST_MODULES=test_jtag,test_swd,test_ps2", "SIM
 failed = '\bFAIL\s\s|rror: '
 limit = 900
 
+[layers.half]
+title = "Half-clock pins (the golden model leaves them out)"
+optional = true
+cwd = "{dir}/test"
+prefix = "make -s COCOTB_RESULTS_FILE=h.xml"
+commands = ["SIM_BUILD=b5 COCOTB_TEST_MODULES=test_half,test_half_in"]
+failed = '\bFAIL\s\s|rror: '
+limit = 900
+
 [layers.cores]
 title = "Cores written by others"
 cwd = "{verify}"
@@ -44,17 +53,44 @@ limit = 600
 [layers.proofs]
 title = "Proofs"
 cwd = "{verify}"
-prefix = "{python} -m prove --src {dir}/src --jobs 1 --only"
-v01 = true
-only."project.v" = ["'top level'", "open-drain"]
-only."braavos_bit_engine.v" = ["bit-engine", "'round trip'"]
-only."braavos_fifo.v" = ["FIFO"]
-only."braavos_byte_engine.v" = ["byte-engine"]
-only."braavos_crc.v" = ["CRC"]
-only."braavos_host_spi.v" = ["'host port'"]
-only."braavos_feeder.v" = ["feeder"]
+prefix = "{python} -m"
+only."project.v" = ["prove --src {dir}/src --jobs 1 --only 'top level'", "prove --src {dir}/src --jobs 1 --only open-drain", "prove --src {dir}/src --jobs 1 --only twins", "prove --src {dir}/src --jobs 1 --only reset", "prove --src {dir}/src --jobs 1 --only copies"]
+only."braavos_bit_engine.v" = ["prove --src {dir}/src --jobs 1 --only copies", "prove --src {dir}/src --jobs 1 --only bit-engine", "prove --src {dir}/src --jobs 1 --only 'round trip'"]
+only."braavos_fifo.v" = ["prove --src {dir}/src --jobs 1 --only FIFO"]
+only."braavos_byte_engine.v" = ["fetchahead --src {dir}/src"]
+only."braavos_crc.v" = ["prove --src {dir}/src --jobs 1 --only CRC"]
+only."braavos_host_spi.v" = ["prove --src {dir}/src --jobs 1 --only 'host port'"]
+only."braavos_feeder.v" = ["prove --src {dir}/src --jobs 1 --only feeder"]
 failed = '^FAILED|rror'
-limit = 1500
+limit = 2400
+
+[layers.unseen]
+title = "Every pair of situations in an engine"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider unseen -k every_pair"]
+failed = '^FAILED|^ERROR'
+limit = 600
+
+[layers.undo]
+title = "Links that repeat and drop messages"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider undo"]
+failed = '^FAILED|^ERROR'
+limit = 600
+
+[layers.lookup]
+title = "Devices answered from a table"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider lookup"]
+failed = '^FAILED|^ERROR'
+limit = 600
+
+[layers.twin]
+title = "Twin engines"
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider twin"]
+failed = '^FAILED|^ERROR'
+limit = 600
 
 [layers.feeder]
 title = "The feeder's own tests"

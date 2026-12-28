@@ -10,7 +10,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `unseen/` | Finds pairs of situations in an engine that no test has met, lets a solver reach each one, and compares chip and model there | `python -m pytest unseen` | 1 min |
-| `fetchahead/` | Proves that the byte-engine that fetches ahead runs the instruction that stands in memory, with the effect the model says, whatever the clocks do | `python -m fetchahead` | 5 min |
+| `fetchahead/` | Proves that the byte-engine that fetches ahead runs the instruction that stands in memory, with the effect the model says, whatever the clocks do | `python -m fetchahead` | 10 s |
 | `feeder/`, `lookup/`, `undo/` | The feeder at work: streams beside a busy byte-engine, register devices and memories answered from a table, links that repeat and drop messages | `python -m pytest feeder lookup undo` | 10 min |
 | `twin/` | Turns over single bits while twin engines work, and counts what they notice | `python -m pytest twin` | 2 min |
 | `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |

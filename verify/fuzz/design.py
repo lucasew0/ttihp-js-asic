@@ -10,8 +10,13 @@ FIXES = not os.environ.get("VERIFY_V01")
 TOP = "tt_um_lucasew0_braavos"
 CHIP = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_fifo.v", "braavos_byte_engine.v",
                                        "braavos_crc.v", "braavos_host_spi.v", "braavos_store.v")]
+CHIP += [os.path.join(SRC, f) for f in ("braavos_feeder.v", "braavos_learn.v") if os.path.exists(os.path.join(SRC, f))]
 CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))
 ENGINE = CHIP[1:4]
+SEARCH = int("SEARCH" in open(CHIP[5]).read())         # CRC1 can look for a flipped bit
+
+AHEAD = int("input  wire        fast" in open(CHIP[4]).read())    # the byte-engine can fetch ahead
+HAS_TWINS = "tw_on" in open(CHIP[0]).read()
 
 # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
 # FUZZ_FIRST=1 stops at the first failure without looking for the smallest one (for mutation testing)

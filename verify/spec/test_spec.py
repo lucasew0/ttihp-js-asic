@@ -5,7 +5,7 @@ import random
 import pytest
 from hypothesis import given, strategies as st
 
-from design import CHIP, FIXES, TOP, examples
+from design import CHIP, FIXES, SEARCH, TOP, examples
 from lib.board import Board, R, run
 from hypothesis import settings
 
@@ -106,7 +106,7 @@ def test_bit_assembler_takes_every_word_back():
             want &= ~0xFF
         elif op in ("pull", "push"):
             want &= ~0xE
-        elif op in ("crcinit", "mode"):
+        elif op in ("crcinit", "mode", "keep", "undo"):
             want &= ~0xC
         elif op in ("irq", "halt", "nop"):
             want &= ~0xF
@@ -144,7 +144,7 @@ def test_unlisted_addresses_read_zero(chip):
 def test_writable_fields(chip):
     """Ones, zeros and random words: rw fields read back, every bit that the spec does not name reads 0."""
     rng = random.Random(1)
-    plain = [r for r in ALL if any(f.access == "rw" for f in r.fields)]
+    plain = [r for r in ALL if any(f.access == "rw" for f in r.fields) and r.name != "TWIN"]
     for turn in range(6):
         wrote = {}
         for r in rng.sample(plain, len(plain)):
@@ -152,7 +152,13 @@ def test_writable_fields(chip):
             chip.write(R.CSR_BASE + r.port, v)
         for r in rng.sample(plain, len(plain)):                 # only now, so that a write to the wrong place shows
             got, v = chip.read(R.CSR_BASE + r.port), wrote[r.port]
+            got &= ~sum((2 << f.hi) - (1 << f.lo) for f in r.fields if f.access == "ro")     # these follow the pins
             want = sum(bits(v, f) << f.lo for f in r.fields if f.access == "rw")
             if not FIXES:
                 want &= {"SSCFG": 7}.get(r.name, 0xFFFF)
+            if r.name == "CFG" and r.port >> 3 == R.CRC0 >> 3 or r.name == "CFG" and not SEARCH:
+                want &= 0x17FF                                  # only the second checksum unit can search
             assert got == want, (r.name, r.index, hex(v), hex(got))
+    for v in (0xFFFF, 0x0012, 0x0021, 0):                       # by itself, since it resets engines
+        chip.write(R.CSR_BASE + R.TWIN, v)
+        assert chip.read(R.CSR_BASE + R.TWIN) == v & 0x33

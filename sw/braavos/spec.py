@@ -61,6 +61,10 @@ def disassemble_bit(word):
             s = f"wait {'!' * (not f['p'])}{('txavail', 'doorbell', 'reflex')[f['e'] - 2]}"
         elif n == "out":
             s = f"out l{f['l']} {('tsr', '0', '1', 'reflex')[f['e']]}" + " crc" * f["c"]
+        elif n == "outsum":
+            s = f"out l{f['l']} sum"
+        elif n == "insum":
+            s = f"in l{f['l']}" + " dec" * f["e"] + " sum"
         elif n == "in":
             s = f"in l{f['l']}" + " dec" * f["e"] + " crc" * f["c"]
         elif n == "set":
@@ -70,8 +74,8 @@ def disassemble_bit(word):
                 return None
             return f"ld {'xy'[f['r']]} {(f['i'], 'rx', 'rxcnt')[f['e']]}"
         else:
-            names = {0: ("block",), 1: ("block",), 3: ("reflex", "coll", "err", "rx"), 4: ("tx", "rx"), 5: ("txstuff", "rxdestuff")}
-            s = ("pull", "push", "irq", "clr", "crcinit", "mode", "halt", "nop")[f["e"]] if f["e"] < 8 else None
+            names = {0: ("block",), 1: ("block",), 3: ("reflex", "coll", "err", "rx"), 4: ("tx", "rx"), 5: ("txstuff", "rxdestuff"), 8: ("tx", "rx"), 9: ("tx", "rx")}
+            s = ("pull", "push", "irq", "clr", "crcinit", "mode", "halt", "nop", "keep", "undo")[f["e"]] if f["e"] < 10 else None
             if s is None:
                 return None
             s += "".join(" " + x for i, x in enumerate(names.get(f["e"], ())) if f["a"] >> i & 1)

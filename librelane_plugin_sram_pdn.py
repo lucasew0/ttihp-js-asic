@@ -9,7 +9,8 @@ https://github.com/kdp1965/ihp-um-janestreet-prism.
 LibreLane loads this file automatically, as it imports any librelane_plugin_*
 module from the directory it runs in (the repository root). The "meta" block
 in src/config.json runs the first step right after OpenROAD.GeneratePDN and
-the second one in place of OpenROAD.IRDropReport.
+the second one in place of OpenROAD.IRDropReport. PullPinBuffers, which has
+nothing to do with the SRAM, runs right after OpenROAD.GlobalPlacement.
 """
 import os
 import site
@@ -51,6 +52,15 @@ class ExtendPowerStripes(OdbpyStep):
         if self.config["EXTEND_STRIPES_SRAM_ARRAY_EVERY_OTHER"]:
             cmd += ["--sram-array-every-other"]
         return cmd
+
+
+@Step.factory.register()
+class PullPinBuffers(OdbpyStep):
+    id = "Project.PullPinBuffers"
+    name = "Put the Half-Clock Buffers Next to Their XORs"
+
+    def get_script_path(self):
+        return os.path.join(HERE, "odb_pin_buffers.py")
 
 
 @Step.factory.register()

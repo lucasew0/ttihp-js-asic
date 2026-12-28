@@ -17,10 +17,11 @@ STATE = {"run": "run", "pc": "pc", "delay": "dly_cnt", "half": "phase", "held_bi
          "held_stuff": "m_stuff", "first_half": "man_s0", "x": "x_reg", "y": "y_reg", "tsr": "tsr",
          "rsr": "rsr", "tx_cnt": "tx_cnt", "rx_cnt": "rx_cnt", "lanes": "lane_val", "tx_run": "tx_run",
          "rx_run": "rx_run", "tx_last": "tx_last", "rx_last": "rx_last", "rx_level": "rx_prev",
-         "hit": "rflx_hit", "hit_value": "rflx_val", "collision": "coll", "error": "err", "irq": "irq_f",
+         "hit": "rflx_hit", "hit_value": "rflx_val", "collision": "coll", "error": "err", "irq": "irq_f", "bad_sum": "sum_bad",
          "doorbell": "doorbell", "div": "div_cnt", "frac": "frac_acc", "lin_d": "lane_d"}
 # registers that a477263 does not have
 ADDED = {f"{d}_{n}": f"{d}_{n}" for d in ("tx", "rx") for n in ("gap", "wait", "seen", "timed")}
+ADDED.update(starved="starved", late="late")
 CONFIG = {"start": "cfg_start", "wrap_top": "cfg_wrap_top", "wrap_bot": "cfg_wrap_bot",
           "div_int": "cfg_div_int", "div_frac": "cfg_div_frac", "shift": "cfg_shift", "code": "cfg_code",
           "lane": "cfg_lane", "in0": "cfg_in0", "in1": "cfg_in1", "in2": "cfg_in2", "in3": "cfg_in3",
@@ -56,7 +57,7 @@ def state_pairs(m, regs):
 
 def fifos(r):
     i = r.inputs
-    return M.Fifos(Sym(i["u_txf.rdata"]), Sym(i["u_txf.empty"]), Sym(i["u_rxf.full"]))
+    return M.Fifos(Sym(i["u_txf.rdata"]), Sym(i["u_txf.empty"]), Sym(i["u_rxf.full"]), Sym(i["tx_sum"]), Sym(i["rx_sum"]))
 
 
 QUIET = {"rst": 0, "csr_we": 0, "g_start": 0, "g_stop": 0}
@@ -81,14 +82,16 @@ def execute(src, fixes, case):
             ("tx_crc_v", a.tx_crc[0], out["tx_crc_v"]), ("rx_crc_v", a.rx_crc[0], out["rx_crc_v"]),
             ("tx_crc_bit", Sym.of(a.tx_crc[1]) & a.tx_crc[0], out["tx_crc_bit"] & out["tx_crc_v"]),
             ("rx_crc_bit", Sym.of(a.rx_crc[1]) & a.rx_crc[0], out["rx_crc_bit"] & out["rx_crc_v"]),
-            ("crc_init_tx", a.crc_init_tx, out["crc_init_tx"]), ("crc_init_rx", a.crc_init_rx, out["crc_init_rx"])]
+            ("crc_init_tx", a.crc_init_tx, out["crc_init_tx"]), ("crc_init_rx", a.crc_init_rx, out["crc_init_rx"]),
+            ("tx_sum", a.tx_sum, out["tx_sum_v"]), ("rx_sum", a.rx_sum, out["rx_sum_v"]),
+            ("keep", a.keep, z3.Concat(out["rx_keep"], out["tx_keep"])), ("undo", a.undo, z3.Concat(out["rx_undo"], out["tx_undo"]))]
     return check_paths(run, assume)
 
 
 def raised(r):
     """The flags that the program raises in a clock: those set after it even when they were clear before."""
-    flags = ("rflx_hit", "coll", "err", "irq_f")
-    return z3.ZeroExt(12, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
+    flags = ("rflx_hit", "coll", "err", "irq_f", "late")
+    return z3.ZeroExt(11, z3.Concat(*(r.subst(r.next[f], {**QUIET, f: 0}) for f in reversed(flags))))
 
 
 def writes(src, fixes, lo, hi):
@@ -128,11 +131,14 @@ def wires_and_reads(src, fixes):
     n = check_paths(run, lv("u_txf") + lv("u_rxf"))
     # the program's outputs do not depend on register traffic, and the FIFO strobes are what the map says
     for name in ("tx_crc_v", "tx_crc_bit", "rx_crc_v", "rx_crc_bit", "crc_init_tx", "crc_init_rx",
+                 "tx_sum_v", "rx_sum_v", "tx_keep", "rx_keep", "tx_undo", "rx_undo",
                  "u_txf.pop", "u_rxf.push", "u_rxf.wdata"):
         valid(o[name] == r.subst(o[name], QUIET))
-    valid(z3.And(o["u_txf.push"] == z3.If(z3.And(i["csr_we"] == 1, i["csr_addr"] == 12), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
-                 o["u_txf.wdata"] == i["csr_wdata"],
-                 o["u_rxf.pop"] == z3.If(z3.And(i["csr_re"] == 1, i["csr_addr"] == 13), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
+    valid(z3.And(o["u_txf.push"] == z3.If(z3.Or(i["tx_put"] == 1, z3.And(i["csr_we"] == 1, i["csr_addr"] == 12)), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
+                 o["u_txf.wdata"] == z3.If(i["tx_put"] == 1, i["tx_answer"], i["csr_wdata"]),
+                 o["u_txf.clear"] == i["tx_clear"] | o["tx_undo"], o["u_rxf.clear"] == o["rx_undo"],
+                 o["tx_level"] == i["u_txf.level"], o["rx_level"] == i["u_rxf.level"], o["rx_head"] == z3.Extract(8, 0, i["u_rxf.rdata"]),
+                 o["u_rxf.pop"] == z3.If(z3.Or(i["rx_take"] == 1, z3.And(i["csr_re"] == 1, i["csr_addr"] == 13)), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
                  o["rx_avail"] == ~i["u_rxf.empty"], o["tx_space"] == ~i["u_txf.full"],
                  o["lane_in_sel"] == z3.Concat(*(r.state[f"cfg_in{k}"] for k in (3, 2, 1, 0)))))
     return n

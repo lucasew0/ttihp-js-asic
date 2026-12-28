@@ -31,37 +31,44 @@ bit:    wait fall l0
 .wrap
 """
 
-# Ticks of 8 us: CLK is low for four and high for four, 64 us in all.
+# Ticks of 4 us: CLK is low for eight and high for eight, 64 us in all. A byte starts only after the clock was free for 50 us, as the
+# computer may have stopped it. A byte from the computer throws away the one that waits to be sent. A word of zeros: sent, or stopped (irq).
 DEVICE_BITS = """
-idle:   jmp !pin l0 idle            ; the host stops the clock
+.wrap_target
+idle:   clr rx
+        ld x 4
+free:   jmp !pin l0 idle            ; the host stops the clock
         jmp !pin l1 recv            ; clock free, data low: the host wants to send
+        jmp x-- free
         jmp !txavail idle
         pull
         ld x 10
-sbit:   jmp !pin l0 abort
-        out l1 tsr
-        set l0=0 [3]
-        set l0=1
+sbit:   out l1 tsr [1]
+        jmp !pin l0 abort
+        set l0=0 [7]
+        set l0=1 [3]
         jmp x-- sbit
-        push                        ; sent: an empty word
+sent:   push
         jmp idle
 abort:  set l1=1
         irq
-        push
-        jmp idle
+        jmp sent
 recv:   ld x 9
-rbit:   set l0=0 [3]
-        set l0=1 [1]
-        in l1
+rbit:   set l0=0 [7]
+        set l0=1 [3]
+        in l1 [1]
+        jmp !pin l0 idle            ; the host has given up
         jmp x-- rbit
-        set l1=0                    ; acknowledge
-        set l0=0 [3]
-        set l0=1
+        in l0                       ; a one, so that the word is never zero
+        set l1=0 [1]                ; acknowledge
+        set l0=0 [7]
+        set l0=1 [1]
         set l1=1
+        pull
         push
-        jmp idle
+.wrap
 """
-DEVICE_DIV = 480
+DEVICE_DIV = 240
 
 # Ticks of 5 us. The device makes the clock, so the edges are waited for.
 HOST_BITS = """
@@ -226,36 +233,60 @@ async def test_ps2_listen(dut):
 # ---------------------------------------------------------------------------------------------
 
 KEYBOARD = """
-FLAGS = 0x0E
+STATUS = 0x0B
 TX    = 0x0C
 RX    = 0x0D
+FLAGS = 0x0E
 MBOX  = 0xB0
 MSTAT = 0xB1
-; r4 = last byte sent, r5 = set while a two-byte command waits for its second byte
-        ldi  r5, 0
+begin:  st   r0, [r0+FIRST]
+        st   r0, [r0+OFF]
+        st   r0, [r0+KEY]
         ldi  r1, 0xAA               ; self test passed
         call send
 main:   waitev 0x21                 ; a command from the computer, or a key from our own host port
+        in   r1, STATUS
+        andi r1, 0x20
+        bne  cmd
         in   r1, MSTAT
         andi r1, 0x40
-        beq  cmd
+        beq  main
         in   r1, MBOX
+        ld   r2, [r0+OFF]
+        cmpi r2, 0
+        bne  main
+        ldi  r2, 1
+        shli r2, 8
+        or   r1, r2
+        st   r1, [r0+KEY]
+keys:   ld   r1, [r0+KEY]           ; a key that a command has held up goes after the answer
+        cmpi r1, 0
+        beq  main
+        andi r1, 0xFF
         call send
+        st   r0, [r0+KEY]
         b    main
-cmd:    in   r1, RX                 ; bits 0-7 data, 8 parity, 9 stop
-work:   mov  r3, r1
+cmd:    in   r1, RX                 ; bits 0-7 data, 8 parity, 9 stop, 10 always 1
+work:   cmpi r1, 0
+        beq  keys
+        mov  r3, r1
         shri r3, 8
         andi r1, 0xFF
         jal  r6, parity
-        ldi  r6, 2
+        ldi  r6, 6
         or   r2, r6
         sub  r3, r2                 ; stop bit 1 and the right parity?
         bne  again
         cmpi r1, 0xFE
         beq  resend
+        ld   r5, [r0+FIRST]         ; set while a two-byte command waits for its second byte
+        st   r0, [r0+FIRST]
         cmpi r5, 0
-        bne  second
-        cmpi r1, 0xEE
+        beq  fresh
+        mov  r2, r1
+        andi r2, 0x80
+        beq  second                 ; else the computer has changed its mind
+fresh:  cmpi r1, 0xEE
         beq  answer                 ; echo
         cmpi r1, 0xF2
         beq  ident
@@ -267,17 +298,36 @@ work:   mov  r3, r1
         beq  first
         cmpi r1, 0xF3
         beq  first
+        bmi  again                  ; there is no such command
+        cmpi r1, 0xF4
+        beq  on
+        cmpi r1, 0xF5
+        bne  ok
+        st   r1, [r0+OFF]           ; no keys until the computer allows them again
+        st   r0, [r0+KEY]
         b    ok
-first:  mov  r5, r1
+on:     st   r0, [r0+OFF]
         b    ok
-second: out  r1, MBOX               ; tell our host port what the computer set
-        ldi  r5, 0
+first:  st   r1, [r0+FIRST]
+        b    ok
+second: mov  r2, r5
+        shli r2, 8
+        or   r2, r1
+        out  r2, MBOX               ; tell our host port what the computer set
+        cmpi r5, 0xF0
+        bne  ok
+        cmpi r1, 0
+        bne  ok
+        ldi  r1, 0xFA               ; which code set?
+        call send
+        ldi  r1, 2
+        b    answer
 ok:     ldi  r1, 0xFA
 answer: call send
-        b    main
-again:  ldi  r1, 0xFE               ; damaged: ask for it again
+        b    keys
+again:  ldi  r1, 0xFE               ; damaged or unknown: ask for it again
         b    answer
-resend: mov  r1, r4
+resend: ld   r1, [r0+LAST]
         b    answer
 ident:  ldi  r1, 0xFA
         call send
@@ -287,11 +337,10 @@ ident:  ldi  r1, 0xFA
         b    answer
 restart: ldi r1, 0xFA
         call send
-        ldi  r1, 0xAA
-        b    answer
+        b    begin
 
-; send r1; again if the computer stopped the clock in the middle
-send:   mov  r4, r1
+; send r1; again if the computer stopped the clock in the middle. A command that comes first is done instead
+send:   st   r1, [r0+BYTE]
         jal  r6, parity
         shli r2, 9
         shli r1, 1
@@ -301,6 +350,9 @@ send:   mov  r4, r1
         mov  r3, r1
 s1:     ldi  r2, 8
         out  r2, FLAGS
+        in   r1, STATUS
+        andi r1, 0x20
+        bne  cmd
         out  r3, TX
         waitev 0x01
         in   r1, RX
@@ -309,8 +361,16 @@ s1:     ldi  r2, 8
         in   r2, FLAGS
         andi r2, 8
         bne  s1
-        ret
-s2:     waitev 0x01                 ; our byte is still queued and goes out now: let it, then do the command
+        ld   r1, [r0+BYTE]
+        cmpi r1, 0xFE               ; the computer never wants to hear our own "again" once more
+        beq  s3
+        st   r1, [r0+LAST]
+s3:     ret
+s2:     in   r2, STATUS             ; the engine has thrown our byte away
+        shri r2, 8
+        andi r2, 7
+        beq  work
+        waitev 0x01                 ; unless we queued it at the very end of the command: let it go out first
         in   r2, RX
         b    work
 
@@ -335,9 +395,9 @@ parity: mov  r2, r1
 
 
 def keyboard_image():
-    base = 4                                                  # words 1 and 2 are scratch
-    code, _ = basm(KEYBOARD, origin=base, consts=dict(TEMP=1, SAVE=2))
-    return [0x8000 | (base - 1), 0, 0, 0] + code
+    base = 8                                                  # word 0 jumps over the variables
+    code, _ = basm(KEYBOARD, origin=base, consts=dict(TEMP=1, SAVE=2, KEY=3, LAST=4, FIRST=5, OFF=6, BYTE=7))
+    return [0x8000 | (base - 1)] + [0] * 7 + code
 
 
 async def start_keyboard(dut):
@@ -364,7 +424,7 @@ async def test_ps2_keyboard(dut):
     await command(host, 0xF2, [0xFA, 0xAB, 0x83])
     await command(host, 0xED, [0xFA])
     await command(host, 0x02, [0xFA])
-    assert await h.read(R.glob(R.MBOX)) == 0x02                # our side learns: Num Lock on
+    assert await h.read(R.glob(R.MBOX)) == 0xED02              # our side learns: Num Lock on
     await command(host, 0xF4, [0xFE], bad_parity=True)
     await command(host, 0xEE, [0xEE])
     await command(host, 0xFE, [0xEE])

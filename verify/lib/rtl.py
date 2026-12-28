@@ -49,7 +49,7 @@ class Rtl:
                 chparam = "".join(f"chparam -set {k} {v} {top}\n" for k, v in (params or {}).items())
                 _run_yosys(f"read_verilog -sv {' '.join('-D' + x for x in defines)} {' '.join(names)}\n"
                            f"{chparam}hierarchy -check -top {top}\n"
-                           + "".join(f"expose -evert t:{c}\n" for c in cut) +
+                           + "".join(f"expose -evert t:{c} t:*?{c}?*\n" for c in cut) +
                            "proc\nflatten\nmemory_map\nsetundef -undriven -expose\nopt -nodffe -nosdff\ndffunmap\n"
                            "techmap -map ff_map.v\nopt_clean\nrename -wire\nrename -top top\n"
                            "write_functional_smt2 out.smt2\n", d)

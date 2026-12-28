@@ -9,6 +9,13 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 2.5 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+| `unseen/` | Finds pairs of situations in an engine that no test has met, lets a solver reach each one, and compares chip and model there | `python -m pytest unseen` | 1 min |
+| `fetchahead/` | Proves that the byte-engine that fetches ahead runs the instruction that stands in memory, with the effect the model says, whatever the clocks do | `python -m fetchahead` | 5 min |
+| `feeder/`, `lookup/`, `undo/` | The feeder at work: streams beside a busy byte-engine, register devices and memories answered from a table, links that repeat and drop messages | `python -m pytest feeder lookup undo` | 10 min |
+| `twin/` | Turns over single bits while twin engines work, and counts what they notice | `python -m pytest twin` | 2 min |
+| `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |
+| `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
+| `bet/` | Register devices whose answer begins at once, done by the byte-engine alone, to compare with `lookup/` (which uses its device) | | |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half --old DIR` | 4 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
@@ -21,6 +28,9 @@ For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR 
 
 `model/` describes the chip with its half-clock pins off, and `prove/` compares it with the Verilog in that state;
 `half/` shows what the pins do when they are on.
+
+The model knows the guards, the twins, the feeder's lookups and HOLD, the checksum words and the search. Fetching ahead is a matter of
+time only, so it is proved apart, in `fetchahead/`.
 
 `lib/rtl.py` lets Yosys turn a Verilog module into two functions: (inputs, state) to outputs, and (inputs, state) to next
 state. `lib/sym.py` runs the Python model with symbols in place of numbers, once along every path, and Z3 must find no
@@ -49,7 +59,7 @@ They have faults too, which the tests go around:
 ## How good the checks are
 
 `mutate/` breaks the Verilog in one small random place at a time (a wrong number, a swapped condition, a missing
-assignment) and runs every check on the broken chip. On the chip with all v0.1 fixes, 60 random breaks out of 1256 possible:
+assignment) and runs every check on the broken chip. On the chip with all v0.1 fixes, before the parts above were added, 60 random breaks out of 1256 possible:
 
 | Checks | Caught | Score |
 |---|---|---|

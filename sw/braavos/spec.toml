@@ -103,7 +103,8 @@ name = "STATUS"
 at = 0x0B
 fields = [["REFLEX", 0, 0, "ro", "a reflex slot has matched"], ["COLLISION", 1, 1, "ro", "a released or high lane read 0"], ["ERROR", 2, 2, "ro", "stuffing or Manchester error, or a full RX FIFO"],
   ["IRQ", 3, 3, "ro", "the program ran IRQ"], ["RUN", 4, 4, "ro", ""], ["RX_READY", 5, 5, "ro", "a received word is waiting"], ["TX_FULL", 6, 6, "ro", ""],
-  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"]]
+  ["DOORBELL", 7, 7, "ro", ""], ["TX_LEVEL", 10, 8, "ro", "words in the TX FIFO"], ["RX_LEVEL", 13, 11, "ro", "words in the RX FIFO"],
+  ["LATE", 14, 14, "ro", "data came for an OUT that had been waiting for it, so a bit on the wire lasted too long"]]
 
 [[blocks.engine.regs]]
 name = "TXFIFO"
@@ -119,7 +120,7 @@ fields = [["DATA", 15, 0, "fifo", "read a received word"]]
 name = "FLAGS"
 at = 0x0E
 reset = 0
-fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""],
+fields = [["REFLEX", 0, 0, "w1c", ""], ["COLLISION", 1, 1, "w1c", ""], ["ERROR", 2, 2, "w1c", ""], ["IRQ", 3, 3, "w1c", ""], ["LATE", 4, 4, "w1c", "also cleared by jmp late"],
   ["RING", 8, 8, "wo", "ring the doorbell"], ["UNRING", 9, 9, "wo", "take the ring back; reads give the doorbell"]]
 
 [[blocks.engine.regs]]
@@ -169,7 +170,8 @@ name = "GCTRL"
 at = 0x00
 reset = 0
 fields = [["ENGINES", 3, 0, "rc", "write 1 to start these engines on the same clock; reads show which run"], ["STOP", 7, 4, "wo", "stop these engines"],
-  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"]]
+  ["BYTE_RUN", 8, 8, "rc", "write 1 to run the byte-engine; reads show whether it runs"], ["BYTE_STOP", 9, 9, "wo", ""], ["BYTE_RESET", 10, 10, "wo", "back to address 0"],
+  ["BYTE_FAST", 11, 11, "wo", "the byte-engine fetches ahead, about twice as fast"], ["BYTE_SLOW", 12, 12, "wo", "one instruction at a time, as after reset"]]
 
 [[blocks.global.regs]]
 name = "ID"
@@ -213,6 +215,61 @@ name = "TIMER"
 at = 0x38
 fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
 
+[[blocks.global.regs]]
+name = "TWIN"
+at = 0x3A
+reset = 0
+fields = [["ON", 1, 0, "rw", "bit 0: engine 1 copies engine 0, bit 1: engine 3 copies engine 2. The copy takes every write, start and program word meant for its original, and the two are compared on every clock. A write to TWIN resets both engines of a pair that is on or was on, so write it before the settings and the program"],
+  ["HOLD", 5, 4, "rw", "a pair that differs also stays in reset, which lets go of its pins 2 clocks after they went wrong, until TWIN is written again"],
+  ["DIFFER", 9, 8, "ro", "the pair has differed since TWIN was written; also raises event 6 of the byte-engine"],
+  ["WHY_0", 12, 10, "ro", "what the first difference of engines 0 and 1 was. Bit 0: pins, bit 1: program address, flags, queues or CRC bits, bit 2: a register that was being read"], ["WHY_2", 15, 13, "ro", "the same for engines 2 and 3"]]
+
+[[blocks.global.regs]]
+name = "GUARD"
+at = 0x34
+count = 4
+stride = 1
+reset = 0
+fields = [["PIN", 4, 0, "rw", "input to watch, numbered as in LANEIN0; one register per engine"], ["LEVEL", 5, 5, "rw", "level that means let go"], ["ON", 6, 6, "rw", ""],
+  ["STAY", 7, 7, "rw", "stay let go until this register is written"], ["RESTART", 8, 8, "rw", "start the engine again when it happens, if it runs"],
+  ["ACTIVE", 9, 9, "ro", "the lanes are let go now"], ["LANES", 15, 12, "rw", "lanes of this engine that let go, 1.5 to 2.5 clocks from pin to pin"]]
+
+[blocks.feeder]
+base = 0xC0
+count = 4
+stride = 4
+doc = "Feeder channel"
+
+[[blocks.feeder.regs]]
+name = "CTRL"
+at = 0x00
+reset = 0
+fields = [["ENGINE", 1, 0, "rc", "whose queue; this and the next three change only when RUN is written as 1"], ["TO_MEMORY", 2, 2, "rc", "0: memory to the TX queue, 1: RX queue to memory"],
+  ["ENDLESS", 3, 3, "rc", "LEFT does not count"], ["RING", 6, 4, "rc", "n > 0: ADDR goes round inside 2^(n+1) words"],
+  ["RUN", 7, 7, "rc", "goes to 0 after the last word; writing 0 stops the channel and leaves the bits below as they are"],
+  ["BUSY", 8, 8, "ro", "a word is on its way; after a stop wait for 0"], ["DONE", 9, 9, "ro", "last word moved; any write to CTRL clears it; wakes WAITEV like an engine's IRQ"],
+  ["LOOK", 10, 10, "rc", "look up instead: a word that ENGINE receives is a place in the ring at ADDR, and the word there goes to engine TO at once; whatever TO had left in its TX queue is thrown away"],
+  ["TO", 12, 11, "rc", "LOOK: who sends the answer. The words that follow, LEFT in all or without end if ENDLESS, are sent by the channel next to this one (0 and 1, 2 and 3), which is then not free for anything else"],
+  ["HOLD", 13, 13, "rc", "channel 0 for sending and channel 1 for receiving without end only, and not while either looks things up: remember in KEPT where the last good message ended. KEEP of the engine moves KEPT on, UNDO takes the channel back to it"]]
+
+[[blocks.feeder.regs]]
+name = "ADDR"
+at = 0x01
+reset = 0
+fields = [["ADDR", 8, 0, "rc", "next word of memory; write it only while the channel is stopped"]]
+
+[[blocks.feeder.regs]]
+name = "LEFT"
+at = 0x02
+reset = 0
+fields = [["WORDS", 8, 0, "rc", "words still to move, 0 for 512; with LOOK the words of an answer, and it does not count down"]]
+
+[[blocks.feeder.regs]]
+name = "KEPT"
+at = 0x03
+reset = 0
+fields = [["ADDR", 8, 0, "ro", "with HOLD: the first word after the messages that count; a write to ADDR sets it too"]]
+
 [blocks.crc]
 base = 0x90
 count = 2
@@ -224,7 +281,9 @@ name = "CFG"
 at = 0x00
 reset = 0
 fields = [["WIDTH", 4, 0, "rw", "width minus 1"], ["REFLECT", 5, 5, "rw", ""], ["TAP", 6, 6, "rw", "follow an engine's data bits"], ["ENGINE", 8, 7, "rw", ""],
-  ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
+  ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"],
+  ["SEARCH_ON", 11, 11, "rw", "only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED"], ["INVERT", 12, 12, "rw", "OUT sum sends and IN sum expects the checksum inverted"],
+  ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
 
 [[blocks.crc.regs]]
 name = "POLY"
@@ -253,7 +312,7 @@ fields = [["BITS", 15, 0, "rw", "low half, high half"]]
 [[blocks.crc.regs]]
 name = "FEED"
 at = 0x07
-fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock"]]
+fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock. With SEARCH_ON, bits 13:0 instead say how many places to search: VALUE steps with zeros, a place per clock, until it equals INIT; reads what is left, and bit 15 while it searches"]]
 
 # ---- instructions -----------------------------------------------------------------------------------
 #
@@ -263,7 +322,7 @@ fields = [["BYTE", 7, 0, "wo", "take in one byte, a bit per clock"]]
 
 [bit_engine]
 side = ["", "side 0", "side 1", "side ~"]
-cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell"]
+cond = ["always", "x--", "y--", "pin", "reflex", "coll", "txavail", "rxspace", "err", "txempty", "doorbell", "late", "badsum"]
 delay = "ticks on top of the first"
 
 [[bit_engine.ops]]
@@ -285,10 +344,22 @@ text = "wait [!]txavail|doorbell|reflex"
 doc = "until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4)"
 
 [[bit_engine.ops]]
+name = "outsum"
+bits = "010ssdddll00xxx1"
+text = "out l{l} sum"
+doc = "send the next bit of the checksum that a CRC unit has worked out, through the coder, 2 clocks after the bit before at the earliest"
+
+[[bit_engine.ops]]
 name = "out"
 bits = "010ssdddlleecxxx"
 text = "out l{l} tsr|0|1|reflex [crc]"
 doc = "drive one bit; tsr goes through the coder"
+
+[[bit_engine.ops]]
+name = "insum"
+bits = "011ssdddllexxxx1"
+text = "in l{l} [dec] sum"
+doc = "sample one bit and compare it with the next one of the checksum instead of storing it; badsum is true from the first wrong one to CRCINIT rx"
 
 [[bit_engine.ops]]
 name = "in"
@@ -311,8 +382,8 @@ doc = "load a counter with a number, the last 8 received bits or the count of re
 [[bit_engine.ops]]
 name = "ctl"
 bits = "110ssdddeeeeaaaa"
-text = "pull|push|irq|clr|crcinit|mode|halt|nop {a}"
-doc = "pull and push: a0 block; clr: reflex, coll, err, rx; crcinit: tx, rx; mode: txstuff, rxdestuff"
+text = "pull|push|irq|clr|crcinit|mode|halt|nop|keep|undo {a}"
+doc = "pull and push: a0 block; clr: reflex, coll, err, rx; crcinit, keep, undo: tx, rx; mode: txstuff, rxdestuff"
 
 [byte_engine]
 alu = ["add", "sub", "and", "or", "xor", "shl", "shr", "mov"]

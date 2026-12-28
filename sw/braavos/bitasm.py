@@ -5,15 +5,16 @@ Syntax (one instruction per line, `;` or `#` comments):
     label:  op operands  [side 0|1|~]  [delay]
 
     jmp  [!]cond [lN] target     cond: always x-- y-- pin reflex coll txavail rxspace
-                                       err txempty doorbell
+                                       err txempty doorbell late badsum
     wait high|low|rise|fall lN [resync]
     wait txavail|!txavail|doorbell|reflex
-    out  lN tsr|0|1|reflex [crc]
-    in   lN [dec] [crc]
+    out  lN tsr|0|1|reflex|sum [crc]
+    in   lN [dec] [crc]|[sum]
     set  lN=v [lN=v ...]
     ld   x|y imm|rx|rxcnt
     pull [block] | push [block] | irq | halt | nop
     clr  reflex coll err rx     crcinit tx rx     mode [txstuff] [rxdestuff]
+    keep tx rx                  undo tx rx
 
 Directives: `.wrap_target` and `.wrap` mark the wrap window (like PIO).
 `assemble(text, origin)` returns a Program with absolute jump targets for offset
@@ -30,8 +31,9 @@ OP_JMP, OP_WAIT, OP_OUT, OP_IN, OP_SET, OP_LD, OP_CTL = range(7)
 JMP_CONDS = {
     "always": 0, "x--": 1, "y--": 2, "pin": 3, "reflex": 4, "coll": 5,
     "txavail": 6, "rxspace": 7, "err": 8, "txempty": 9, "doorbell": 10,
+    "late": 11, "badsum": 12,
 }
-CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7}
+CTL = {"pull": 0, "push": 1, "irq": 2, "clr": 3, "crcinit": 4, "mode": 5, "halt": 6, "nop": 7, "keep": 8, "undo": 9}
 
 
 class AsmError(Exception):
@@ -153,15 +155,15 @@ def _encode(pc, line, labels):
 
     if op == "out":
         lane = _lane(args[0])
-        src = {"tsr": 0, "0": 1, "1": 2, "reflex": 3}[args[1]]
+        src = {"tsr": 0, "sum": 0, "0": 1, "1": 2, "reflex": 3}[args[1]]
         crc = int("crc" in args[2:])
-        return (OP_OUT << 13) | _common(ss, dly) | (lane << 6) | (src << 4) | (crc << 3)
+        return (OP_OUT << 13) | _common(ss, dly) | (lane << 6) | (src << 4) | (crc << 3) | (args[1] == "sum")
 
     if op == "in":
         lane = _lane(args[0])
         dec = int("dec" in args[1:])
         crc = int("crc" in args[1:])
-        return (OP_IN << 13) | _common(ss, dly) | (lane << 6) | (dec << 5) | (crc << 4)
+        return (OP_IN << 13) | _common(ss, dly) | (lane << 6) | (dec << 5) | (crc << 4) | ("sum" in args[1:])
 
     if op == "set":
         mask = vals = 0
@@ -191,7 +193,7 @@ def _encode(pc, line, labels):
         elif op == "clr":
             for x in args:
                 a |= {"reflex": 1, "coll": 2, "err": 4, "rx": 8}[x]
-        elif op == "crcinit":
+        elif op in ("crcinit", "keep", "undo"):
             for x in args:
                 a |= {"tx": 1, "rx": 2}[x]
         elif op == "mode":

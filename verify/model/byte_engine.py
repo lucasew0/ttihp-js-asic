@@ -43,6 +43,16 @@ class ByteEngine:
         if data is not None:
             self.data = data
 
+    def fetch_again(self, written, run, grant, events):
+        waits = self.phase == SLEEP and (events & self.ir & 255) == 0 or self.phase == EXECUTE and self.ir >> 12 == 11
+        coming = self.phase == FETCH_WAIT or self.phase == FETCH and self.req and grant
+        here = self.pc - 1 if waits else self.pc
+        if not (waits or coming) or (written - here) & 511 > 2:
+            return False
+        self.pc, self.req, self.phase = here & 511, 0, FETCH
+        self.halted, self.stopped = 0, self.stopped & run
+        return True
+
     def execute(self):
         """One instruction from docs/architecture.md section 6. `pc` already points past it."""
         ir = self.ir
@@ -115,8 +125,12 @@ class ByteEngine:
         elif bit(ir, 0):                                    # HALT, else NOP
             self.halted = self.stopped = 1
 
-    def step(self, run, grant, valid, data, events):
-        """One clock. grant: the bus took our request. valid, data: a read comes back."""
+    def step(self, run, grant, valid, data, events, written=None):
+        """One clock. grant: the bus took our request. valid, data: a read comes back. `written`: somebody else has just written
+        this memory word. An engine that can fetch ahead (patch 14) then reads an instruction again that it has not run yet,
+        if the word is it or one of the next two; older ones run what they have."""
+        if written is not None and self.fetch_again(written, run, grant, events):
+            return
         may_run = run & (self.stopped ^ 1)
         self.halted = 0
         self.stopped = self.stopped & run

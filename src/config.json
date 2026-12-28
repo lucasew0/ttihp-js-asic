@@ -37,6 +37,10 @@
   "//": "and sign-off checks setup and hold again after routing.",
   "PL_RESIZER_ALLOW_SETUP_VIOS": true,
 
+  "//": "The SRAM's data outputs drive long wires. With the default margin of 20 % the repair before routing found",
+  "//": "nothing to do, and after routing they carried up to 64 % more than their limit. 60 % buffers them.",
+  "DESIGN_REPAIR_MAX_CAP_PCT": 60,
+
   "//": "SYNTH_STRATEGY - The default (DELAY 4) splits large fanouts with buffers before placement, which",
   "//": "stretched the wiring until Metal3 overflowed. AREA 0 leaves buffering to the placer.",
   "SYNTH_STRATEGY": "AREA 0",
@@ -69,6 +73,7 @@
     "flow": "Classic",
     "substituting_steps": {
       "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
+      "+OpenROAD.GlobalPlacement": "Project.PullPinBuffers",
       "OpenROAD.IRDropReport": "Project.IRDropReport"
     }
   },

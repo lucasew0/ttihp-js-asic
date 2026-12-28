@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_halfedge.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
+PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_halfedge.v braavos_fifo.v braavos_crc.v braavos_feeder.v braavos_byte_engine.v braavos_store.v sram_bb.v
 
 # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
 # SIM also skips the macro's blackbox declaration in src/sram_bb.v.
@@ -37,6 +37,12 @@ VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
 
+endif
+
+# make UNSURE=8000 [UNSURE_SEED=2]: input changes in the last 8000 ps before a clock edge are seen
+# at random one clock late, as with real synchronisers and unequal pad delays
+ifneq ($(UNSURE),)
+COMPILE_ARGS += -DUNSURE=$(UNSURE) -DUNSURE_SEED=$(or $(UNSURE_SEED),1)
 endif
 
 # Allow sharing configuration between design and testbench via `include`:

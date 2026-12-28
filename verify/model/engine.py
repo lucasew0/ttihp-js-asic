@@ -64,6 +64,9 @@ class State:
     error: int = 0
     irq: int = 0
     doorbell: int = 0
+    starved: int = 0        # an OUT waits for data
+    bad_sum: int = 0        # a checksum bit was not as expected since the last CRCINIT rx
+    late: int = 0           # data came for an OUT that had been waiting
     div: int = 1            # clocks to the next tick
     frac: int = 0
     lin_d: int = 0          # lanes one clock ago
@@ -83,6 +86,8 @@ class Fifos:
     tx_head: int = 0
     tx_empty: int = 1
     rx_full: int = 0
+    tx_sum: int = 0         # the next bit of the checksum, from the CRC units
+    rx_sum: int = 0
 
 
 @dataclass
@@ -95,6 +100,10 @@ class Actions:
     crc_init_tx: int = 0
     crc_init_rx: int = 0
     resync: int = 0
+    tx_sum: int = 0             # a bit of the checksum was used
+    rx_sum: int = 0
+    keep: int = 0               # bit 0 for what was sent, bit 1 for what was received
+    undo: int = 0
     events: int = 0             # flags raised in this clock: reflex, collision, error, IRQ
 
 
@@ -264,6 +273,10 @@ class Engine:
             true = pick(s.tx_cnt == 0, 1, 0)
         elif cond == 10:
             true = s.doorbell
+        elif cond == 11:
+            true, s.late = s.late, 0            # asking clears it
+        elif cond == 12:
+            true = s.bad_sum
         else:
             true = 0
         s.pc = pick(true ^ bit(instr, 12), instr & 63, self.next_pc())
@@ -306,17 +319,21 @@ class Engine:
             s.pc = self.next_pc()
             return
         # the next data bit, through the coder
+        checksum = instr & 1
         if s.half == 0:
-            if bit(cfg.shift, 10) and s.tx_cnt == 0:
+            if bit(cfg.shift, 10) & (checksum ^ 1) and s.tx_cnt == 0:
                 if fifo.tx_empty:
                     self.stalled()
+                    s.starved = 1
                     s.delay = 0             # starved: the same instruction again at the next tick
                     return
                 act.tx_pop = 1
+                act.events = act.events | (s.starved << 4)
+                s.late, s.starved = s.late | s.starved, 0
                 s.tsr, s.tx_cnt = tx_word(cfg, fifo.tx_head), threshold(field_(cfg.shift, 0, 4))
             if self.fixes:
                 s.tx_wait, s.tx_timed = pick(s.tx_seen, self.gaps[0], s.tx_wait), s.tx_timed | s.tx_seen
-            data = pick(bit(cfg.shift, 8), s.tsr & 1, s.tsr >> 15)
+            data = pick(checksum, fifo.tx_sum, pick(bit(cfg.shift, 8), s.tsr & 1, s.tsr >> 15))
             ones_only = bit(cfg.code, 7)
             limit = field_(cfg.code, 4, 3) + 1
             stuffed = bit(cfg.code, 8) & pick(s.tx_run == limit, 1, 0)
@@ -350,6 +367,10 @@ class Engine:
         if stuffed:
             if self.fixes:
                 s.delay = pick(s.tx_timed, s.tx_wait, s.delay)
+            return
+        if checksum:                                    # the shift register stays as it is
+            act.tx_sum = 1
+            s.pc = self.next_pc()
             return
         act.tx_crc = (bit(instr, 3), b)
         s.tsr = pick(bit(cfg.shift, 8), s.tsr >> 1, (s.tsr << 1) & 0xFFFF)
@@ -398,6 +419,11 @@ class Engine:
                 if self.fixes:
                     s.delay = pick(s.rx_timed, s.rx_wait, s.delay)
                 return
+        if instr & 1:                                   # a bit of the checksum: compared, not stored
+            act.rx_sum = 1
+            s.bad_sum = s.bad_sum | (b ^ fifo.rx_sum)
+            s.pc = self.next_pc()
+            return
         # a data bit
         s.rsr = pick(bit(cfg.shift, 9), (s.rsr >> 1) | (b << 15), ((s.rsr << 1) | b) & 0xFFFF)
         s.rx_cnt = pick(s.rx_cnt == 31, 31, s.rx_cnt + 1)
@@ -474,11 +500,17 @@ class Engine:
                 s.rx_cnt = s.rsr = s.rx_run = 0
         elif sub == 4:                                  # CRC init
             act.crc_init_tx, act.crc_init_rx = bit(a, 0), bit(a, 1)
+            s.bad_sum = s.bad_sum & (bit(a, 1) ^ 1)
         elif sub == 5:                                  # MODE
             cfg.code = (cfg.code & (0xFFFF ^ 0x300)) | ((a & 3) << 8)
             s.tx_run = s.rx_run = 0
         elif sub == 6:                                  # HALT
             s.run = 0
+        elif sub == 8:                                  # KEEP
+            act.keep = a & 3
+        elif sub == 9:                                  # UNDO
+            act.undo = a & 3
+            s.tx_cnt, s.rx_cnt = pick(bit(a, 0), 0, s.tx_cnt), pick(bit(a, 1), 0, s.rx_cnt)
         s.pc = self.next_pc()
 
     # -- registers -----------------------------------------------------------------------------
@@ -487,7 +519,7 @@ class Engine:
         s.run, s.pc, s.delay, s.half = 1, self.cfg.start, 0, 0
         s.div, s.frac = 1, 0
         s.tx_cnt = s.rx_cnt = s.tx_run = s.rx_run = 0
-        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = 0
+        s.tx_seen = s.rx_seen = s.tx_timed = s.rx_timed = s.starved = 0
 
     def write(self, addr, v, events):
         """A register write; it wins over what the program does to the same register in that clock, except
@@ -521,6 +553,7 @@ class Engine:
             s.collision = (s.collision & (bit(v, 1) ^ 1)) | bit(events, 1)
             s.error = (s.error & (bit(v, 2) ^ 1)) | bit(events, 2)
             s.irq = (s.irq & (bit(v, 3) ^ 1)) | bit(events, 3)
+            s.late = (s.late & (bit(v, 4) ^ 1)) | bit(events, 4)
             s.doorbell = (s.doorbell | bit(v, 8)) & (bit(v, 9) ^ 1)
         elif addr == 15:
             s.lanes = v & 15
@@ -567,13 +600,13 @@ class Engine:
         if addr == 11:
             return (flags | (s.run << 4) | (pick(rx_level != 0, 1, 0) << 5)
                     | (pick(tx_level == FIFO_DEPTH, 1, 0) << 6) | (s.doorbell << 7)
-                    | (tx_level << 8) | (rx_level << 11))
+                    | (tx_level << 8) | (rx_level << 11) | (s.late << 14))
         if addr == 12:
             return tx_level
         if addr == 13:
             return rx_head
         if addr == 14:
-            return flags | (s.doorbell << 9)
+            return flags | (s.late << 4) | (s.doorbell << 9)
         if addr == 15:
             return s.pc | (s.x << 8)
         for i in range(4):

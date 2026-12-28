@@ -11,17 +11,19 @@ from lib.sym import Sym, pick
 from model import chip as C
 from model.engine import bit
 
-FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v",
+FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_learn.v",
          "braavos_host_spi.v", "braavos_store.v", "sram_bb.v"]
 MEMORIES = ["braavos_store", "RM_IHPSG13_1P_512x16_c2_bm_bist"]
-BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi"]
+BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi", "braavos_feeder"]
 TOP = "tt_um_lucasew0_braavos"
 
 REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be_run", byte_reset="be_rst_req",
             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
             from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
-            by_byte1="rd_by_be1", by_byte2="rd_by_be2", value1="rd_q1", value2="rd_q2")
+            ui_early="ui_h1", uio_early="uio_h1", twin_on="tw_on", twin_hold="tw_hold", twin_new="tw_new", twin_differ="tw_bad",
+            twin_read="tw_rd", twin_reading="tw_rd_on",
+            by_byte1="rd_by_be1", by_byte2="rd_by_be2", by_feeder1="rd_by_f1", by_feeder2="rd_by_f2", value1="rd_q1", value2="rd_q2")
 
 _cache = {}
 
@@ -29,7 +31,7 @@ _cache = {}
 def load(src, cut):
     if (src, len(cut)) not in _cache:
         if "braavos_bit_engine" in cut:
-            _cache[src, len(cut)] = pins.chip(src, FILES, TOP, cut)
+            _cache[src, len(cut)] = pins.chip(src, [f for f in FILES if os.path.exists(os.path.join(src, f))], TOP, cut)
         else:                                                   # whole chip: half-clock pins in any setting
             files = [os.path.join(src, f) for f in FILES + [pins.PIN]]
             _cache[src, len(cut)] = Rtl([f for f in files if os.path.exists(f)], TOP, cut=cut)
@@ -47,8 +49,12 @@ def glue(src, lo, hi):
     i, o = {n: Sym(v) for n, v in r.inputs.items()}, r.outputs
     eng = lambda k, p: i[f"g_eng_{k}_.u_eng.{p}"]
     ca = lambda n: z3.Extract(7, 0, r.inputs[n])
-    addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), ca("u_be.bus_addr"))
-    assume = [r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)]
+    addr = z3.If(r.inputs["u_host.bus_req"] == 1, ca("u_host.bus_addr"), z3.If(r.inputs["u_be.bus_req"] == 1, ca("u_be.bus_addr"), ca("u_feed.bus_addr")))
+    fed = r.inputs["u_feed.bus_addr"]           # what the feeder promises (feeder: only clocks nobody wants, prove/feeder.py)
+    queue = z3.And(fed & 0xFF9E == 0x800C)
+    assume = [z3.Implies(r.inputs["u_feed.look_req"] == 1, z3.And(r.outputs["u_feed.bus_free"] == 1, r.inputs["u_feed.bus_req"] == 0)),
+              z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
+              r.state["rst"] == 0, r.state["ui_n"] == r.state["ui_s1"], r.state["uio_n"] == r.state["uio_s1"], z3.UGE(addr, lo), z3.ULE(addr, hi)]
 
     class Blocks:
         engine_read = staticmethod(lambda k, a: C.choose([eng(x, "csr_rdata") for x in range(4)], k))
@@ -56,34 +62,47 @@ def glue(src, lo, hi):
         crc_read = staticmethod(lambda k, a: i[f"u_crc{k}.csr_rdata"])
         mailbox_head = staticmethod(lambda by_host: pick(by_host, i["u_b2h.rdata"], i["u_h2b.rdata"]))
         mailbox_levels = staticmethod(lambda: (i["u_h2b.level"], i["u_b2h.level"]))
+        feeder_read = staticmethod(lambda a: i["u_feed.csr_rdata"])
         byte_pc = staticmethod(lambda: i["u_be.pc_o"])
     for f in ("u_h2b", "u_b2h"):
         assume.append((r.inputs[f + ".empty"] == 1) == (r.inputs[f + ".level"] == 0))
 
     def run():
         g = C.Glue(**{f: Sym(r.state[v]) for f, v in REGS.items()},
-                   pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)])
+                   pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)],
+                   guard=[Sym(r.state[f"grd_{k}_"]) for k in range(4)], guard_lanes=[Sym(r.state[f"grd_l_{k}_"]) for k in range(4)],
+                   guard_on=[bit(Sym(r.state["grd_on"]), k) for k in range(4)], guard_go=[bit(Sym(r.state["grd_go"]), k) for k in range(4)],
+                   twin_why=[Sym(r.state[f"tw_why_{p}_"]) for p in range(2)])
         host, byte = Port(), Port()
         for f, v in (("req", "bus_req"), ("we", "bus_we"), ("addr", "bus_addr"), ("data", "bus_wdata")):
             setattr(host, f, i["u_host." + v])
             setattr(byte, f, i["u_be." + v])
         host.spec = i["u_host.bus_spec"]
-        out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") for k in range(4)])
-        b = g.bus(host, byte)
+        out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") & (g.held(k) ^ 15) for k in range(4)])
+        b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata", "look_req", "look_addr")])
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
         is_ = lambda x, y: pick(x == y, 1, 0)
         data = g.read_data(i["sram.A_DOUT"])
         any_ = lambda name: pick(sum(eng(k, name) << k for k in range(4)) != 0, 1, 0)
         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
-                  | ((i["u_h2b.empty"] ^ 1) << 5) | (any_("irq") << 6) | (is_(g.timer, 0xFFFF) << 7))
+                  | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"] | pick(g.twin_differ != 0, 1, 0)) << 6) | (is_(g.timer, 0xFFFF) << 7))
         box = is_(a, C.MAILBOX)
         out_pairs = [
             ("uo_out", uo | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
             ("uio_out", out, o["uio_out"]), ("uio_oe", oe, o["uio_oe"]),
             ("host sck", bit(g.ui2, 7), o["u_host.sck"]), ("host csn", bit(g.ui2, 6), o["u_host.csn"]),
             ("host mosi", bit(g.ui2, 5), o["u_host.mosi"]),
-            ("host valid", g.read2 & (g.by_byte2 ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
+            ("host valid", g.read2 & ((g.by_byte2 | g.by_feeder2) ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
             ("byte valid", g.read2 & g.by_byte2, o["u_be.bus_rvalid"]), ("byte data", data, o["u_be.bus_rdata"]),
+            ("feeder valid", g.read2 & g.by_feeder2, o["u_feed.bus_rvalid"]), ("feeder data", data, o["u_feed.bus_rdata"]),
+            ("feeder free", (host.req | byte.req) ^ 1, o["u_feed.bus_free"]),
+            ("feeder look free", (host.req | byte.req) ^ 1, o["u_feed.look_free"]),
+            ("feeder space", sum(eng(k, "tx_space") << k for k in range(4)), o["u_feed.tx_space"]),
+            ("feeder avail", sum(eng(k, "rx_avail") << k for k in range(4)), o["u_feed.rx_avail"]),
+            ("feeder we", wr & is_(a >> 4, C.FEEDER >> 4), o["u_feed.csr_we"]), ("feeder reg", a & 15, o["u_feed.csr_addr"]),
+            ("feeder wdata", b.data, o["u_feed.csr_wdata"]), ("feeder heads", sum(eng(k, "rx_head") << 9 * k for k in range(4)), o["u_feed.rx_head"]),
+            *((f"feeder {n}", sum(eng(k, n) << w * k for k in range(4)), o[f"u_feed.{n}"]) for n, w in
+              (("tx_keep", 1), ("rx_keep", 1), ("tx_undo", 1), ("rx_undo", 1), ("tx_level", 3), ("rx_level", 3))),
             ("byte grant", byte.req & (host.req ^ 1), o["u_be.bus_gnt"]), ("byte run", g.byte_run, o["u_be.run"]),
             ("byte reset", g.byte_reset, o["u_be.rst"]), ("events", events, o["u_be.events"]),
             ("to_byte push", wr & box & b.by_host, o["u_h2b.push"]), ("to_byte pop", rd & box & (b.by_host ^ 1), o["u_h2b.pop"]),
@@ -93,15 +112,21 @@ def glue(src, lo, hi):
             ("ram read", g.ram_write ^ 1, o["sram.A_REN"]), ("ram addr", g.ram_addr, o["sram.A_ADDR"]),
             ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"])]
         for k in range(4):
-            e, mine = f"g_eng_{k}_.u_eng.", is_(a >> 5, k)
+            e, at = f"g_eng_{k}_.u_eng.", g.answers_to(k)
+            mine = is_(a >> 5, at)
             running = eng(k, "running")
             out_pairs += [
                 (e + "lane_in", g.lanes(eng(k, "lane_in_sel"), uo), o[e + "lane_in"]),
                 (e + "instr", i[f"g_store_{k}_.u_store.rdata"], o[e + "instr"]),
                 (e + "csr_we", wr & mine, o[e + "csr_we"]), (e + "csr_re", rd & mine, o[e + "csr_re"]),
                 (e + "csr_addr", a & 31, o[e + "csr_addr"]), (e + "csr_wdata", b.data, o[e + "csr_wdata"]),
-                (e + "g_start", (g.g_start >> k) & 1, o[e + "g_start"]), (e + "g_stop", (g.g_stop >> k) & 1, o[e + "g_stop"]),
-                (f"store {k} we", b.writes_program(k), o[f"g_store_{k}_.u_store.we"]),
+                (e + "g_start", g.starts(k), o[e + "g_start"]), (e + "g_stop", (g.g_stop >> at) & 1, o[e + "g_stop"]),
+                (e + "rst", g.twin_reset(k), o[e + "rst"]),
+                (e + "rx_take", i["u_feed.rx_take"] >> at & 1, o[e + "rx_take"]), (e + "tx_clear", i["u_feed.tx_clear"] >> at & 1, o[e + "tx_clear"]),
+                (e + "tx_put", i["u_feed.tx_put"] >> at & 1, o[e + "tx_put"]), (e + "tx_answer", data, o[e + "tx_answer"]),
+                (e + "tx_sum", (i["u_crc0.tx_sum"] | i["u_crc1.tx_sum"]) >> at & 1, o[e + "tx_sum"]),
+                (e + "rx_sum", (i["u_crc0.rx_sum"] | i["u_crc1.rx_sum"]) >> at & 1, o[e + "rx_sum"]),
+                (f"store {k} we", b.writes_program(at), o[f"g_store_{k}_.u_store.we"]),
                 (f"store {k} waddr", b.addr & 31, o[f"g_store_{k}_.u_store.waddr"]),
                 (f"store {k} wdata", b.data, o[f"g_store_{k}_.u_store.wdata"]),
                 (f"store {k} raddr", pick(running, eng(k, "pc_o") & 31, g.store_addr & 31), o[f"g_store_{k}_.u_store.raddr"])]
@@ -110,25 +135,80 @@ def glue(src, lo, hi):
             out_pairs += [(c + "csr_we", wr & is_(a >> 3, (C.CRC0, C.CRC1)[k] >> 3), o[c + "csr_we"]),
                           (c + "csr_addr", a & 7, o[c + "csr_addr"]), (c + "csr_wdata", b.data, o[c + "csr_wdata"])]
             for p, q in (("tx_v", "tx_crc_v"), ("tx_bit", "tx_crc_bit"), ("rx_v", "rx_crc_v"), ("rx_bit", "rx_crc_bit"),
-                         ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx")):
+                         ("init_tx", "crc_init_tx"), ("init_rx", "crc_init_rx"),
+                         ("tx_sum_v", "tx_sum_v"), ("rx_sum_v", "rx_sum_v")):
                 out_pairs.append((c + p, sum(eng(k2, q) << k2 for k2 in range(4)), o[c + p]))
         word = C.choose([i[f"g_store_{k}_.u_store.rdata"] for k in range(4)], g.store_addr >> 5)
-        g.clock(i["ui_in"], i["uio_in"], b, g.read_register(b, Blocks), word, i["u_be.halted"])
+        joined = lambda parts: sum(v << sum(w for _, w in parts[:n]) for n, (v, w) in enumerate(parts))
+        rest = lambda k: joined([(eng(k, n), w) for n, w in (("pc_o", 6), *((n, 1) for n in (
+            "running", "irq", "rx_avail", "tx_space", "tx_crc_v", "rx_crc_v", "crc_init_tx", "crc_init_rx", "tx_sum_v", "rx_sum_v",
+            "tx_keep", "rx_keep", "tx_undo", "rx_undo")), ("tx_level", 3), ("rx_level", 3))]
+            + [(eng(k, d + "_crc_v") & eng(k, d + "_crc_bit"), 1) for d in ("tx", "rx")] + [(pick(eng(k, "rx_avail"), eng(k, "rx_head"), 0), 9)])
+        shown = lambda k: joined([(eng(k, n), w) for n, w in (("lane_out", 4), ("lane_oe", 4), ("lane_in_sel", 20))])
+        register = g.read_register(b, Blocks)
+        g.watch(uo, [eng(k, "running") for k in range(4)])
+        g.compare(b, [(shown(k), rest(k), eng(k, "csr_rdata"), eng(k, "rx_avail")) for k in range(4)])
+        g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"])
         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
         return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in REGS.items()]
+                + [(f"twin_why{p}", g.twin_why[p], r.next[f"tw_why_{p}_"]) for p in range(2)]
+                + [(f"guard{k}", g.guard[k], r.next[f"grd_{k}_"]) for k in range(4)] + [(f"guard_lanes{k}", g.guard_lanes[k], r.next[f"grd_l_{k}_"]) for k in range(4)]
+                + [(f, sum(v << k for k, v in enumerate(getattr(g, f))), r.next[n]) for f, n in (("guard_on", "grd_on"), ("guard_go", "grd_go"))]
                 + [(f"pinsel{p}", g.pinsel[p], r.next[f"pinsel_{p}_"]) for p in range(C.PINS)])
     return check_paths(run, assume)
 
 
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
-    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"}
+    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "twin_read"}
     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
-                 + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
+                 + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
+                 + [at[f"grd_{k}_"] == 0 for k in range(4)] + [at["grd_on"] == 0]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
-                    ["u_be", "u_host", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+                    ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+    return 0
+
+
+def low(src):
+    """A lane is driven low where it is enabled and its level is 0, and it is heard the way it is driven. run_store
+    is running, by a flop of its own that is always the opposite of run."""
+    r = pins.engine(src, cut=["braavos_fifo"])
+    o, opposite = r.outputs, lambda at: at["halt_s"] == ~at["run"]
+    valid(opposite({n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}))
+    valid(z3.And(opposite(r.next), o["run_store"] == o["running"]), [opposite(r.state)])
+    valid(z3.And([o["lane_low"] == o["lane_oe"] & ~o["lane_out"]] + [o["loop_" + n] == o["lane_" + n] for n in ("out", "oe")]))
+    return 0
+
+
+def twins(src):
+    """Copies get the same as their originals on every input, so two that agree go on agreeing; whatever then
+    leaves one and not the other is noticed; and a pair in reset has let go of its pins a clock later."""
+    r = load(src, BLOCKS + MEMORIES)
+    for a, b in ((0, 1), (2, 3)):
+        on, old, new = (z3.Extract(a // 2, a // 2, r.state[n]) for n in ("tw_on", "tw_bad", "tw_new"))
+        e = lambda k: f"g_eng_{k}_.u_eng."
+        store = lambda k: f"g_store_{k}_.u_store."
+        answers = [n[len(e(a)):] for n in r.inputs if n.startswith(e(a))]
+        asked = [n[len(e(a)):] for n in r.outputs if n.startswith(e(a))]
+        assert len(answers) > 10 and len(asked) > 8
+        same = [r.inputs[e(a) + n] == r.inputs[e(b) + n] for n in answers] + [r.inputs[store(a) + "rdata"] == r.inputs[store(b) + "rdata"]]
+        assume = [on == 1, r.state["rst"] == 0]
+        valid(z3.And([r.outputs[e(a) + n] == r.outputs[e(b) + n] for n in asked]
+                     + [r.outputs[store(a) + n] == r.outputs[store(b) + n] for n in ("we", "waddr", "wdata", "raddr")]), assume + same)
+        bad = z3.Extract(a // 2, a // 2, r.next["tw_bad"])
+        reading = z3.Extract(a // 2, a // 2, r.state["tw_rd_on"])
+        valid(bad == 0, assume + same + [old == 0, z3.Or(reading == 0, r.state["rd_q1"] == r.state["tw_rd"])])
+        # and that last condition holds again on the next clock
+        valid(z3.Or(z3.Extract(a // 2, a // 2, r.next["tw_rd_on"]) == 0, r.next["rd_q1"] == r.next["tw_rd"]), assume + same)
+        for n in ("lane_out", "lane_oe", "pc_o", "running", "irq", "rx_avail", "tx_space", "tx_crc_v", "rx_crc_v", "crc_init_tx", "crc_init_rx",
+                  "lane_in_sel", "tx_level", "rx_level", "tx_sum_v", "rx_sum_v", "tx_keep", "rx_keep", "tx_undo", "rx_undo"):
+            valid(bad == 1, assume + [new == 0, r.inputs[e(a) + n] != r.inputs[e(b) + n]])
+        whole = load(src, MEMORIES)
+        held = [z3.Extract(a // 2, a // 2, whole.state[n]) == 1 for n in ("tw_bad", "tw_hold")]
+        for k in (a, b):
+            valid(z3.And(whole.next[e(k) + "cfg_lane"] == 0, whole.next[e(k) + "run"] == 0, whole.next[e(k) + "lane_val"] == 15), held)
     return 0
 
 
@@ -151,4 +231,6 @@ def open_drain(src):
 def jobs(src):
     return ([(f"top level wiring, registers {lo:#x}-{hi:#x}", glue, (src, lo, hi)) for lo, hi in
              ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xFF))]
-            + [("top level: reset", reset, (src,)), ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])
+            + [("top level: reset", reset, (src,)), ("an engine's copies of its pins agree", low, (src,)),
+               ("twins stay equal, and a difference is noticed", twins, (src,)),
+               ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])

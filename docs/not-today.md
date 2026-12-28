@@ -75,6 +75,8 @@ In half of the jobs the computer ends some readings with the STOP, or begins ane
 acknowledge. Recordings of real buses show controllers that do this.
 
 - 210 random jobs without a failure on the four chips, all with such a computer: nothing restarted, nothing different.
+- v0.3.7 of the VLIW chip has the same Verilog as v0.3.5. Run again with its own assembler: 640 random failures, 240 double
+  ones and 40 jobs without a failure, nothing noticed.
 - Device away for longer than the chip is willing to wait, 160 times: the computer always gets an error, never a hang, and
   everything that was acknowledged is in the device in the end.
 - Motion sensor, broken 84 times while a simple program reads it (`demo.py`): without the chip all 84 failures reach the

@@ -882,7 +882,8 @@ the bus may write). Every device has its own pointer that moves on and wraps. Ro
 |---|---|---|
 | 400 to 600 kHz | 20 of 20 | 20 of 20 |
 | 700 kHz to 1 MHz | 20 of 20 | **0 of 20** |
-| 1.1 and 1.2 MHz | 20 of 20 | 0 of 20 |
+| 1.1 MHz | 200 of 200 | 0 of 20 |
+| 1.2 MHz | 188 of 200 | 0 of 20 |
 | 1.3 MHz | 0 of 20 | 0 of 20 |
 
 - **Random buses:** 600 of 600 right, half at 400 kHz and half at 1 MHz, 100 transactions each.
@@ -891,10 +892,40 @@ the bus may write). Every device has its own pointer that moves on and wraps. Ro
 - **Faults that harder traffic found** in our first versions, all fixed and with a test of their own. A controller that gives up in the middle of a read and begins anew was talked over; the first cure missed the case where that happens in the last bit of a byte (4 of 600 buses showed it).
   A byte that breaks off in its last bit got an acknowledge too many.
 - **And one in our own judge:** the first controller held the clock low for 740 ns at 1 MHz, the standard allows 500. The first program needed 550 ns to acknowledge a written byte, too long for that. Now the engine that answers does it alone, 117 ns after the clock falls.
-- **On a chip with fetch-ahead** (optional change 14, in the combined chip) the first version reached 1.5 MHz instead of 1.1 (100 of 100 buses, run by another thread with its own seeds, with the first controller).
+- **On a chip with fetch-ahead** (optional change 14, in the combined chip) it is right up to 1.4 MHz instead of 1.1 (100 of 100 buses each, run by another thread with its own seeds).
 - **Every instruction left out once:** 129 of 137 noticed. Of the other 8, one loads a value that is there already, and the rest do what a neighbour also does.
 
 **Not new, and what is.** Answering several addresses is common in microcontrollers: a second address register or a mask (STM32), a list in CircuitPython's I2CTarget; those that do it in software hold the clock meanwhile (CircuitPython says so; NXP's AN15087 plays three targets, one on each of three buses, and holds the clock too).
 Loading early is PROVE's. We have not found one that plays every address of a bus at 1 MHz without holding the clock, but the search was short and no first is claimed. In 380 saved READMEs of contest entries a keyword search found none.
 
 Limits: simulation, no real board; devices with registers of 8 bits and at most 32 of them; the whole bus shares 256 registers; no 10-bit addresses, no general call; a START inside the address or in an acknowledge is not noticed.
+
+### Are our test partners too kind? (Dec 28 2026) keep, 49-kind-partners.patch (after 48)
+
+**Idea.** The idea before this one (48) had a test controller that never used the shortest clock that I2C allows, and so it hid a fault. Are there more like it? A standard gives the *other end* of the wire limits too: how early, how late, how short, how skewed. A test that never goes there
+says nothing about it. So for each limit: what does the standard allow the other end, how far did our tests ever go, and how far can the chip go?
+
+**Built** (`verify/kind/`). 21 limits of the other end for Ethernet, USB, CAN, PS/2 and I2C. For each one a run on the chip in which one value goes from kind to unkind and everything else stays, 20 runs a value (`python kind/kind.py`, 5 min).
+
+| the other end | allowed | worst in our tests | the chip |
+|---|---|---|---|
+| **Ethernet: edges early or late** | 13.5 ns | 3 ns | **right up to 8 ns**, 19 of 20 at 9, 6 of 20 at 13.5 |
+| **USB: both wires low while they change places** | 210 ns | 0 | **wrong from 60 ns on; now right up to 300** |
+| USB: both wires low at the end of a packet | 670 ns are enough | 1333 ns | right from 500 ns on |
+| Ethernet: rest between two frames | 4.7 us | 350 us | right down to 2 us |
+| Ethernet and USB: clock off by | 200 ppm, 1.5 % | the same | 2 % and 4 % |
+| USB: rest between two packets | 2 bits | 3 bits | right with 1 bit |
+| CAN: rest between two frames | 2 bits | 3 bits | right with 2 |
+| PS/2: clock low and high for | 30 to 50 us | 31 us | 5 to 80 us |
+| I2C sample: clock low, high for | 1300, 600 ns | 1333, 1000 ns | 300, 60 ns |
+
+- **The USB fault, repaired.** A low-speed driver changes slowly, and USB 2.0 lets both wires be low for up to 210 ns meanwhile; a receiver must not take that for the end of the packet. Our program (`USB_EOP` in `test/test_usb_ls.py`) looked once. From 60 ns on the USB mouse was dead: no answer to the first
+  request in 5 of 5 tries. Now it looks again after 250 ns. The mouse works with 210 ns, the answers still come within 6.5 bits, and `test/` has the new cases. The chip is not to blame and not changed. On a real board this would probably have looked like a chip that doesn't do USB.
+- **The Ethernet limit stays.** With 60 MHz half a bit is three clocks. We simulated receivers that average the clock over many edges, in place of starting again at each one (Python; the same simulation of our present receiver fails where the chip does). They help with clocks that are off, but none was right in all of 60
+  runs at 11 or 13.5 ns, not even with two samples a clock. So: Ethernet receive needs a line with edges within 8 ns (7 is what we tried with the clocks 200 ppm apart). `test_kind.py` holds this figure.
+- **Control.** The old USB program put back is noticed at 100 ns and not at 0 or 30, as the old tests were.
+
+**Not new, and what is.** That tests must go to the limits is common knowledge; interoperability labs do it to finished devices (our Ethernet figure is from the test suite of the University of New Hampshire), and commercial memory models count which timings a test bench has used (Synopsys). What we have not seen in other
+entries, by keyword search only, is the table that puts the three figures side by side and measures the tests, not the chip.
+
+Limits: our reading of the standards, one value at a time (Ethernet has one run with three together); SWD, JTAG and SPI are not in it, because they give the other end few limits of its own; UART has its own test with random senders.

@@ -78,6 +78,23 @@ wrong subtraction in the byte-engine or a counter that steps by two. And a mista
 invisible to both. The fuzz test was strengthened twice during this work after breaks that it missed, and the missed ones
 were then tried again, which flatters its score a little.
 
+On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`, 1950 possible breaks): one of the 48 changed nothing.
+
+| Checks | Caught | Score |
+|---|---|---|
+| The chip's first 8 tests | 19 of 47 | 40 % |
+| Fuzzing against the golden model | 36 of 47 | 77 % |
+| Every pair of situations in an engine | 13 of 47 | 28 % |
+| `undo/` | 30 of 47 | 64 % |
+| `lookup/`, `twin/`, `feeder/` | 21, 21 and 23 of 47 | 45, 45 and 49 % |
+| Proofs | 46 of 47 | 98 % |
+
+- **The one that everything let pass was a real gap:** the half-clock input on an inverted line. Model and proofs hold the half-clock pins off,
+  and no test had an inverted line there. The chip is right. `test/test_half_in.py` now tries it and refuses the broken chip. So the
+  proofs do not speak for the half-clock pins.
+- In the run the proofs caught 45. One break in a copied flop is refused by a proof that the run had not been told to use for that file
+  ("an engine's copies of its pins agree"); the list in `mutate/braavos.toml` now names it.
+
 ## Using this for another chip
 
 `lib/` knows nothing about BRAAVOS. `Rtl(files, top)` gives a module as functions, `check_paths` compares it with a Python

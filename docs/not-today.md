@@ -59,16 +59,27 @@ the device at random moments, up to three times per job, in seven ways: no power
 SCL, hangs, needs three restarts, holds SDA again after the restart. The computer must see exactly the same bytes as
 with a device that never fails, and the device must end with the same registers. An independent model gives the answer.
 
-Results so far (a longer run is going on, its numbers will replace these):
+Results with the finished program, on jobs that were not used while it was written:
 
-- Random jobs: 1,020 broken runs on the VLIW chip. Two differed. One was a wrong setting in the test (the canary's value was
-  by chance the same as the register's value after power-up), one a mistake in the program, see below.
-- A second failure while the chip is busy with the first, aimed at the last moments of the rescue: 408 runs, none differs.
-- Two I2C cores written by somebody else (Forencich's `i2c_master` and `i2c_slave`) with the chip between them: 8 of 8.
-- Device away for longer than the chip is willing to wait: 128 runs. The computer always gets an error, never a hang, and
+| test | failures | noticed by the computer |
+|---|---|---|
+| random jobs, combined chip | 960 | 0 |
+| random jobs, half-clock chip | 960 | 0 |
+| random jobs, v0.1 | 960 | 0 |
+| random jobs, VLIW v0.3.5 | 960 | 0 |
+| a second failure while the chip is busy with the first, mostly in the last moments of the rescue (combined, VLIW) | 960 | 0 |
+| two I2C cores written by somebody else (Forencich's `i2c_master` and `i2c_slave`), the chip between them | 36 | 0 |
+
+- 60 random jobs without a failure: nothing restarted, nothing different.
+- Device away for longer than the chip is willing to wait, 240 times: the computer always gets an error, never a hang, and
   everything that was acknowledged is in the device in the end.
 - Motion sensor, broken 84 times while a simple program reads it (`demo.py`): without the chip all 84 failures reach the
   program, and 408 of 1,008 readings are lost or wrong. With the chip: 0 and 0.
+- 13 versions of the program broken on purpose (`mutants.py`): the tests notice 12. The last one leaves out a check that a
+  later one repeats, which nobody outside can see. One of the 12 was found only after a test was added for it.
+
+The first round of these tests, before the last corrections, had 3 differences in 3,840 failures: one wrong setting in the
+test (the canary's value was by chance the same as the register's value after power-up) and two mistakes in the program.
 
 To repeat it: `cd verify/nottoday; python3 demo.py; python3 campaign.py random 0 40; python3 mutants.py`, and after
 `verify/cores/fetch.sh` also `python3 outside.py`. `test/test_nottoday.py` is the short version in the chip's own tests.

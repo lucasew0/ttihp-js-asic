@@ -145,6 +145,8 @@ def rx_word(cfg, rsr, count):
 
 
 class Engine:
+    extras = True           # checksum bits, KEEP and UNDO; a chip without them ignores those instruction bits
+
     def __init__(self, fixes=False, cfg=None, state=None, half_pins=False):
         self.fixes, self.half_pins = fixes, half_pins
         self.cfg = cfg or Config()
@@ -641,6 +643,8 @@ class Engine:
     # -- one clock -----------------------------------------------------------------------------
     def step(self, instr, wires, fifo, we=0, addr=0, data=0, g_start=0, g_stop=0, earlier=0):
         """`earlier`: the wires half a clock before."""
+        if not self.extras:
+            instr = without_extras(instr)
         lin, lin_h = self.lane_in(wires), self.lane_in(earlier)
         # On half clocks IN reads a clock back, or half a clock where the tick was due in the second half
         sample = pick(self.cfg.half_in, pick(self.s.frac >= 128, lin_h, self.s.lin_d), lin)
@@ -652,6 +656,13 @@ class Engine:
         if we:
             self.write(addr, data, act.events)
         return act
+
+
+def without_extras(instr):
+    op = instr >> 13
+    if op in (2, 3):
+        return instr & 0xFFFE
+    return instr | 0xF0 if op == 6 and field_(instr, 4, 4) in (8, 9) else instr
 
 
 def count_run(ones_only, run, last, b):

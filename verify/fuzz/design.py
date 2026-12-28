@@ -17,6 +17,7 @@ SEARCH = int("SEARCH" in open(CHIP[5]).read())         # CRC1 can look for a fli
 
 AHEAD = int("input  wire        fast" in open(CHIP[4]).read())    # the byte-engine can fetch ahead
 HAS_TWINS = "tw_on" in open(CHIP[0]).read()
+EXTRAS = "tx_sum" in open(CHIP[1]).read()               # feeder, KEEP and UNDO, checksum bits in the engine
 
 # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
 # FUZZ_FIRST=1 stops at the first failure without looking for the smallest one (for mutation testing)

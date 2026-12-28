@@ -9,11 +9,13 @@ from hypothesis import strategies as st
 
 from braavos import regs as R
 from braavos.byteasm import assemble as basm
-from design import AHEAD, CHIP, ENGINE, HAS_TWINS, FIXES, SEARCH, TOP, examples
+from design import AHEAD, CHIP, ENGINE, EXTRAS, HAS_TWINS, FIXES, SEARCH, TOP, examples
 from lib.sim import Sim
 from model.chip import Chip
 from model.engine import Engine, Fifos
 from model.parts import Fifo
+
+Engine.extras = EXTRAS
 
 # ---------------------------------------------------------------------------------------------
 # What to try
@@ -78,7 +80,7 @@ def engine_actions(draw):
 def test_bit_engine(program, config, actions, loop):
     """`loop`: lanes that read back their own output, like a pin does."""
     s, m, tx, rx = Sim(ENGINE, "braavos_bit_engine"), Engine(FIXES), Fifo(), Fifo()
-    for n in ("csr_we", "csr_re", "csr_addr", "csr_wdata", "g_start", "g_stop", "instr", "lane_in", "tx_sum", "rx_sum"):
+    for n in ("csr_we", "csr_re", "csr_addr", "csr_wdata", "g_start", "g_stop", "instr", "lane_in") + (("tx_sum", "rx_sum") if EXTRAS else ("lrn_pop", "lrn_push", "lrn_flush", "lrn_wdata")):
         setattr(s, n, 0)
     s.rst = 1
     s.clock()
@@ -89,7 +91,9 @@ def test_bit_engine(program, config, actions, loop):
         level = (out & oe) | (oe ^ 15)
         wires = (wires & ~loop & 15) | (level & loop)
         instr = program[m.s.pc] if m.s.pc < len(program) else 0xE000
-        s.instr, s.lane_in, s.g_start, s.tx_sum, s.rx_sum = instr, wires, start, sums & 1, sums >> 1
+        s.instr, s.lane_in, s.g_start = instr, wires, start
+        if EXTRAS:
+            s.tx_sum, s.rx_sum = sums & 1, sums >> 1
         s.csr_we, s.csr_re = int(write is not None), int(pop and write is None)
         s.csr_addr, s.csr_wdata = write or (reading, 0)
         s.settle()
@@ -104,8 +108,9 @@ def test_bit_engine(program, config, actions, loop):
             v, b = getattr(act, name)
             assert getattr(s, name + "_v") == v and (not v or getattr(s, name + "_bit") == b), name
         assert (s.crc_init_tx, s.crc_init_rx) == (act.crc_init_tx, act.crc_init_rx)
-        assert (s.tx_sum_v, s.rx_sum_v) == (act.tx_sum, act.rx_sum), "checksum bit used"
-        assert (s.tx_keep | s.rx_keep << 1, s.tx_undo | s.rx_undo << 1) == (act.keep, act.undo), "keep, undo"
+        if EXTRAS:
+            assert (s.tx_sum_v, s.rx_sum_v) == (act.tx_sum, act.rx_sum), "checksum bit used"
+            assert (s.tx_keep | s.rx_keep << 1, s.tx_undo | s.rx_undo << 1) == (act.keep, act.undo), "keep, undo"
         tx.step(write is not None and write[0] == 12, write and write[1], act.tx_pop, act.undo & 1)
         rx.step(act.rx_push, act.rx_data, pop and write is None and reading == 13, act.undo >> 1)
         s.clock()
@@ -196,7 +201,7 @@ def byte_program(draw):
         if op in (4, 5):
             w = w & 0xE00 | draw(st.integers(0, 63))                        # [r0 + imm]
         elif op in (6, 7):
-            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8] + list(range(0xC0, 0xD0))))
+            port = draw(st.sampled_from([0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x2C, 0x2D, 0x90, 0x95, 0x97, 0xA7, 0xB0, 0xB1, 0xB2, 0xB8] + (list(range(0xC0, 0xD0)) if EXTRAS else [])))
             w = w & 0xE00 | port
         elif op == 8:
             w = draw(st.integers(0, 6)) << 8 | draw(st.integers(0, 2))      # short, forwards
@@ -250,7 +255,7 @@ def test_chip(b):
         p.write(R.SRAM_BASE, b["byte"])
     for k, v in b["guards"].items():
         p.write(R.glob(R.GUARD + k), [v])
-    for ch, (run, how, at, n) in b["feeder"].items():
+    for ch, (run, how, at, n) in b["feeder"].items() if EXTRAS else ():
         p.write(R.glob(0xC1 + 4 * ch), [at, n])
         p.write(R.glob(0xC0 + 4 * ch), [run | how])
     p.write(R.glob(R.G_CTRL), [(0x100 if b["byte"] else 0) | sum(1 << e for e in set(order))])
@@ -295,6 +300,97 @@ def test_memories(writes, half):
     for addr, words in writes:
         words = words[:size(addr) - addr]
         assert p.read(addr, len(words)) == [memory[addr + i] for i in range(len(words))]
+
+
+@st.composite
+def busy_board(draw):
+    """One engine whose words, messages and lanes really move, so that guards and feeder have something to do."""
+    timing = draw(st.integers(0, 1)) << 8
+    lanes = st.integers(0, 3)
+    sent = st.builds(lambda lane, side: 2 << 13 | timing | side << 11 | lane << 6, lanes, lanes)
+    level = st.builds(lambda lane, value: 2 << 13 | timing | lane << 6 | (2 + value) << 4, lanes, st.integers(0, 1))     # source 2: 1, 3: reflex
+    heard = st.builds(lambda a: 3 << 13 | timing | a, st.integers(0, 255))
+    ends = st.builds(lambda what, whose: 6 << 13 | what << 4 | whose, st.sampled_from([8, 8, 9, 9, 1, 2, 4]), st.integers(1, 3))
+    program = draw(st.lists(sent | heard | sent | heard | level | ends | bit_instruction(), min_size=4, max_size=12))
+    top = len(program) - 1
+    bits = draw(st.integers(1, 6)), draw(st.integers(1, 6))
+    settings_ = {R.E_WRAP: top, R.E_DIV_INT: draw(st.integers(0, 2)), R.E_LANECFG: draw(st.just(0x8888) | word.map(lambda v: v | 0x8888) | word),
+                 R.E_SHIFT: R.shift_cfg(*bits, *[draw(st.booleans()) for _ in range(2)])}
+    hold, ring = draw(st.sampled_from([0x2000, 0x2000, 0])), st.integers(0, 7).map(lambda n: n << 4)
+    at, count = st.integers(0, 511), st.integers(1, 40)
+    out = (hold | 0x80 | draw(st.sampled_from([0, 8])) | draw(ring), draw(at), draw(count))
+    into = (hold | 0x84 | draw(st.sampled_from([8, 8, 0])) | draw(ring), draw(at), draw(count))
+    if draw(st.integers(0, 3)) == 0:                                    # what is heard is an address
+        into = (0x480 | draw(st.sampled_from([0, 8])) | draw(ring), draw(at), draw(count))
+    pin = st.integers(16, 20) | st.integers(16, 20) | st.integers(0, 4)     # ui, or the engine's own pins
+    guard = draw(pin) | draw(st.integers(0, 1)) << 5 | 1 << 6 | draw(st.integers(0, 3)) << 7 | draw(st.integers(1, 15)) << 12
+    steps = draw(st.lists(st.tuples(st.integers(5, 80), st.integers(0, 31), st.integers(0, 255) | st.just(0),
+                                    st.sampled_from([0xB4, 0xC0, 0xC1, 0xC3, 0xC4, 0xC5, 0xC7] + [None] * 14)), min_size=4, max_size=20))
+    return dict(engine=draw(st.integers(0, 3)), program=program, settings=settings_, sources=draw(st.lists(pin, min_size=4, max_size=4)),
+                channels=(out, into), guard=guard, steps=steps, memory=draw(st.lists(word, min_size=8, max_size=8)))
+
+
+@given(busy_board())
+@settings(max_examples=examples(100))
+def test_parts(b):
+    """The parts that v0.1 does not have, in use: guards, the feeder with KEEP and UNDO, lookups."""
+    p, e = Pair(half=2), b["engine"]
+    p.write(R.BANK_BASE + 32 * e, b["program"])
+    for reg, v in b["settings"].items():
+        p.write(R.eng(e, reg), [v])
+    s = b["sources"]
+    p.write(R.eng(e, R.E_LANEIN0), [s[0] | s[1] << 8, s[2] | s[3] << 8])
+    p.write(R.glob(R.G_PINSEL), [R.pinsel(e, n) for n in range(4)])
+    p.write(R.glob(R.GUARD + e), [b["guard"]])
+    if EXTRAS:
+        for ch, (how, at, count) in enumerate(b["channels"]):
+            p.write(R.SRAM_BASE + at, b["memory"][:512 - at])
+            p.write(R.glob(0xC1 + 4 * ch), [at, count])
+            p.write(R.glob(0xC0 + 4 * ch), [how | e])
+    p.write(R.glob(R.G_CTRL), [1 << e])
+    for clocks, ui, low, seen in b["steps"]:
+        p.ui, p.low = ui, low
+        p.clock(n=clocks)
+        if not EXTRAS:
+            p.write(R.eng(e, R.E_TXFIFO), b["memory"][:1])
+        if seen:                                                        # compared on the pins, like all else
+            p.half = 4
+            p.read(R.glob(seen if seen != 0xB4 else R.GUARD + e), 1)
+            p.half = 2
+    p.write(R.glob(R.G_CTRL), [1 << e + 4])
+    p.half = 4
+    if EXTRAS:
+        for a in (0xC1, 0xC3, 0xC5, 0xC7):
+            p.read(R.glob(a), 1)
+        p.read(R.SRAM_BASE + b["channels"][1][1], min(12, 512 - b["channels"][1][1]))
+
+
+@given(st.integers(0, 3), st.lists(word, min_size=8, max_size=16), word, st.integers(0, 12), st.integers(2, 4))
+@settings(max_examples=examples(30))
+def test_two_writers(engine, words, first, wait, half):
+    """The byte-engine and the host fill the same program store at once, so that some of their writes fall on
+    neighbouring clocks. Each must land in its own word with its own data. At the end both write the same four words."""
+    p, base = Pair(half), R.BANK_BASE + 32 * engine
+    p.write(R.SRAM_BASE, basm(f"""
+        li   r1, {base}
+        li   r2, {first}
+again:  st   r2, [r1+0]
+        st   r2, [r1+1]
+        xor  r2, r1
+        st   r2, [r1+2]
+        st   r2, [r1+3]
+        addi r2, r2, 7
+        b    again
+""")[0])
+    p.write(R.glob(R.G_CTRL), [0x100])
+    p.clock(n=20 + wait)
+    p.write(base + 16, words)
+    p.write(base, words[:4])                                            # the same words: the later clock wins
+    p.write(R.glob(R.G_CTRL), [0x200])
+    p.clock(n=20)
+    p.half = 4
+    assert p.read(base + 16, len(words)) == words
+    p.read(base, 4)                                                     # the model knows what the byte-engine wrote
 
 
 if __name__ == "__main__":

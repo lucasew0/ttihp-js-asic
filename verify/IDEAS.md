@@ -1293,3 +1293,43 @@ is then written *over the program*. In simulation (`spike.py`): 116 addresses wi
 **Not new in parts:** symbolic execution of firmware (FIE, USENIX Security 2013; Inception 2018), proofs with loop statements (Floyd 1967), AWS's boot code checked with CBMC (2018), and a pipeline from a proof assistant to microcontrollers (arXiv 2606.02651), which proves the source and trusts the part that receives from the wire. We have not seen a contest entry that proves its *programs*. No first is claimed.
 
 Limits: harmless is not correct; a wrong answer to a message is the business of the other tests. The statements at the loop heads were written by hand. A flipped bit in the program (57) is outside. The step from the model to the Verilog is the proof of `prove/`, the bit-engines' program store is not part of that. "Any cable" and "never twice" are not done yet.
+
+### Chips that load and heal each other (Dec 28 2026) works, firmware only: 60-kin.patch (after 59)
+
+**Idea.** Every chip of this kind is helpless without a computer beside it: the memories are empty after power-up, and a bit that turns over stays wrong. But the port through which the computer loads a chip is plain SPI, and speaking plain SPI is what the chip is for. So one BRAAVOS can load another one. If what it loads is *itself*, the next one can do the same again.
+
+**What it does** (`verify/kin/`). A computer writes one block of SRAM into one chip. That chip looks for another one on four of its pins, finds it blank, writes the same block into it and starts it; the new chip looks for the next. Closed into a ring, no chip has a computer any more, and each writes the program of the one behind it again and again, about every 1.8 ms.
+Being born and being healed is one and the same thing: a neighbour that shows no sign of life is stopped, written and started, and one that is alive is only written. Nothing says "copy": a blank chip put into the ring at any time becomes one of them. All the while every chip does some work of its own, here a device that hears messages in one made-up protocol and answers in another.
+
+| | |
+|---|---|
+| wires between two chips | four, uio4 to uio7 to the host port; no change to the chip |
+| the image | 384 to 416 words: about 240 of code, the rest the programs and settings of three engines, the answers, and one sum for every 32 words |
+| a blank chip works after | about 2 ms if the one before it has just begun; 3 to 7 ms when put into a running ring; two of three at once 8 to 12 ms (67 of 67, the third made no mistake meanwhile) |
+| engines | one is the hand that reaches for the neighbour, two do the work, one is free |
+
+**The rule that makes it safe: nobody hands on what he has not checked.** A chip adds up 32 words before it writes them into the next chip, and if the sum is wrong it leaves them out; somebody has to heal it first. Without the rule a ring can be worse than no ring, because the mistake is copied as faithfully as the program. `walk.py` follows one word through every order of events, for 2 to 7 chips: with the rule, damage always ends as long as one chip still has the right word, and that last right copy can't be lost.
+Without it damage can go round for ever from three chips on, and the last right copy can be lost. The simulated chips do just that (below).
+
+**Any stored bit turned over**, each of 13,205 as likely as any other, at a random moment, while all chips of a ring of three work (`heal.py`, seeds d):
+
+| | flips | nothing noticed | well again | never |
+|---|---|---|---|---|
+| ring | 400 | 220 | 180 | **0** |
+| ring without the rule | 200 | 107 | 85 | 8 |
+| one chip alone | 200 | 98 | 5 | 97 (31 with wrong answers, 66 with damage that waits) |
+
+"Well again" means that all three answer right and all three programs are right again to the last bit. 81 wrong or missing answers in all 400 trials together, at most five messages until all was well.
+
+**Made-up protocols.** A ring of three, the first loaded by a computer, the second by the first, the third by the second; each hears a random protocol and answers in another one, four messages for each chip, while they go on writing each other's programs. 160 pairs with pulses of 40 to 1,000 ns: 156 right on all three chips; 160 pairs of 40 to 150 ns: 146. The others are at the limit of our bit-engine programs or of the strict judge and fail on the first chip just as often: of 1,280 messages each the first chip
+got 1,231 right, its copy 1,235, and the copy of the copy 1,230. With a clock of its own for each chip (0, 0.2 and 0.4 % slower, far more than crystals) 34 of 40 pairs, 158, 157 and 153 of 160 messages; copying was never disturbed, but the slowest chip's own speed uses up some of the judge's tolerance.
+
+**It did not work at once.** Of the first 263 flips six never healed, and each showed a weakness: a chip in an endless loop that still counted its heartbeat, so its neighbour thought it well (the sign of life now comes from the round itself); a counter of missing words beyond its range; a listener one bit out of step for good; the hand left two bits out of step by one damaged message (it now starts afresh for each); and the worst, a damaged chip whose loop never ended and which
+poured rubbish into its neighbour for ever (it now works out from the address itself where a copy ends, and never writes anywhere but from a place in the program to the same place). All five are tests now.
+
+**Rules for programs, from this round:** a heartbeat must come from the work that matters to others, not from the loop that is easiest to count; a loop's end must follow from where it is, not from a counter beside it; who writes into others needs bounds more than anybody else.
+
+**Not new in parts:** machines that copy themselves (von Neumann 1966; Embryonics, a hardware tissue whose cells copy their program, Mange and others), boot loaders that copy themselves into the next AVR, a device that restores the firmware of a peer (US 7,761,735, title only), FPGAs that repair their configuration memory by writing it again ("scrubbing"), self-stabilization (Dijkstra 1974). We have not seen a contest entry in which the chips need a computer only once. No first is claimed.
+
+Limits: simulation only, and in one computer: no real wires, no power-up noise. One flip at a time; two chips swapped for blank ones at once are fine, but if the same 32 words are wrong in every chip nobody can help. Within the ring every chip has the same program, and a new version loaded into one chip is healed away again, so all have to be stopped first. A chip that is started anew forgets what its work had in memory. The sum finds any single flipped bit, but not every
+combination. Four pins and one engine go into it. The ring heals from damage, not from an attacker: whoever reaches the wires can rewrite everything. The first chip still needs a computer once.

@@ -39,7 +39,7 @@ SAME = ("chip", "engine", "lines", "memories", "writers")
 KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}
 for c in ("twins", "flgt"):                              # these chips and their model are slower
     if c in CHIPS:
-        KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.6, 90, 180), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130)}
+        KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130)}
 KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
 # Every other batch is one of the longer tests, most of them on the newest chips
 ROUND = [k for other in [f"{c}-{k}" for k in SAME[1:] for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]

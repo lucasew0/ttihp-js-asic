@@ -11,7 +11,7 @@ from lib.sym import Sym, pick
 from model import chip as C
 from model.engine import bit
 
-FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v",
+FILES = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_learn.v",
          "braavos_host_spi.v", "braavos_store.v", "sram_bb.v"]
 MEMORIES = ["braavos_store", "RM_IHPSG13_1P_512x16_c2_bm_bist"]
 BLOCKS = ["braavos_bit_engine", "braavos_fifo", "braavos_byte_engine", "braavos_crc", "braavos_host_spi", "braavos_feeder"]

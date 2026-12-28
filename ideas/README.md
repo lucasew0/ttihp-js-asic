@@ -38,6 +38,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 47 | The translator that nobody wrote: a program learns two unknown devices, works out the go-between, and the chip plays it: no byte lost or doubled, also on a bad line, or a proof that it can't be done |
 | 48 | One program plays a whole bus of up to 112 I2C devices at 1 MHz without holding the clock: it loads the device while its address is still arriving (without that: 600 kHz) |
 | 50 | The chip feels what hangs on an I2C bus while others use it: it knows each device by how fast it answers, and notices a swapped one or a probe on the wires. Real recordings: no false alarm |
+| 52 | Two chips that never speak the same protocol twice: a shared key draws a new wire format for every message (960 of them), next to a false message. Somebody on the wires can listen, but what he sends doesn't arrive (97 to 99 %), and nothing of it was believed |
 
 ## Verification ideas we kept
 

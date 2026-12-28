@@ -994,3 +994,44 @@ decoders (October 2024) read the same samples. Control: one pulse of one line is
 **Not new, and what is.** Turning recordings into test signals is old (SynaptiCAD sells it), and sigrok tests its decoders with this collection. We have not found another chip entry that listens to it; no first is claimed.
 
 Limits: a recording knows only high and low at its sampling moments (0.1 to 100 MHz), no voltages. Only the first 4,000 changes of each recording are played, 300 to 1,000 on slow serial lines. The programs were told speed and format. They only listen: a recording can't answer, so sending is not tested here. The recordings are not in this repo.
+
+### Two chips that never speak the same protocol twice (Dec 28 2026) works, firmware only: 52-never-twice.patch (after 51)
+
+**Idea.** Everything this chip has spoken so far is written down somewhere, by a standard or by us an hour earlier. But a chip whose protocols are programs can also make one up, use it for a single message, and forget it. If both ends draw it from a shared key, somebody who clips on to the wires can still
+see everything, but he can't join in: he would have to know the *next* format, and nobody has seen that yet.
+
+**Built** (`verify/never/`), no chip change. Two chips, three wires, time cut into slots of 239 us that belong to them in turn. For every slot the byte-engine runs a small cipher (SPECK32/64, 1,300 clocks a block), draws a format from it, and writes the programs of two bit-engines. There are always two messages on
+the wires at once, one on a single wire and one on a pair; one is real, the other noise, and the key says which. A silent chip sends too, so nobody sees when there is something to say. The formats: serial with a start bit, pulse width, data with clock, a pulse on one wire for a one and on the other for a zero;
+any wires, any polarity, either order of the bits, eight speeds from 0.8 to 3.75 Mbit/s: 960 of them. A message holds a header, 16 bits of data (both encrypted) and a tag of 16 bits; what got lost is sent again. The slave follows the master's clock, and if it has heard nothing for 64 slots, it picks a slot in
+the future and waits there. All of it is 509 of the 512 words, and 55 more in the stores of the two idle engines.
+
+| | result |
+|---|---|
+| 150 links, random keys, crystals up to 200 ppm apart | every word arrived once and in order, both ways |
+| the same 12,473 slots for a strict reader written from the description, not from the firmware | 24,946 of 24,946 messages, real and false, to the clock (the slave's to one clock, it has its own crystal); all 960 formats came up |
+| wires disturbed for up to 20 us in every third slot | 100 of 100 links right |
+| both wires open for 10 to 1,000 slots | 40 of 40 go on, nothing lost or doubled: 2 to 3 slots after a short cut, 23 to 30 (7 ms) when the slave had gone to wait |
+| one bit of the slave's key turned round | 40 of 40: nothing arrives |
+
+**Somebody in the middle who knows everything but the key** (2,000 tries each; "arrived": the chip has read exactly the bits he wanted):
+
+| | arrived | believed | the same with one format for ever | and without a look at the tag |
+|---|---|---|---|---|
+| a message from up to 64 slots ago, played again | 17 | 0 | 2,000 arrive | 2,000 believed |
+| three words in a format of his own | 7 | 0 | 2,000 arrive | 2,000 believed |
+| the same words in two formats at once, the two that most listeners accept | 51 | 0 | | |
+| one bit of the real message turned round on its way | 2,000 | 0 | | 2,000 believed |
+
+So the format alone keeps out 97 to 99 % of what somebody sends in, without a single bit more on the wires. It is less than 960 formats suggest, because a receiver forgives: a clocked line may be slower than it thinks. It comes on top of the tag.
+
+**What it does not do.** It is no replacement for encryption and a tag, which is why it has both. Whoever records all three wires can work out format and bits of every message afterwards (500 of 500 slots), and what he gets then is encrypted. And whoever sits *in* the wires can learn the format from the first bits of a
+message and turn later ones round: that arrives every time, and only the tag stops it.
+
+**Were the tests strict enough?** Not at first. With every word of the program left out once (414), three kinds of mistake went unnoticed: a chip that didn't encrypt, a false message of nothing but zeros (which gives away the real one), and a slave that never followed the master's clock, because the runs were too short for
+the crystals to drift apart. The reader now checks both contents, and there are long runs with crystals 200 ppm apart. Now 380 of 414 are noticed; the other 34 don't matter (the start value of a timer that nobody is waiting for yet, a check that the tag repeats) or only make a lost slave come back a little later.
+
+**Not new, and what is.** Changing a protocol by a shared key is known for network packets ("protocol dialects": MPD, George Washington University 2021, bytes shuffled and packets split in software for FTP and MQTT), and Sandia patented changing the *addresses* on a serial bus (US 11,133,927). Another entry of this contest
+changes between known protocols at random while a second board finds out which one it is, without a key; that is a different aim. We have not found one where the wire format itself, timing, wires and code, is drawn anew for every message between two chips; it is what programmable pins make cheap. No first is claimed.
+
+Limits: simulation only. Slow, 33 kbit/s each way, because almost all the time goes into the cipher. SPECK32/64 and a tag of 16 bits are small, and the way they are put together (counter mode, then CBC-MAC with a second key) is textbook but reviewed by nobody. Slot numbers must never be used twice with the same key: they
+last 71 hours, and after a restart the host has to give a later number. Whoever jams the wires wins. Two chips only.

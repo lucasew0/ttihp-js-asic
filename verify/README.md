@@ -35,6 +35,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `cable/` | Two chips on four wires plugged in any order, some broken, touching or slow, or pulled while they talk: nothing may be lost | `python -m pytest cable`, `python cable/study.py` | 1.5 min, 2 min |
 | `paths/` | The rules of the link in `cable/` as a small model: every path it allows, and the model walking beside the two chips | `python -m pytest paths`, `python paths/rules.py`, `python paths/speeds.py`, `python paths/study.py` | 1.5 min, 5 s, 1 s, 2 min |
 | `radio/` | LoRa messages from an ordinary output pin, read by an independent LoRa receiver (gr-lora_sdr, see `radio/judge.py`) | `python -m pytest radio`, `python radio/study.py` | 1.5 min, 30 s |
+| `bruise/` | one stored bit of a working chip turns over: what becomes of the running program, alone and with a nurse beside it that writes everything again? | `python -m pytest bruise`, `python bruise/study.py cable --nurse` | 1.5 min, 10 min |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `unseen/` | Every pair of situations a bit-engine can be in, three times each, in 202 short runs that a solver wrote; proof that the other pairs cannot happen | `python -m pytest unseen`; `python -m unseen` writes the runs again | 2 s, 7 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |

@@ -1186,7 +1186,43 @@ Control: with the jump noticed too late 45 of 96 arrive with hardly any noise.
 LoLRa's page says the wave should be possible with timers on the fly and that this is not done yet. Here it is done, with an ordinary digital divider and 512 words of memory in all. TinyWhisper (JKU Linz) is a chip made for another weak-signal radio, WSPR, with digital outputs too. None of the READMEs of 380 contest entries has this; some entries make
 the bits for an outside radio chip. No first is claimed. Nobody's code was used or read.
 
-**On the two combined chips** (other thread): 6 of 6 tests. With fetch ahead the divider can be set every microsecond, which adds 920.1 and 925.1 MHz. Pins that switch on half clocks do harm: the copies then lie 120 MHz apart.
+**On the two combined chips** (other thread): 6 of 6 tests. With fetch ahead the divider can be set every microsecond, which adds 920.1 MHz; 914.9 stays the best channel, and at 925.1 too much is lost in noise. Pins that switch on half clocks do harm: the copies then lie 120 MHz apart.
 
 Limits: simulation; no wire has radiated anything. The strength on a table depends on how steep the pin's edges are, which our files do not say. The chip's clock must be right to about 30 ppm. **The pin also sends at 3.9 MHz and at many other frequencies where that is not allowed: on a table only through a cable and an attenuator, or with a filter.**
 It only sends; hearing LoRa needs a radio. A whole number of clocks must not lie within the sweep, so not every channel is possible.
+
+### One stored bit turns over (Dec 28 2026) kept, verification, and two programs repaired: 57-one-bit.patch (after 56b)
+
+**Idea.** A chip remembers in 13,205 places: its memory, the bit-engines' programs, and 2,965 bits of registers. Any of them can turn over by itself: a particle, a dip of the supply, a weak cell. What does a *running program* do then, not a block of the chip but the whole thing with its other side talking to it? Does it get well again, does it fall silent, or does it go on and tell lies?
+And if somebody beside the chip quietly writes everything again that never changes, over and over, is that enough?
+
+**Built** (`verify/bruise/`). `flip.py`: a copy of the Verilog with a needle that turns any single stored bit over between two clocks; the names come out of the Verilog itself, and a test compares them with the registers that the synthesis tool makes. `cable_run.py` and `crowd_run.py`: "any cable" (two chips, four wires, both hosts talking) and the bus with 12 I2C devices (a computer that talks to them at 1 MHz and
+does after a mistake what a driver does). `nurse.py`: the computer beside the chip writes program, tables and settings again, a round in 6 to 8 ms, while everything goes on. After each round it asks a few questions: is every speed one that the program knows, does the byte-engine move, is every device where it belongs? It stops nothing. The chip has all that is needed:
+any setting and any program word can be written while it is in use, with no effect if it is the same.
+
+| One bit, any place, any moment; well again (not noticed or healed) | old program | repaired | repaired, with nurse |
+|---|---|---|---|
+| any cable, 1,200 flips | 969 (217 silent, 14 wrong) | 986 (200 silent, 14 wrong) | 1,156 (44 silent, 0 wrong) |
+| ... of these the 627 in registers | 587 | 607 | **627** |
+| bus with 12 devices, 900 flips | 822 (56 silent, 22 wrong) | 824 (54 silent, 22 wrong) | **900** |
+
+"Silent" means that nothing comes any more. The other side notices that, and one can begin anew. "Wrong" means that mistakes went on until the end of the run (at least 25 ms, 60 messages on the bus).
+
+**What it showed.**
+(1) *One stuck engine stopped all four wires.* "Any cable" promises that one good wire is enough. But while an engine was sending, nobody looked at the clock: if it never finished, because its settings or its counter had been hit, its message was never given to another wire, and eight messages later everything stood still. No cable test could show it, since no cable makes an engine stop. The time limit now also runs while sending: one word (512 of 512).
+(2) A wrong wire number in r6 ran through the whole memory, because the loop asked "equal to the end?" and not "less than the end?". Costs nothing.
+(3) *Three constants kept the whole bus alive.* CROWD loaded r5, r6 and r7 once, at the start. One bit of r6, and the 12 devices were gone for good. Now the idle loop begins with loading them: the same words in another place, no cost.
+(4) The byte-engine can fall asleep for ever: `waitev` with a damaged mask waits for nothing. No program can help there, the nurse's question does; a byte-engine that keeps everything in the memory can simply be started again in the middle.
+(5) An engine that was stopped while it held the data line blocks the whole I2C bus. The nurse looks for that too.
+(6) Three of the first 1,200 bus trials with the nurse stayed wrong: which bits of a device's register the computer may change stands in the same word as the register's value, so it can't blindly be written again. A question was added, and the 900 in the table are new ones, drawn after it.
+
+The 44 silent ones with the nurse are all in the memory of "any cable", where the state of the conversation itself is hit. The repairs alone help little, since most flips hit the program in the memory, and only somebody beside the chip can bring that back.
+
+The rule for programs: what is loaded once is a hostage. Load constants where a message starts, put a time limit on everything that waits, also on one's own engines, and compare with "less", not with "equal".
+
+The repaired programs pass all their old tests, and new random ones: 300 of 300 cables, 400 of 400 buses.
+
+**Not new.** Blind scrubbing is what satellites do with their FPGAs (US 8,332,722; Sandia's self scrubber). Fault injection into every register is a field of its own, and a processor that gets well by itself from any state is Dolev and Haviv's (IEEE Trans. Computers, 2006; US 7,971,104). Idea 53 asked the same of single receive programs, 21 of the chip without any program. What we have not seen elsewhere is the question put to
+protocol programs at work, with the other side as the judge; the search was short.
+
+Limits: a sample, no proof; one flip at a time; one cable and one set of 12 devices. Flip-flops only, no short pulses in the logic. A value that a host has written and nobody writes again (a register of a device) can't be brought back by anybody but its owner. Simulation only.

@@ -105,7 +105,7 @@ count:  wait rise l0
 """
 
 EARLY = """
-idle:   waitev 1
+        waitev 1
         in   r1, RX
         add  r1, r6                     ; an address? then it is 0x80 + address now
         bcc  idle
@@ -120,7 +120,7 @@ idle:   waitev 1
         beq  write
 """
 LATE = """
-idle:   waitev 1
+        waitev 1
         in   r1, RX
         add  r1, r6                     ; 0x100 + twice the address + R/W
         bcc  idle
@@ -202,7 +202,7 @@ RX    = {R.eng(EARS, R.E_RXFIFO) & 0xFF}
 TX    = {R.eng(VOICE, R.E_TXFIFO) & 0xFF}
 START = {R.eng(VOICE, R.E_CTRL) & 0xFF}
 ENTRY = {R.eng(VOICE, R.E_START) & 0xFF}
-        ldi  r5, 3
+idle:   ldi  r5, 3                      ; every time: whatever happens to these registers, the next message is right again
         ldi  r7, {assemble(ANSWER).labels["take"]}
         li   r6, {0xFD00 if early else 0xFA00}
 """

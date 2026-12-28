@@ -114,7 +114,7 @@ give:   ld   r2, [r0+RN]
         st   r2, [r0+RN]
 next:   addi r6, r6, 8
         cmpi r6, WEND
-        bne  each
+        bcs  each                       ; not "bne": should r6 ever be wrong, it ends here too
         b    main
 
 ; one wire
@@ -122,7 +122,7 @@ serve:  st   r7, [r0+L1]
         ld   r5, [r6+BASE]
         call free
         ld   r1, [r5+LANECFG]
-        bne  done
+        bne  busy
         ld   r1, [r0+ROLE]
         beq  hear
         call pace
@@ -130,7 +130,7 @@ hear:   ld   r1, [r5+STATUS]
         shri r1, 11
         cmpi r1, 4
         beq  frame
-        ld   r1, [r6+TO]
+busy:   ld   r1, [r6+TO]
         ld   r2, [r0+TK]
         sub  r1, r2
         st   r1, [r6+TO]
@@ -220,7 +220,8 @@ free2:  addi r4, r4, 31
         bne  free1
         ret
 
-listen: ldi  r1, RXPC
+listen: st   r0, [r5+LANECFG]
+        ldi  r1, RXPC
         st   r1, [r5+START]
         ldi  r1, 3
         st   r1, [r5+CTRL]
@@ -473,7 +474,7 @@ head:   ld   r2, [r6+HB]
         or   r1, r2
         st   r1, [r0+SENDS]
         ld   r1, [r5+DIV]
-        addi r1, r1, 4                  ; the asking end tries three times before the other one goes back to the slowest speed
+        addi r1, r1, 8                  ; the asking end tries three times before the other one goes back to the slowest speed
         ld   r2, [r0+ROLE]
         shl  r1, r2
         st   r1, [r6+TO]

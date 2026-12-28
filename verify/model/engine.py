@@ -194,7 +194,15 @@ class Engine:
             left = pick(half_mode, tick_length >> 1, tick_length) + pick(first, 128, 256)
             had_its_bit = pick(tick, bit(s.frac, 7), 0) & first & (resync ^ 1)
             left = left + pick(had_its_bit, tick_length, 0)
-            s.div, s.frac = field_(left, 8, 16), field_(left, 0, 8)
+            # Gentle: the tick moves only a quarter or an eighth of the way there, in 1/32 clocks and for ticks of
+            # up to 15 clocks (the numbers are cut to the bits that those need)
+            gentle = half_mode & bit(cfg.ss, 4) & (resync ^ 1)
+            free = pick(tick, ((whole & 15) << 8) + s.frac + cfg.div_frac, ((((s.div & 15) - 1) & 31) << 8) | s.frac) >> 3
+            off = (field_(left, 3, 10) - free) & 0x7FF
+            far = pick(bit(off, 10), off | 0x3800, off)
+            moved = (free + pick(bit(cfg.ss, 5), far >> 3, far >> 2)) & 0x3FF
+            s.div = pick(gentle, moved >> 5, field_(left, 8, 16))
+            s.frac = pick(gentle, (moved & 31) << 3, field_(left, 0, 8))
         elif resync:
             s.div, s.frac = restart, 0
         elif edge:
@@ -566,7 +574,7 @@ class Engine:
         elif addr == 9:
             c.in2, c.in3 = v & 31, field_(v, 8, 5)
         elif addr == 10:
-            c.ss = v & (15 if self.fixes else 7)
+            c.ss = v & (63 if self.fixes else 7)
         elif addr == 14:                    # FLAGS: 1 clears; bit 8 rings the doorbell, 9 silences it
             events = events if self.fixes else 0            # v0.1 lost them
             s.hit = (s.hit & (bit(v, 0) ^ 1)) | bit(events, 0)

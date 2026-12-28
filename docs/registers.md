@@ -49,6 +49,8 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | 0x0a | SSCFG | 0x0 | 1:0 | LANE | rw | lane that side-set drives |
 |  |  |  | 2 | DIFF | rw | OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level |
 |  |  |  | 3 | DPLL_HALF | rw | an edge restarts the tick with half a tick (not in a477263) |
+|  |  |  | 4 | GENTLE | rw | with DPLL_HALF and HALF_IN, ticks of up to 15 clocks: an edge moves the tick by a quarter of what it is off |
+|  |  |  | 5 | GENTLER | rw | with GENTLE: by an eighth |
 | 0x0b | STATUS |  | 0 | REFLEX | ro | a reflex slot has matched |
 |  |  |  | 1 | COLLISION | ro | a released or high lane read 0 |
 |  |  |  | 2 | ERROR | ro | stuffing or Manchester error, or a full RX FIFO |

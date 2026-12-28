@@ -14,6 +14,9 @@ E_YCNT, E_LANES = 24, 25
 # E_SSCFG: side-set lane + these
 SS_DIFF = 4             # OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level
 SS_DPLL_HALF = 8        # an edge restarts the tick with half a tick: one tick per sample, taken between edges
+SS_GENTLE = 8 | 16      # half mode, but an edge moves the tick by a quarter of what it is off: for shaky edges. Needs
+                        # FRAC_HALF_IN and E_DIV_INT of 15 at most
+SS_GENTLER = 8 | 16 | 32    # by an eighth
 MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks must fit in 16 bits
 
 # E_DIV_FRAC: the fraction in bits 7:0, and
@@ -33,6 +36,8 @@ def check_divider(div, frac=0, sscfg=0):
         raise ValueError("HALF_IN needs a divider below 32767")
     if sscfg & SS_DPLL_HALF and div > MAX_DIV_HALF:
         raise ValueError("half mode needs a divider of at most 43690")
+    if sscfg & 16 and not (sscfg & SS_DPLL_HALF and frac & FRAC_HALF_IN and div <= 15):
+        raise ValueError("gentle clock recovery needs half mode, HALF_IN and a divider of at most 15")
 
 
 # Global CSRs

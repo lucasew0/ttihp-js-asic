@@ -133,6 +133,12 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
   tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
+- Gentle (SSCFG bit 4, with half mode, HALF_IN and ticks of up to 15 clocks): an edge moves the tick by only a
+  quarter of what it is off, with bit 5 by an eighth. One shaky edge then counts for little. 10 Mbit/s Ethernet
+  may move every edge by 13.5 ns either way; with whole restarts the chip reads it right up to 8 ns, with an eighth
+  at the full 13.5 ns, frames of 1,518 bytes included. An eighth follows clocks that differ by some hundred ppm;
+  where they differ by a percent, as in slow USB, restart. The idea comes from the phase-nudging clock recovery
+  in Kaenyne's braavos-v0.2-lab.
 - Slowest settings: where the 16-bit counter overflows, one tick lasts a single clock. So never use DIV_INT 65535
   with a fraction, and leave HALF_IN off when DIV_INT is 32767 or more (a tick is then longer than 0.5 ms at
   60 MHz). `check_divider` in `sw/braavos/regs.py` refuses such settings. The rule also holds for every write to

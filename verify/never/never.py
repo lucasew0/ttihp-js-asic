@@ -1,7 +1,7 @@
 """Two chips that never speak the same protocol twice.
 
 Every other program for this chip speaks a protocol that somebody has written down. Here both ends hold a key, time is cut into slots of
-128 us, and for every slot the byte-engine works out a wire format that nobody has seen before, writes the programs of two bit-engines
+239 us, and for every slot the byte-engine works out a wire format that nobody has seen before, writes the programs of two bit-engines
 for it, and throws them away after one message. On the three wires there are always two messages at once, one on a single wire and one on
 a pair; one of them is real and the other is noise, and which is which comes from the key as well.
 

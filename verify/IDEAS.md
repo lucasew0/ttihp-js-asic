@@ -1038,3 +1038,35 @@ changes between known protocols at random while a second board finds out which o
 
 Limits: simulation only. Slow, 33 kbit/s each way, because almost all the time goes into the cipher. SPECK32/64 and a tag of 16 bits are small, and the way they are put together (counter mode, then CBC-MAC with a second key) is textbook but reviewed by nobody. Slot numbers must never be used twice with the same key: they
 last 71 hours, and after a restart the host has to give a later number. Whoever jams the wires wins. Two chips only.
+
+### Does a program find its way back? (Dec 28 2026) kept, one more program repaired: 53-finds-its-way-back.patch (after 52)
+
+**Idea.** Every test starts a chip from reset, plays it something and compares. A real one gets a kick now and then: a lost pulse, a plug that goes in halfway through a message, a flipped bit. What it reads in that moment is lost, but does it ever read right again? Dijkstra called a system *self-stabilizing* (1974)
+if it gets back to its proper work from any state whatever, by itself. Nobody has to know which accidents are possible: if every inner state leads back, no accident can do lasting harm.
+
+**Built** (`verify/home/`). A copy of the chip with a door, through which one bit-engine can be put into any state between two clocks: any instruction, any counters, any number of bits already collected. The other end goes on talking as if nothing had happened. After how many messages is everything right again, and stays right?
+And from outside: a lost pulse, a spike, a plug that goes in halfway, a sender that stops halfway. 84,320 trials.
+
+| messages until right again, at most | from any state (6,000 each; SPI and one of USB's two engines: all) | after an accident on the wires (4 kinds, 1,000 each) |
+|---|---|---|
+| SPI | 2 | 1 |
+| CAN | 2 | 2 |
+| USB | 3 | 3 |
+| I2C listener | 16 | 2 |
+| I2C device | 15 | 2 |
+| serial | **never**, 5,812 of 6,000 | 2 |
+| serial, one instruction more | 10 | 2 |
+| PS/2 as it was | **never**, 5,753 of 6,000 | **25** |
+| PS/2 repaired | 2 | 1 |
+
+(A 16 means that a counter stands at 255 where 8 is the most it should be. Rare, but it runs out.)
+
+**What it found.**
+
+- **Our PS/2 program had a real fault.** It counts eleven falling edges and knows no time. After one lost clock pulse it reads every later byte shifted, until a shifted start bit happens to fit: in 318 of 1,000 cases that cost more than one byte, up to 25; when the plug went in halfway, in 641 of 1,000. Now a clock that rests for more
+than 66 us ends the byte, and at most one is lost. It still takes the slowest clock that is allowed (50 us high, 50 us low; tried to 60), and the recordings of real keyboards read the same as before.
+- **The serial program never puts its bit count right.** No accident on the wires can upset that count, only a flipped bit in the chip, so this is a remark and not a fault. `clr rx` in front of the first instruction cures it and costs nothing that we could measure (a sender 4.9 % too fast is read, 5.8 % is not, with and without).
+- The rule for everybody who writes a program for this chip: `clr rx` where a message starts, and never wait for an edge without a time limit in the middle of one.
+
+**Not new.** NASA (Malekpour, 2006 to 2008) and the FATAL clocks for chips prove this for clock synchronization, and Schmaltz proved a FlexRay receiver without assuming anything about its registers at the start (arXiv 1103.2246). They prove one fixed circuit. Here it is a test for any program somebody loads, and it is cheap.
+It is sampling, not a proof: "never" means not within 60 messages, and only one engine is disturbed, not the byte-engine, the queues or the settings (for those see "flips" and "queues repair themselves").

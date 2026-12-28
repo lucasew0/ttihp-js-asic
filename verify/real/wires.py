@@ -293,7 +293,7 @@ def can_jobs():
 # ---------------------------------------------------------------- PS/2, SWD, JTAG: a bit at every clock
 
 def ps2_line(rec, how):
-    ears = Listener({0: (assemble(ps2_fw.LISTEN), dict(div=1, shift=R.shift_cfg(tx_bits=11, rx_bits=11, autopull=False, autopush=True), lanein0=R.lane_in(R.ui(0), R.ui(1))))})
+    ears = Listener({0: (assemble(ps2_fw.LISTEN), dict(div=ps2_fw.LISTEN_DIV, shift=R.shift_cfg(tx_bits=11, rx_bits=11, autopull=False, autopush=True), lanein0=R.lane_in(R.ui(0), R.ui(1))))})
     ours = []
     for w in ears.hear(rec, 6000, idle=9000, least=20):
         byte, _, errors = ps2.unpack([w >> i & 1 for i in range(11)])

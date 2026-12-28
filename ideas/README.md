@@ -62,6 +62,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 46 | Who checks the judges? Small mistakes planted in our own protocol models: 507 of 2,002 went unnoticed at first, 106 now; two missing checks added |
 | 49 | Are our test partners too kind? 21 limits that a standard gives the other end: two were never tried and hid something. Our USB program took slow edges for the end of a packet (repaired), and Ethernet receive needs edges within 8 ns, not 13.5 |
 | 51 | Real wires instead of our own models: 583 recordings of real devices played into the chip. 574 read the same as sigrok, nine explained. Showed a fault in ideas 48 and 50 that none of our test partners could show (repaired), and one in sigrok's JTAG decoder |
+| 53 | Does a program find its way back? Every receive program put into any inner state, and disturbed once on the wires (84,320 trials). Our PS/2 program read up to 25 bytes wrong after one lost clock pulse (repaired: one at most); SPI, CAN, USB and I2C always find back within a few messages |
 
 ## Tried or looked at, and dropped
 

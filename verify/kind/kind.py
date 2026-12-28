@@ -154,7 +154,7 @@ def can_listen(seed, ppm=0, bitrate=500_000, quiet=3):
 def ps2_listen(seed, low=31.0, high=31.0, before=15.5, after=15.5):
     """Three bytes of a keyboard; times in us. `before`: from the change of the data to the falling clock, `after`: from the rising clock on"""
     rng, b = random.Random(f"ps2{seed}"), board()
-    b.setup_engine(0, assemble(ps2_fw.LISTEN), div=1, shift=R.shift_cfg(tx_bits=11, rx_bits=11, autopull=False, autopush=True),
+    b.setup_engine(0, assemble(ps2_fw.LISTEN), div=ps2_fw.LISTEN_DIV, shift=R.shift_cfg(tx_bits=11, rx_bits=11, autopull=False, autopush=True),
                    lanecfg=R.lane_cfg({0: {"od"}, 1: {"od"}}), lanein0=R.lane_in(R.uio(ps2_fw.CLK), R.uio(ps2_fw.DATA)))
     b.write(R.glob(R.G_CTRL), 1)
     levels, sent = {"c": 1, "d": 1}, [rng.randrange(256) for _ in range(3)]

@@ -24,8 +24,9 @@ from braavos.byteasm import assemble as basm  # noqa: E402
 CLOCK, WIDTH = 60e6, 125e3
 SWEEP = 61440                                                   # a chirp in the byte-engine's units: clocks at SF7, 2, 4 ... clocks above
 BITS = "set l0=1\nset l0=0\n"
-VARS = "LIM FC NEXT OFF LEN CUR TAIL KK CL NP OP END L1 IX".split()
-ROOM = 96                                                       # for the message as half bytes: up to 45 bytes
+VARS = "LIM FC NEXT OFF LEN CUR TAIL KK CL NP OP END IX".split()
+PIECES = 15                                                     # of a chirp, each with its own correction
+LONGEST = 54                                                    # bytes in a message
 
 FIRMWARE = """
         jal  r7, main
@@ -44,7 +45,7 @@ main:   call get
         shli r1, 4
         ldi  r2, 3                      ; code 4/5, with a checksum
         or   r1, r2
-        ldi  r6, NIB
+        li   r6, NIB
         mov  r2, r1
         shri r2, 8
         st   r2, [r6]
@@ -136,7 +137,7 @@ fill:   st   r0, [r6]
         bne  fill
 
 ; blocks of KK half bytes become CL symbols each
-        ldi  r1, NIB
+        li   r1, NIB
         st   r1, [r0+NP]
         li   r1, SYM
         st   r1, [r0+OP]
@@ -259,6 +260,10 @@ now:    ld   r1, [r0+LIM]
 value:
 SLOPE
         xor  r4, r7
+        mov  r1, r3                     ; the pin's frequency is not quite straight if the divider is
+        shri r1, 12
+        ld   r1, [r1+BEND]
+        add  r4, r1
         ld   r1, [r0+FC]
         add  r4, r1
         add  r4, r5
@@ -332,6 +337,7 @@ get:    in   r1, BOXES
         beq  get
         in   r1, BOX
         ret
+; the symbols, and 8 further on the half bytes they are made of: a symbol never overwrites one that is still needed
 LIST:   .word LISTED
 SYM:    .word 0
 """
@@ -344,21 +350,28 @@ def hamming(x):
 
 
 def slope(f0):
-    """(whole clocks of the divider, shifts whose sum is the slope: 1/256 of its steps per unit of the chirp, UP, DOWN)"""
-    d = [CLOCK / 2 / (f0 + WIDTH * (i / 256 - 0.5)) for i in range(257)]
-    whole = int(min(d))
-    assert int(max(d)) == whole, "a whole clock lies within the sweep, take another frequency"
-    want = (d[0] - d[-1]) * 65536 / SWEEP
-    terms = min((t for n in (1, 2, 3) for t in itertools.product([s * k for k in range(1, 14) for s in (1, -1)], repeat=n) if t[0] > 0),
-                key=lambda t: (max(0.002, abs(sum((1 if k > 0 else -1) * 2.0 ** -abs(k) for k in t) / want - 1)), len(t)))
-    got = sum((1 if k > 0 else -1) * 2.0 ** -abs(k) for k in terms)
-    mean = sum(d) / len(d) - whole                              # the line that is right on average
-    return whole, terms, round(mean * 65536 + got * SWEEP / 2), round(mean * 65536 - got * SWEEP / 2), got / want - 1
+    """(whole clocks of the divider, shifts whose sum is the slope: 1/256 of its steps per unit of the chirp, UP, DOWN, corrections, slope's error)"""
+    n = 256 * PIECES
+    d = [CLOCK / 2 / (f0 + WIDTH * ((i + 0.5) / n - 0.5)) for i in range(n)]
+    whole = int(d[-1])
+    assert int(d[0]) == whole, "a whole clock lies within the sweep, take another frequency"
+    want = CLOCK / 2 * (1 / (f0 - WIDTH / 2) - 1 / (f0 + WIDTH / 2)) * 65536 / SWEEP
+
+    def value(t):
+        return sum((1 if k > 0 else -1) * 2.0 ** -abs(k) for k in t)
+    terms = min((t for n in (1, 2, 3, 4) for t in itertools.combinations([s * k for k in range(1, 15) for s in (1, -1)], n) if t[0] > 0),
+                key=lambda t: (max(0.0005, abs(value(t) / want - 1)), len(t)))
+    middle, across = CLOCK / 2 / f0 - whole, want * SWEEP / 65536                       # and the rest, the same for up and down
+    rest = [(d[i] + d[n - 1 - i]) / 2 - whole - middle for i in range(n)]
+    bend = [round(sum(rest[256 * i:256 * i + 256]) / 256 * 65536) for i in range(PIECES)]
+    lost = sum(0.5 if k > 0 else -0.5 for k in terms)            # each shift drops half a unit on average, and "all ones" is one less than minus
+    up, down = (middle + across / 2) * 65536 - lost + 1, (middle - across / 2) * 65536 + lost
+    return whole, terms, round(up), round(down), bend, value(terms) / want - 1
 
 
 def image(f0, sf=7, sync=0x34, preamble=8, change=()):
     """(SRAM, the bit-engine's store, whole clocks of the divider, words used)"""
-    whole, terms, up, down, _ = slope(f0)
+    whole, terms, up, down, bend, _ = slope(f0)
     lines = ["        mov  r4, r3", f"        shri r4, {terms[0]}"]
     for k in terms[1:]:
         lines += ["        mov  r1, r3", f"        shri r1, {abs(k)}", f"        {'add' if k > 0 else 'sub'}  r4, r1"]
@@ -369,16 +382,18 @@ def image(f0, sf=7, sync=0x34, preamble=8, change=()):
     for old, new in change:
         assert text.count(old) == 1, old
         text = text.replace(old, new)
-    for old, new in {"16-SF": 16 - sf, "12-SF": 12 - sf, "SF-7": sf - 7, "SF-2": sf - 2, "KSF": sf - 2 * (sf > 10), "MASKS+5": 1 + len(VARS) + ROOM + 21}.items():
+    for old, new in {"16-SF": 16 - sf, "12-SF": 12 - sf, "SF-7": sf - 7, "SF-2": sf - 2, "KSF": sf - 2 * (sf > 10), "MASKS+5": 1 + len(VARS) + PIECES + 21}.items():
         text = text.replace(old, str(new))
     names = {n: 1 + i for i, n in enumerate(VARS)}
-    space = len(VARS) + ROOM
-    consts = dict(names, NIB=1 + len(VARS), SF=sf, STEP=170 >> sf - 7, NEAR=440 >> sf - 7, UP=up & 0xFFFF, DOWN=down, TIMER=0xB8, BOX=R.MBOX & 0xFF, BOXES=R.MBOX_STAT & 0xFF, CRCVAL=0x95,
+    consts = dict(names, BEND=1 + len(VARS), SF=sf, STEP=-(-200 >> sf - 7), NEAR=-(-520 >> sf - 7), UP=up & 0xFFFF, DOWN=down, TIMER=0xB8, BOX=R.MBOX & 0xFF, BOXES=R.MBOX_STAT & 0xFF, CRCVAL=0x95,
                   FEED=0x97, FRAC=R.E_DIV_FRAC, LANECFG=R.E_LANECFG, CTRL=R.E_CTRL)
-    code, labels = basm(text.replace(".space", ".word 0\n" * space), origin=0, consts=consts)[:2]
+    text = text.replace(".space", ".word 0\n" * len(VARS) + "".join(f".word {b}\n" for b in bend))
+    labels = basm(text, origin=0, consts=dict(consts, NIB=0))[1]
+    code = basm(text, origin=0, consts=dict(consts, NIB=labels["SYM"] + 8))[0]
+    assert labels["SYM"] + 8 + 9 + 2 * LONGEST + 12 <= 512
     return code, assemble(BITS), whole, labels
 
 
 if __name__ == "__main__":
     for f0 in (3.9e6, 4.1e6, 7.9e6, 8.1e6, 13.92e6):
-        print(f0, slope(f0), len(image(f0)[0]), "words and one for each symbol")
+        print(f0, slope(f0), len(image(f0)[0]), "words and the message")

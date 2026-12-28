@@ -128,8 +128,9 @@ def perfect(data, sf=7, sync=0x34, preamble=8, late=0.0):
     parts = [(1, 0, n)] * preamble + [(1, (sync >> 4) << 3, n), (1, (sync & 15) << 3, n), (-1, 0, n), (-1, 0, n), (-1, 0, n // 4)] + [(1, s, n) for s in coded(data, sf)]
     f = np.concatenate([(((np.arange(long * 2 * fine) + 0.5) / (2 * fine) + at) % n / n - 0.5) * WIDTH * up for up, at, long in parts])
     x = np.exp(2j * np.pi * np.cumsum(f) / (RATE * fine))
+    power = (np.abs(x[:len(x) // fine * fine].reshape(-1, fine).mean(1)) ** 2).mean()
     x = np.concatenate([np.zeros(round(late * 2 * fine)), x])
-    return 2 / np.pi * x[:len(x) // fine * fine].reshape(-1, fine).mean(1)
+    return 2 / np.pi / power ** 0.5 * x[:len(x) // fine * fine].reshape(-1, fine).mean(1)
 
 
 def heard(x, sf=7, start=0.0):

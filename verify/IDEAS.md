@@ -1146,42 +1146,47 @@ Limits: every path is walked only for two pins and two or three messages, not fo
 The window reads the chip's memory, so this is for simulation, not for a chip on a table.
 
 
+
+
 ### LoRa without a radio (Dec 28 2026) works, firmware only: 56-lora-from-a-pin.patch (after 55)
 
 **Idea.** LoRa is the radio that sends a few bytes over kilometres. It needs a radio chip, or so one thinks. A pin that switches on the edges of a 60 MHz clock repeats its spectrum every 60 MHz: if it swings at 3.9 MHz, there is a weak copy at 15 x 60 + 3.9 = 903.9 MHz, in the middle of the band where LoRa lives in
 America. Move the 3.9 MHz up and down as LoRa does, 125 kHz in a millisecond, and the copy is a LoRa message. The chip has one digital output pin for that and nothing else.
 
-**Built** (`verify/radio/`), no chip change. One bit-engine switches the pin, with two instructions; its divider counts in 1/256 of a clock. The byte-engine does the rest in 447 words: it makes the message (whitening, checksum, header, Hamming code, interleaving, Gray code) and then works the chirps out while they are sent, a new divider about every 3 us.
-The host only gives it up to 36 bytes. Three bit-engines stay free; the byte-engine is busy while a message goes out.
+**Built** (`verify/radio/`), no chip change. One bit-engine switches the pin, with two instructions; its divider counts in 1/256 of a clock. The byte-engine does the rest in 374 words: it makes the message (whitening, checksum, header, Hamming code, interleaving, Gray code) and then works the chirps out while they are sent, a new divider about every 3 us.
+The host only gives it up to 54 bytes. Three bit-engines stay free; the byte-engine is busy while a message goes out.
 
-**Judge**: gr-lora_sdr from EPFL, an open receiver that is used with real LoRa chips. It gets the pin's signal and nothing of ours. Beside it a perfect sender in Python with the same messages and the same noise.
+**Judge**: gr-lora_sdr from EPFL, an open receiver that is used with real LoRa chips. It gets the pin's signal and nothing of ours. Beside it a perfect sender in Python with the same messages, the same strength, the same start and the same noise. Another thread of ours wrote a second receiver from the published format and read 160 of 160 messages of the first version with it.
 
-| 40 random messages, four frequencies (903.9, 904.1, 907.9, 908.1 MHz), crystals up to 8 kHz apart, four noises each | chip | perfect sender |
+| SF7, noise | chip | perfect sender |
 |---|---|---|
-| SF7, hardly any noise | 160 of 160 | 160 of 160 |
-| noise twice as strong as the signal (-3 dB) | 153 | 150 |
-| -4 dB | 142 | 142 |
-| -5 dB | 116 | 128 |
-| -6 dB | 68 | 93 |
+| +20 dB | 655 of 656 | 656 |
+| -4 dB | 596 of 656 | 590 |
+| -5 dB | 521 of 656 | 513 |
+| -6 dB | 348 of 656 | 359 |
 
-| SF9, 24 random messages, four noises each | chip | perfect sender |
+| SF9, noise | chip | perfect sender |
 |---|---|---|
-| hardly any noise | 96 of 96 | 96 of 96 |
-| -9 dB | 79 | 92 |
-| -10 dB | 68 | 86 |
-| -11 dB | 52 | 66 |
+| +20 dB | 512 of 512 | 512 |
+| -9 dB | 507 of 512 | 505 |
+| -10 dB | 476 of 512 | 478 |
+| -11 dB | 414 of 512 | 374 |
 
-So the pin is about half a decibel worse than a perfect sender at SF7 and about one at SF9, where it matters more that the divider is changed in a straight line and the frequency then is not quite straight. SF8 8 of 8 and SF10 4 of 4, hardly any noise. SF11 and SF12 were not tried.
+Random messages at 903.9, 904.1, 907.9, 908.1, 914.9 and 433.92 MHz (for the last the 7th copy), crystals up to 8 kHz apart, eight noises for each message; so the numbers of one row hang together in groups of eight, and differences of some 5 % say nothing. SF8, SF10 and SF11: one message at each of four frequencies, all received. SF12: EPFL's receiver reads it neither from the chip nor from the perfect sender, so it is only calculated: 95 to 97 % of a perfect chirp's strength at 904.1 and 908.1 MHz, 77 % at 903.9, 68 % at 433.92.
 
-**At 903.9 MHz itself.** The spectrum calculated straight from the times of the edges, without the thought of a copy: received right at 0.3 to 0.5 ns between the delays of rising and falling edges and with 50 to 150 ps of jitter, also at -3 dB. The copy is 51 to 68 dB weaker than the pin's swing, 9 mV at best at 3.3 V.
-The mirrored copy at 896.1 MHz is not received, as it should be.
+**At the radio frequency itself.** The spectrum calculated straight from the times of the edges, without the thought of a copy, with 0.3 ns between the delays of rising and falling edges and 50 ps of jitter: received right at 903.9 and 914.9 MHz, 6 of 6 each at -3 dB, and 5 of 6 at 433.92.
+**The choice of channel matters** (found by our thread for the combined chips, repeated here): the copy is stronger the further the pin's own frequency is from zero. Beside the pin's swing it is 55 dB down at 903.9 MHz, 45 dB down at 914.9 and 35 dB down at 433.92; with 0.5 ns between the edges 68, 58 and 37 dB. The mirrored copy at 896.1 MHz is not received, as it should be.
 
-**What it took.** The first version set the divider whenever it came round. At the end of a chirp the frequency jumps by 125 kHz, and 2 us late means a quarter of a turn too much: the receiver found every message and read letters wrong in all 16. Now every jump gets a moment of its own, worked out before and waited for.
-Controls: with the jump noticed too late 11 of 16 random messages arrive even without noise. Forgetting what rounding leaves makes no difference at SF7 (64 of 64, and 54 against 57 of 64 at -4 dB), so that part is not needed there.
+**What it took.** (1) The first version set the divider whenever it came round. At the end of a chirp the frequency jumps by 125 kHz, and 2 us late means a quarter of a turn too much: the receiver found every message and read letters wrong in all 16. Now every jump gets a moment of its own, worked out before and waited for.
+(2) A divider that moves in a straight line bends the frequency by up to 690 Hz. SF7 does not mind, SF9 lost up to 2 dB (found by the second receiver's author). Now each fifteenth of the chirp has its own small correction, 15 words. (3) At 433.92 MHz a step of the rounding is 100 Hz, and rising and falling chirps came out 300 Hz apart:
+3 % of the messages were lost at certain differences between the two clocks, now about 2 in 1,000 (2 of 1,000 at 903.9 MHz; the perfect sender lost none of 240 there, and a few in the combined chips' runs).
+Control: with the jump noticed too late 45 of 96 arrive with hardly any noise.
 
 **Not new, and what is.** CNLohr's LoLRa (2024) sends LoRa from microcontrollers this way, up to 2.6 km in its list. Most of its versions play recorded tables of samples, the one for the ESP32-S2, which holds the record, tunes that chip's analog PLL. NoLoRa (Heriot-Watt, EuCAP 2026) plays recorded samples from an nRF52, 110 m.
 LoLRa's page says the wave should be possible with timers on the fly and that this is not done yet. Here it is done, with an ordinary digital divider and 512 words of memory in all. TinyWhisper (JKU Linz) is a chip made for another weak-signal radio, WSPR, with digital outputs too. None of the READMEs of 380 contest entries has this; some entries make
 the bits for an outside radio chip. No first is claimed. Nobody's code was used or read.
+
+**On the two combined chips** (other thread): 6 of 6 tests. With fetch ahead the divider can be set every microsecond, which adds 920.1 and 925.1 MHz. Pins that switch on half clocks do harm: the copies then lie 120 MHz apart.
 
 Limits: simulation; no wire has radiated anything. The strength on a table depends on how steep the pin's edges are, which our files do not say. The chip's clock must be right to about 30 ppm. **The pin also sends at 3.9 MHz and at many other frequencies where that is not allowed: on a table only through a cable and an attenuator, or with a filter.**
 It only sends; hearing LoRa needs a radio. A whole number of clocks must not lie within the sweep, so not every channel is possible.

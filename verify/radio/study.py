@@ -17,15 +17,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from air import Sender, noisy, perfect, receive  # noqa: E402
+from radio import LONGEST  # noqa: E402
 
-PLACES = 3.9e6, 4.1e6, 7.9e6, 8.1e6                             # 903.9, 904.1, 907.9 and 908.1 MHz with the 15th copy
+PLACES = 3.9e6, 4.1e6, 7.9e6, 8.1e6, 13.92e6, 14.9e6           # 903.9 to 914.9 MHz with the 15th copy, 433.92 with the 7th
 WITHOUT = {"moment": ("        li   r4, NEAR\n", "        ldi  r4, STEP\n"),       # sees a jump too late to set it on time, by up to 2 us
            "carry": ("        add  r4, r5\n", "        nop\n")}                # what rounding leaves is forgotten
 PYTHON = os.environ.get("LORA_PYTHON")
 
 
 def message(r, sf):
-    return bytes(r.randrange(256) for _ in range(r.randrange(2, 37)))
+    return bytes(r.randrange(256) for _ in range(r.randrange(2, LONGEST + 1 if sf < 9 else 25)))
 
 
 def one(job):
@@ -34,8 +35,9 @@ def one(job):
     f0, data = r.choice(PLACES), message(r, sf)
     chip = Sender(f0, sf=sf, change=(WITHOUT[without],) if without else ())
     off = r.uniform(-8e3, 8e3)                                  # the two crystals
-    n = receive(chip.send(data, 0.1 * 2 ** (sf - 7)), f0, off)
-    p = perfect(data, sf, late=r.random())
+    late = r.randrange(480)                                     # clocks: when between two samples of the receiver it begins
+    n = receive(chip.send(data, 0.15 * 2 ** (sf - 7)) + late, f0, off)
+    p = perfect(data, sf, late=late / 480)
     return data, n, p * np.exp(-2j * np.pi * off / 250e3 * np.arange(len(p)))
 
 
@@ -45,7 +47,8 @@ def judge(sf, signals):
         names = [os.path.join(d, str(i)) for i in range(len(signals))]
         for n, x in zip(names, signals):
             x.astype(np.complex64).tofile(n)
-        out = subprocess.run([PYTHON, os.path.join(HERE, "judge.py"), str(sf), *names], capture_output=True, text=True).stdout
+        out = "".join(subprocess.run([PYTHON, os.path.join(HERE, "judge.py"), str(sf), *names[i:i + 20]], capture_output=True, text=True).stdout
+                      for i in range(0, len(names), 20))        # it does not live through many files
     got = {w[1]: bytes.fromhex(w[2]) if len(w) > 2 else b"" for w in (line.split() for line in out.splitlines()) if w and w[0] == "RECEIVED"}
     return [got[n] for n in names]
 

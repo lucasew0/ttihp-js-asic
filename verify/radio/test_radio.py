@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import study  # noqa: E402  (first: it sets the paths)
 from air import Sender, coded, heard, noisy, perfect, receive, receive_far  # noqa: E402
-from radio import R, image, slope  # noqa: E402
+from radio import LONGEST, R, slope  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -33,21 +33,22 @@ def test_coding(sent):
 
 
 def test_every_symbol_is_where_it_should_be(sent):
-    """In place to a quarter of a step, all by the same shift, and hardly weaker than from a perfect sender"""
+    """In place to an eighth of a step, all by the same shift, and as strong as from a perfect sender"""
     for f0, sf, data, edges, _ in sent:
         want, n = coded(data, sf), 1 << sf
         got, best = heard(receive(edges, f0), sf), heard(perfect(data, sf), sf)
         off = [(g - w + n / 2) % n - n / 2 for (g, _), w in zip(got, want)]
         middle = sorted(off)[len(off) // 2]
-        assert abs(middle) < 1 and max(abs(x - middle) for x in off) <= 0.25
-        assert all(g[1] > 0.85 * b[1] for g, b in zip(got, best[:len(want)]))
+        assert abs(middle) < 1 and max(abs(x - middle) for x in off) <= 0.125
+        assert all(g[1] > 0.95 * b[1] for g, b in zip(got, best[:len(want)]))
 
 
 def test_longest_message():
-    data = bytes(range(36))
+    data = bytes(range(LONGEST))
     chip = Sender(3.9e6)
-    chip.send(data)
-    assert chip.read(R.SRAM_BASE + chip.labels["SYM"], 63) == [v * 480 for v in coded(data)] and len(image(3.9e6)[0]) + 64 <= 512
+    edges = chip.send(data)
+    assert all(abs((g - w + 64) % 128 - 64) < 1 for (g, _), w in zip(heard(receive(edges, 3.9e6)), coded(data)))
+    assert chip.read(R.SRAM_BASE + chip.labels["SYM"], len(coded(data))) == [v * 480 for v in coded(data)]
 
 
 def test_a_whole_clock_within_the_sweep():

@@ -1,0 +1,232 @@
+"""Many I2C devices played by one program: each has its address, its registers, a pointer that moves on, and bits that can't be written.
+
+One engine listens, one answers. The byte-engine gets the address as soon as its seven bits are there and loads the device while the bit
+for reading or writing is still on its way, so that the answer only has to be let go. `early=False` is the same without that: it starts
+with the eighth bit.
+
+A device is one word of the SRAM, at 0x80 + address: where its current register is, and its size - 1 from bit 9 on. A register is one word:
+the value, and above it the bits that the bus may write."""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, x) for x in ("..", "../fuzz")]
+
+from design import CHIP, TOP  # noqa: E402
+from lib.board import Board, R  # noqa: E402
+from braavos.bitasm import assemble  # noqa: E402
+from braavos.byteasm import assemble as basm  # noqa: E402
+
+SCL, SDA = 0, 1                         # lanes and uio pins
+EARS, VOICE = 0, 1                      # engines
+CODE, DEVICES, REGISTERS = 3, 0x80, 0x100
+
+# A START gives a word of nine bits (two ones and the address), then a word with the R/W bit; without `early` one of ten bits (a one, a zero, the byte). Every byte after that: a word of
+# eight bits, and one with the acknowledge. START and STOP are noticed at any data bit.
+LISTEN = """
+idle:   wait fall l1
+        jmp !pin l0 idle
+start:  clr rx
+        in l0
+        in {mark}
+        ld x {last}
+abit:   wait rise l0
+        in l1
+        jmp x-- abit
+        push
+{direction}
+        wait rise l0
+.wrap_target
+        ld x 7
+dbit:   wait rise l0
+        in l1
+        jmp pin l1 high
+low:    jmp !pin l0 next
+        jmp !pin l1 low
+        jmp pin l0 idle                 ; STOP, unless the clock fell in the same moment
+        jmp next
+high:   jmp !pin l0 next
+        jmp pin l1 high
+        jmp pin l0 start
+next:   jmp x-- dbit
+        push
+        wait rise l0
+        in l1
+        push
+.wrap
+"""
+DIRECTION = """
+        wait rise l0
+        in l1
+        push
+"""
+
+# A word is an acknowledge bit and eight data bits. If the line is high in the first place nobody wants the rest.
+# If it is low where we let it go and the clock is high, the controller has given up and begins anew, or it is writing: then
+# no further word is waiting, and the next one will be the next acknowledge.
+ANSWER = """
+        set l1=1
+        pull                            ; at most two words were too many
+        pull
+.wrap_target
+word:   clr coll
+        pull block
+        wait low l0
+        out l1 tsr
+        wait rise l0
+        jmp pin l1 off
+        ld x 7
+        wait low l0
+bit:    out l1 tsr
+        wait rise l0
+high:   in l1
+        jmp coll gone
+        jmp pin l0 high
+fall:   jmp x-- bit
+        set l1=1
+.wrap
+gone:   jmp pin l0 low
+        clr coll                        ; the clock fell in the same moment: this is the controller's acknowledge
+        jmp fall
+low:    out l2 tsr                      ; a lane without a pin: thrown away
+        jmp !txempty low
+        jmp !txavail word
+off:    halt
+"""
+
+EARLY = """
+idle:   waitev 1
+        in   r1, RX
+        add  r1, r6                     ; an address, and now 0x80 + address
+        bcc  idle
+new:    out  r5, START
+        ld   r3, [r1]                   ; the device
+        beq  idle
+        ld   r4, [r3]                   ; and its register, before we know whether it is wanted
+        andi r4, 0xFF
+        waitev 1
+        in   r2, RX
+        beq  write
+"""
+LATE = """
+idle:   waitev 1
+        in   r1, RX
+        add  r1, r6                     ; 0x100 + twice the address + R/W
+        bcc  idle
+new:    out  r5, START
+        mov  r2, r1
+        shri r1, 1
+        ld   r3, [r1]
+        beq  idle
+        andi r2, 1
+        beq  write
+        ld   r4, [r3]
+        andi r4, 0xFF
+"""
+PLAY = """
+        out  r4, TX                     ; acknowledge and first byte
+read:   addi r4, r3, 1                  ; the next register of this device
+        xor  r4, r3
+        mov  r2, r3
+        shri r2, 9
+        and  r4, r2
+        xor  r3, r4
+        ld   r4, [r3]
+        or   r4, r6
+        out  r4, TX                     ; one byte ahead
+        waitev 1
+        in   r2, RX
+        add  r2, r6
+        bcs  again
+        waitev 1
+        in   r2, RX
+        beq  read
+        st   r3, [r1]
+        b    idle
+
+write:  out  r7, TX
+        waitev 1
+        in   r2, RX
+        add  r2, r6
+        bcs  again
+        out  r7, TX
+        xor  r2, r3                     ; the first byte is the register's number
+        mov  r4, r3
+        shri r4, 9
+        and  r2, r4
+        xor  r3, r2
+more:   st   r3, [r1]
+        waitev 1
+        in   r2, RX
+        waitev 1
+        in   r2, RX
+        add  r2, r6
+        bcs  again
+        out  r7, TX
+        ld   r4, [r3]
+        xor  r2, r4
+        mov  r5, r4
+        shri r5, 8
+        and  r2, r5
+        xor  r4, r2
+        st   r4, [r3]
+        ldi  r5, 3
+        addi r4, r3, 1
+        xor  r4, r3
+        mov  r2, r3
+        shri r2, 9
+        and  r4, r2
+        xor  r3, r4
+        b    more
+again:  st   r3, [r1]
+        mov  r1, r2
+        b    new
+"""
+
+
+def firmware(early=True):
+    head = f"""
+RX    = {R.eng(EARS, R.E_RXFIFO) & 0xFF}
+TX    = {R.eng(VOICE, R.E_TXFIFO) & 0xFF}
+START = {R.eng(VOICE, R.E_CTRL) & 0xFF}
+        ldi  r5, 3
+        ldi  r7, 0xFF
+        li   r6, 0xFF00
+"""
+    text = head + (EARLY if early else LATE) + PLAY
+    return basm(text, origin=CODE)[0]
+
+
+def image(devices, early=True):
+    """The SRAM. `devices`: address -> list of (value, bits that can be written); the length is a power of two up to 32."""
+    code = firmware(early)
+    ram = basm(f"li r7, {CODE}\njr r7")[0] + code
+    assert len(ram) <= DEVICES, len(ram)
+    ram += [0] * (512 - len(ram))
+    at = REGISTERS
+    for address, registers in sorted(devices.items(), key=lambda d: -len(d[1])):       # the biggest first: then each begins at a multiple of its size
+        n = len(registers)
+        assert n in (1, 2, 4, 8, 16, 32) and at + n <= 512 and 8 <= address < 0x78
+        ram[DEVICES + address] = n - 1 << 9 | at
+        ram[at:at + n] = [free << 8 | v for v, free in registers]
+        at += n
+    return ram
+
+
+def start(b):
+    b.write(R.glob(R.G_CTRL), 0x100 | 1 << EARS)
+
+
+def crowd(devices, early=True, running=True):
+    b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
+    b.write(R.SRAM_BASE, image(devices, early))
+    shift = R.shift_cfg(tx_bits=9, rx_bits=15, tx_lsb=False, rx_lsb=False, autopull=False, autopush=False)
+    listen = LISTEN.format(last=6, mark="l0", direction=DIRECTION) if early else LISTEN.format(last=7, mark="l1", direction="")
+    for e, text in ((EARS, listen), (VOICE, ANSWER)):
+        b.setup_engine(e, assemble(text), div=1, shift=shift, lanecfg=R.lane_cfg({SDA: {"od"}}), lanein0=R.lane_in(R.uio(SCL), R.uio(SDA)))
+    b.write(R.glob(R.G_PINSEL) + R.uio(SDA), R.pinsel(VOICE, SDA))
+    if running:
+        start(b)
+        b.clock(100)
+    return b

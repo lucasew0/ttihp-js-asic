@@ -866,3 +866,32 @@ in 380 saved READMEs of contest entries a keyword search found no generated brid
 
 Limits: made-up devices in simulation, no real one; they speak only when spoken to (the chip is the controller on both sides), so no device that starts by itself; messages of a code and at most one byte with a check that finds every damage;
 the names of the messages must be known; a device must be put back to its start for each question; "none" means none with a chip that asks and waits, and rests on the machines as learned.
+### A whole bus of devices in one program (Dec 28 2026) keep, firmware only: 48-crowd.patch (after 37)
+
+**Idea.** Whoever tests a board controller wants the bus around it: the clock chip, the sensors, the port expanders, all at once. Can one chip play them all?
+The question is time. After the last bit of an I2C address the device has one low phase of the clock to say "that's me", 0.5 us at 1 MHz, and a program first has to find out who "me" is.
+From PROVE (Krishnakumar, Fischer, Sabnani, AT&T, IEEE Trans. Communications 1994): it loads the state of the addressed channel while the rest of the packet is still coming in. The I2C address has seven bits and then one for reading or writing. So: start with the seventh bit,
+load the device and its register while the eighth is on its way, and only let the answer go when it has come.
+
+**Built** (`verify/crowd/`). One engine listens (START and STOP at any data bit), one answers, the byte-engine keeps the devices: 72 words of program for all of them. A device is **one word** (where its current register is, and its size) plus one word for each register (value, and which bits
+the bus may write). Every device has its own pointer that moves on and wraps. Room for all 112 addresses that I2C allows and 256 registers. The clock line is never held. Two engines stay free, and the host can change registers while the bus runs.
+
+**Results** (RTL simulation at 60 MHz; the controller uses the shortest times of the standard, data moves at any allowed moment).
+
+| bus speed, 20 random buses each | loaded while the address arrives | the same program, started with the eighth bit |
+|---|---|---|
+| 400, 500 kHz | 20 of 20 | 20 of 20 |
+| 600 kHz to 1 MHz | 20 of 20 | **0 of 20** |
+| 1.1 MHz | 20 of 20 | 0 of 20 |
+| 1.2 MHz | 0 of 20 | 0 of 20 |
+
+- **Random buses:** 600 of 600 right, half at 400 kHz and half at 1 MHz, 100 transactions each.
+  In them: 1 to 112 devices, writes, reads and both in turn, scans, bytes broken off by a STOP or START, other real devices on the same bus, the chip joining while others talk, and the host changing a register during every transaction. At the end all registers and pointers are compared.
+- **Second opinion:** sigrok reads the same bytes at 1 MHz, and its decoder for the RTC-8564 clock chip takes one of 51 devices for that part and reads "31.12.26 23:59:30".
+- **Two faults that harder traffic found** in our first versions. A controller that gives up in the middle of a read and begins anew was talked over, because the answering engine went on with its byte. The first cure missed the case where that happens in the last bit of a byte: 4 of 600 buses showed it. Now the engine watches the line during the whole high phase, and each case has its test.
+- **Every instruction left out once:** 118 of 127 noticed. Of the other 9, one loads a value that is there already, and the rest do what a neighbour also does.
+
+**Not new, and what is.** Answering several addresses is common in microcontrollers: a second address register or a mask (STM32), a list in CircuitPython's I2CTarget; those that do it in software hold the clock meanwhile (CircuitPython says so; NXP's AN15087 plays three targets, one on each of three buses, and holds the clock too).
+Loading early is PROVE's. We have not found one that plays every address of a bus at 1 MHz without holding the clock, but the search was short and no first is claimed. In 380 saved READMEs of contest entries a keyword search found none.
+
+Limits: simulation, no real board; devices with registers of 8 bits and at most 32 of them; the whole bus shares 256 registers; no 10-bit addresses, no general call; a START inside the address or in an acknowledge is not noticed.

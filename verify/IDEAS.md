@@ -946,9 +946,10 @@ learned, every later one compared; a new address gets its record by itself, up t
 | Real recordings, same bus (17 of them, 5,569 means, counted in Python) | none is off by more than 39 ns; the alarm is at 42 |
 | The EEPROM board, first instrument, then the second (played into the chip) | alarm: the wire. No alarm: the device |
 | 300 made-up buses, nothing changes | no alarm |
-| Another device that is 60 ns faster or slower | 100 of 100 noticed, named by its address; 50 ns: 74, 30 ns: 0; nothing else reported |
+| Another device at the same address, 60 to 100 ns slower | 600 of 600 noticed, always as this device; 50 ns: 187 of 200 (155 as this device), 30 ns: 0 |
+| 60 to 100 ns faster | 600 of 600 noticed, 559 as this device. The other 41 answer at most 30 ns after the clock (15 of them even before it, which only our draw allows), too soon for the count, and are reported as a change of the wire. The fastest part in the recordings needs 83 ns |
 | Something hung on a wire with a pull-up of 4.7k | 20 pF: 100 of 100, 10 pF: 57 |
-| the same with 2.2k, with 1k | 30 pF: 100 of 100, 20 pF: 20; 50 pF: 82 of 100 |
+| the same with 2.2k, with 1k | 30 pF: 100 of 100, and 196 of 200 fresh ones, 20 pF: 20; 50 pF: 82 of 100 |
 
 The chip gives the same means as the plain Python count on 36 of 36 random buses, and the same news in the tests. With every instruction left out once (131), four short buses notice 110; most of the rest do what a neighbour also does, or guard against what these four buses don't do. One of them was wrong: the table took one device too many. It has its own test now.
 

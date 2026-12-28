@@ -1,4 +1,4 @@
-"""How small a change is noticed? `python touch/study.py`, 2 minutes, in plain Python (test_touch.py compares that with the chip).
+"""How small a change is noticed? `python touch/study.py`, 5 minutes, in plain Python (test_touch.py compares that with the chip).
 `--recordings`: real buses, 3 minutes."""
 
 import glob
@@ -37,10 +37,11 @@ def bus(seed, change=None, by=0.0, before=60, after=60, ohm=None):
 def main(many=100):
     quiet = [bus(s, before=300, after=0) for s in range(1000, 1000 + 3 * many)]
     print(f"nothing changes: {sum(map(bool, quiet))} of {len(quiet)} buses raise an alarm")
-    print("another device at the same address, noticed as such / anything else reported")
-    for by in (20, 30, 40, 50, 60, 80, 100, 150):
-        r = [bus(s, "device", by * (-1) ** s if by <= 50 else by) for s in range(2000, 2000 + many)]
-        print(f"  {by:4} ns  {sum((DEVICE, 'pull') in x for x in r):4} of {many}   {sum(any(a != DEVICE for a, _ in x) for x in r)}")
+    print("another device at the same address: noticed as such, only as a change of the wire, other addresses reported")
+    for by in (30, 40, 50, 60, 80, 100, -30, -40, -50, -60, -80, -100):
+        r = [bus(s, "device", by) for s in range(4000, 4000 + 2 * many)]
+        named = [(DEVICE, "pull") in x for x in r]
+        print(f"  {by:4} ns  {sum(named):4} of {len(r)}  {sum(bool(x) and not n for x, n in zip(r, named)):4}  {sum(any(a != DEVICE for a, _ in x) for x in r)}")
     print("something hung on the wire, noticed at any address")
     for ohm in (1000, 2200, 4700):
         line = []

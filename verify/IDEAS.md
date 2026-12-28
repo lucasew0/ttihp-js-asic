@@ -1003,7 +1003,7 @@ see everything, but he can't join in: he would have to know the *next* format, a
 **Built** (`verify/never/`), no chip change. Two chips, three wires, time cut into slots of 239 us that belong to them in turn. For every slot the byte-engine runs a small cipher (SPECK32/64, 1,300 clocks a block), draws a format from it, and writes the programs of two bit-engines. There are always two messages on
 the wires at once, one on a single wire and one on a pair; one is real, the other noise, and the key says which. A silent chip sends too, so nobody sees when there is something to say. The formats: serial with a start bit, pulse width, data with clock, a pulse on one wire for a one and on the other for a zero;
 any wires, any polarity, either order of the bits, eight speeds from 0.8 to 3.75 Mbit/s: 960 of them. A message holds a header, 16 bits of data (both encrypted) and a tag of 16 bits; what got lost is sent again. The slave follows the master's clock, and if it has heard nothing for 64 slots, it picks a slot in
-the future and waits there. All of it is 509 of the 512 words, and 55 more in the stores of the two idle engines.
+the future and waits there. All of it is 512 of the 512 words, and 55 more in the stores of the two idle engines.
 
 | | result |
 |---|---|
@@ -1023,6 +1023,9 @@ the future and waits there. All of it is 509 of the 512 words, and 55 more in th
 | one bit of the real message turned round on its way | 2,000 | 0 | | 2,000 believed |
 
 So the format alone keeps out 97 to 99 % of what somebody sends in, without a single bit more on the wires. It is less than 960 formats suggest, because a receiver forgives: a clocked line may be slower than it thinks. It comes on top of the tag.
+
+**A gap in the first version, found by a second look with new keys.** 1 of another 1,000 "informed" messages was believed: the slave had misread it, and the 16 bits it took for the tag happened to be right. That is what a tag of 16 bits allows, one in 65,536 of those that arrive in any shape. But the header's upper
+13 bits, which are always 0, were not looked at. Now a message with one of them set is refused, for three instructions and nothing more on the wires: a lucky hit is 8,192 times rarer. The same message is refused now, and the table and the links above were run again with it.
 
 **What it does not do.** It is no replacement for encryption and a tag, which is why it has both. Whoever records all three wires can work out format and bits of every message afterwards (500 of 500 slots), and what he gets then is encrypted. And whoever sits *in* the wires can learn the format from the first bits of a
 message and turn later ones round: that arrives every time, and only the tag stops it.

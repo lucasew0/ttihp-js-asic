@@ -92,6 +92,14 @@ def test_control(kind, control):
     assert all(arrived and believed for arrived, believed in out)
 
 
+def test_header():
+    """A header with a bit that means nothing is refused, even with the right tag: 13 more bits for a forger to guess"""
+    r, x = attacks.start(32)
+    for bit in range(16):
+        assert x.play(x.real(1 << bit))[0] == (bit < 3), bit
+        assert x.play(x.real(4))[0]
+
+
 def test_slave_understands_the_reader():
     """The master is Python here, every word arrives"""
     x, r = Alone(slot=0xFFF0), random.Random(3)

@@ -341,11 +341,14 @@ open:   st   r7, [r0+L7]
         ld   r2, [r0+TAG]
         sub  r1, r2
         bne  bad
-        st   r0, [r0+MISS]
-        ldi  r6, 1
         ld   r3, [r0+C0]
         ld   r4, [r0+OM0]
         xor  r3, r4                     ; header: 1 a word is there, 2 its number, 4 number of the last word that the sender of this has
+        mov  r1, r3
+        shri r1, 3
+        bne  bad                        ; its other 13 bits are 0: with the tag, 29 bits that a forger must hit
+        st   r0, [r0+MISS]
+        ldi  r6, 1
         ld   r2, [r0+SEQ]
         mov  r1, r3
         shri r1, 2
@@ -551,7 +554,7 @@ def round_keys(key):
 
 def image(key1, key2, slave, slot, camp=False, fixed=None, believe=False):
     """(the SRAM, the stores of engines 2 and 3, where the variables are). `fixed`: two words instead of the drawn format, and
-    `believe`: any tag will do, both for comparison."""
+    `believe`: any tag and any header will do, both for comparison."""
     names = {n: VARS + i for i, n in enumerate(NAMES)}
     data, at = [0] * 44, {}
     for i, (a, b) in enumerate(zip(round_keys(key1), round_keys(key2))):
@@ -577,7 +580,9 @@ def image(key1, key2, slave, slot, camp=False, fixed=None, believe=False):
                            air=(LEAD + 4000) // 8, found=0x10000 - 2 * SLOT + LEAD + 60, round=0x10000 - 4 * SLOT, body=BODY, fastest=2,
                            quiet=0x8000 + e3 + R.E_STATUS, ears=0x8000 + e0 + R.E_STATUS)
     if believe:
-        text = text.replace("sub  r1, r2\n        bne  bad", "sub  r1, r2\n        nop")
+        for look in "sub  r1, r2\n        ", "shri r1, 3\n        ":
+            assert text.count(look + "bne  bad") == 1
+            text = text.replace(look + "bne  bad", look + "nop")
     space = [".word 0"] * len(NAMES) + [f".word {w}" for w in data]
     code = basm(text.replace(".space", "\n".join(space)), origin=0, consts={**names, **at, **ports})[0]
     size = len(code)

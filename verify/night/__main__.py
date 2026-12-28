@@ -39,7 +39,8 @@ SAME = ("chip", "engine", "lines", "memories", "writers")
 KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}
 for c in ("twins", "flgt"):                              # these chips and their model are slower
     if c in CHIPS:
-        KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130)}
+        KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130),
+                  f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130)}
 KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
 # Every other batch is one of the longer tests, most of them on the newest chips
 ROUND = [k for other in [f"{c}-{k}" for k in SAME[1:] for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]
@@ -86,6 +87,7 @@ class Night:
         self.path = os.path.join(log, "batches.jsonl")
         old = [json.loads(x) for x in open(self.path)] if os.path.exists(self.path) else []
         self.seed = max([r["seed"] for r in old] + [1000])
+        self.done = [r["kind"] for r in old]
         self.last, self.times = {}, {}      # the seed of the last run of each, and how long each suite of another version takes
         for r in old:
             if "/" in r["kind"]:
@@ -102,7 +104,7 @@ class Night:
         return KINDS[kind][3] if kind in KINDS else self.times.get(kind, 250)
 
     def slot(self, kinds):
-        turn, others = self.seed, not kinds
+        turn, others = sum(k in kinds for k in self.done), not kinds       # go on where the last call stopped
         while True:
             if others:                      # the suite that has waited longest, if it still fits
                 kinds, turn = sorted(versions.LIST, key=lambda k: self.last.get(k, 0)), 0

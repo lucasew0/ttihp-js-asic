@@ -166,6 +166,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 9 | TAP_RX | rw | received bits, else sent bits |
 |  |  |  | 10 | FEED_LSB | rw | FEED starts with the least significant bit |
 |  |  |  | 11 | SEARCH_ON | rw | only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED |
+|  |  |  | 12 | INVERT | rw | OUT sum sends and IN sum expects the checksum inverted |
 |  |  |  | 15 | BUSY | ro | a fed byte is still going in |
 | 0x01 (+1 each, 2) | POLY | 0x0 | 15:0 | BITS | rw | low half, high half |
 | 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT |

@@ -315,7 +315,8 @@ at = 0x00
 reset = 0
 fields = [["WIDTH", 4, 0, "rw", "width minus 1"], ["REFLECT", 5, 5, "rw", ""], ["TAP", 6, 6, "rw", "follow an engine's data bits"], ["ENGINE", 8, 7, "rw", ""],
   ["TAP_RX", 9, 9, "rw", "received bits, else sent bits"], ["FEED_LSB", 10, 10, "rw", "FEED starts with the least significant bit"],
-  ["SEARCH_ON", 11, 11, "rw", "only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED"], ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
+  ["SEARCH_ON", 11, 11, "rw", "only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED"], ["INVERT", 12, 12, "rw", "OUT sum sends and IN sum expects the checksum inverted"],
+  ["BUSY", 15, 15, "ro", "a fed byte is still going in"]]
 
 [[blocks.crc.regs]]
 name = "POLY"

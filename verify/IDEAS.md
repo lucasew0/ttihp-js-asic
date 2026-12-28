@@ -792,3 +792,40 @@ In this sample, what can happen two by two can happen three by three. 10,000 ran
 We found no other test of them on a real design whose reachable set is proved, and nobody who uses them for chips (one search each). 380 saved READMEs of contest entries: none has it (keyword search).
 
 **Limits.** One bit-engine, one recipe, our choice of 94 questions; other recipes may behave better or worse. Twelve estimators exist, three are in `count.py`.
+### Who checks the judges? (Dec 28 2026), 46-judges.patch
+
+**Idea.** For USB, CAN, Ethernet, JTAG, SWD and PS/2 our tests ask Python models in `test/protocols` whether the chip is right. If such a judge has a check that cannot fail, the chip can be wrong and every test is green. A good chip never shows that.
+So plant small mistakes in the *judges*, one at a time, and see whether anything notices. The idea comes from the write-up of another contest entry, TEMPO (elementalcollision), which plants 101 faults in its models; none of its code is used.
+
+**Built** (`verify/judges/`). `slips.py` makes every small wrong change of a Python file: another comparison, a number off by one, plus for minus, `and` for `or`, a condition that always or never holds, a statement left out.
+`python -m judges` plants them all in the seven files and runs the judges' own tests (`test/test_models.py`, which include sigrok and published examples).
+
+| judge | slips | not noticed before | slips now | not noticed now |
+|---|---|---|---|---|
+| CAN | 427 | 90 | 427 | 28 |
+| Ethernet | 222 | 72 | 230 | 10 |
+| JTAG | 175 | 48 | 175 | 1 |
+| waveform helpers | 94 | 11 | 94 | 1 |
+| PS/2 | 172 | 60 | 191 | 6 |
+| SWD | 428 | 97 | 428 | 26 |
+| USB | 484 | 129 | 484 | 34 |
+| all | 2,002 | **507 (25 %)** | 2,029 | **106 (5 %)** |
+
+Of the 1,495 noticed at first, 475 only made the program stop with an error of its own, and 47 made it run for ever. TEMPO does not count those as caught. Without them the judges' tests noticed 973 of 2,002, about half.
+
+**What was wrong.**
+- **Checks never seen to fail:** the length of the PS/2 clock and of its halves, a wrong start bit, a frame cut short; in CAN the delimiters, the end of frame, stuffing errors and resynchronising; in Ethernet the frame's size, the idle pulse and a missing edge;
+  most of what the USB judge says about jitter, packet ends and packet types; in SWD parity and wrong requests. They all turned out to work.
+- **Two checks that were missing:** the Ethernet judge did not count the preamble, so a chip that sends 6 octets of it instead of 7 would have passed. The PS/2 judge did not look at how long the last of the eleven clocks is low. Both are added.
+- **Shared numbers:** sender and judge take the preamble, CAN's 7 bits of end of frame and the 96 bits between Ethernet frames from the same constant. If it is wrong, both are wrong and agree. The numbers are now written down a second time in a test, with the standard they come from.
+
+**And the chip?** It passes the stricter judges: Ethernet 8 of 8 tests, PS/2 4 of 4. No chip fault. Would the chip's own tests have found the holes? From the 507 slips we drew 24 at random (not from the helpers) and ran the chip's tests of that protocol with each: 6 were noticed, 18 were not. That is no surprise: a good chip gives a deaf judge nothing to miss.
+
+**The rule that stays** (`judges/test_judges.py`, 30 s): leave out any one of the judges' 33 complaints and a test must fail. A new complaint without a test breaks it.
+
+**What is left (106).** Read one by one: nearly all change nothing that can be seen (`>` for `>=` where the two never meet, a start value that is overwritten, repeated levels already removed), or a time by a billionth. A few are about recordings that break off or how the USB judge goes on
+after a broken packet; those are open.
+
+**Not new, and what is.** Mutating the *design* to grade a test bench is an industry method (US 8,359,559 rates checkers by faults put into the design; Brownell, Analog Devices, DVCon, asks who watches the watchmen in the same way), and many contest entries do it. Mutating the models is rarer: TEMPO does it, and in 380 saved READMEs a keyword search found no other. No first is claimed.
+
+Limits: one slip at a time; `sigrok.py`, the glue to the outside decoder, is left out; the tests were written with the list of unnoticed slips in view; a judge that misreads a standard in the same way as its test stays wrong.

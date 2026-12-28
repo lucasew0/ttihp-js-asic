@@ -24,6 +24,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `silicon/` | Checks for a chip that comes back from the factory, through its SPI port alone; `faults.py` counts how many stuck gates they notice | `python -m pytest silicon`, `python silicon/checks.py FILE` | 1 min |
 | `clockprint/` | Not a check but a use: the chip knows the nodes of a CAN bus by their clocks and notices an impostor | `python -m pytest clockprint`, `python clockprint/study.py 0 66 --cars` | 1.5 min, 5 min |
 | `census/` | How much of the bit-engine have random tests not seen? The sum ecologists use for unseen species, checked against the truth that `unseen/` proved | `python -m pytest census`, `python census/species.py` | 40 s, 5 min |
+| `judges/` | Who checks the judges? Small mistakes planted in the protocol models of `test/protocols`, one at a time: does anything notice? And: every complaint of a judge must have been heard once | `python -m pytest judges`, `python -m judges` | 30 s, 15 min |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `unseen/` | Every pair of situations a bit-engine can be in, three times each, in 202 short runs that a solver wrote; proof that the other pairs cannot happen | `python -m pytest unseen`; `python -m unseen` writes the runs again | 2 s, 7 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |

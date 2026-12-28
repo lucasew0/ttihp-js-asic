@@ -55,6 +55,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 37 | Is this very chip good? Checks for the day it comes back from the factory |
 | 43 | What did all our tests never see? A solver writes the runs that are missing, or proves them impossible |
 | 45 | How much have random tests not seen? The ecologists' estimate, checked for the first time (as far as we found) against a proved truth: it finds a third to a half, and says "nothing" while 15 pairs are left |
+| 46 | Who checks the judges? Small mistakes planted in our own protocol models: 507 of 2,002 went unnoticed at first, 106 now; two missing checks added |
 
 ## Tried or looked at, and dropped
 

@@ -67,6 +67,10 @@ def decode(wave):
                 errors.append(f"clock {n} is {t1 - t0:.0f} ns long")
             if not (PHASE_NS[0] <= low <= PHASE_NS[1] and PHASE_NS[0] <= t1 - t0 - low <= PHASE_NS[1]):
                 errors.append(f"clock {n} is low for {low:.0f} of {t1 - t0:.0f} ns")
+        t0 = part[10][0]                                     # the last clock has no next one; it counts once CLK is seen to rise
+        low = min((t - t0 for t in rises if t > t0), default=None)
+        if low is not None and not PHASE_NS[0] <= low <= PHASE_NS[1]:
+            errors.append(f"clock 10 is low for {low:.0f} ns")
         out.append(Received(byte, from_host, part[0][0], errors))
         i += 11
     return out

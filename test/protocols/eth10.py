@@ -101,6 +101,8 @@ def decode(wave):
             errors.append("no SFD")
             raw = b""
         else:
+            if len(bits) - len(body) != 8 * len(PREAMBLE):
+                errors.append(f"preamble and SFD are {len(bits) - len(body)} bits")
             if len(body) % 8:
                 errors.append(f"{len(body)} bits is not a whole number of bytes")
             raw = from_lsb_first(body)

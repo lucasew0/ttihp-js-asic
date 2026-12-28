@@ -20,7 +20,7 @@ TOP = "tt_um_lucasew0_braavos"
 REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be_run", byte_reset="be_rst_req",
             g_start="g_start", g_stop="g_stop", host_irq="host_irq", timer="timer", ram_on="sram_men",
             ram_write="sram_wen", ram_addr="sram_addr", ram_data="sram_din", store_addr="bank_raddr",
-            from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2",
+            from_store="rd_bank1", read1="rd1", read2="rd2", from_ram1="rd_sram1", from_ram2="rd_sram2", ram2_on="sramb_men", from_second1="rd_b1", from_second2="rd_b2",
             ui_early="ui_h1", uio_early="uio_h1", ui_early2="ui_h2", uio_early2="uio_h2", twin_on="tw_on", twin_hold="tw_hold", twin_new="tw_new", twin_differ="tw_bad",
             twin_read="tw_rd", twin_reading="tw_rd_on",
             by_byte1="rd_by_be1", by_byte2="rd_by_be2", by_feeder1="rd_by_f1", by_feeder2="rd_by_f2", value1="rd_q1", value2="rd_q2")
@@ -53,7 +53,7 @@ def glue(src, lo, hi):
     fed = r.inputs["u_feed.bus_addr"]           # what the feeder promises (feeder: only clocks nobody wants, prove/feeder.py)
     queue = z3.And(fed & 0xFF9E == 0x800C)
     assume = [z3.Implies(r.inputs["u_feed.look_req"] == 1, z3.And(r.outputs["u_feed.bus_free"] == 1, r.inputs["u_feed.bus_req"] == 0)),
-              z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 511), queue),
+              z3.Implies(r.inputs["u_feed.bus_req"] == 1, r.outputs["u_feed.bus_free"] == 1), z3.Or(z3.ULE(fed, 1023), queue),
               r.state["rst"] == 0, z3.UGE(addr, lo), z3.ULE(addr, hi)] + [t for k in range(4) for t in pins.parts(r.inputs, f"g_eng_{k}_.u_eng.")]
 
     class Blocks:
@@ -82,7 +82,7 @@ def glue(src, lo, hi):
         b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata", "look_req", "look_addr")])
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
         is_ = lambda x, y: pick(x == y, 1, 0)
-        data = g.read_data(i["sram.A_DOUT"])
+        data = g.read_data(i["sram.A_DOUT"], i["sram_b.A_DOUT"])
         any_ = lambda name: pick(sum(eng(k, name) << k for k in range(4)) != 0, 1, 0)
         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
                   | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"] | pick(g.twin_differ != 0, 1, 0)) << 6) | (is_(g.timer, 0xFFFF) << 7))
@@ -110,7 +110,10 @@ def glue(src, lo, hi):
             ("to_byte data", b.data, o["u_h2b.wdata"]), ("to_host data", b.data, o["u_b2h.wdata"]),
             ("ram on", g.ram_on, o["sram.A_MEN"]), ("ram write", g.ram_write, o["sram.A_WEN"]),
             ("ram read", g.ram_write ^ 1, o["sram.A_REN"]), ("ram addr", g.ram_addr, o["sram.A_ADDR"]),
-            ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"])]
+            ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"]),
+            ("ram 2 on", g.ram2_on, o["sram_b.A_MEN"]), ("ram 2 write", g.ram_write, o["sram_b.A_WEN"]), ("ram 2 read", g.ram_write ^ 1, o["sram_b.A_REN"]),
+            ("ram 2 addr", g.ram_addr, o["sram_b.A_ADDR"]), ("ram 2 data", g.ram_data, o["sram_b.A_DIN"]), ("ram 2 mask", 0xFFFF, o["sram_b.A_BM"]),
+            ("ram 2 bist", 0, o["sram_b.A_BIST_EN"])]
         for k in range(4):
             e, at = f"g_eng_{k}_.u_eng.", g.answers_to(k)
             mine = is_(a >> 5, at)
@@ -162,7 +165,7 @@ def glue(src, lo, hi):
 
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
-    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "ui_early2", "uio_early2", "twin_read"}
+    keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "ui_early2", "uio_early2", "twin_read", "from_second1", "from_second2"}
     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
@@ -170,6 +173,11 @@ def reset(src):
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
                     ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))
+    # which memory a read came from is not reset: it counts only beside from_ram, which is, and moves on with it
+    q = r.state
+    for ram, second in (("rd_sram2", "rd_b2"), ("rd_sram1", "rd_b1")):
+        for t in [*r.outputs.values(), *(t for n, t in r.next.items() if n not in ("rd_b1", "rd_b2"))]:
+            valid(r.subst(t, {second: 0}) == r.subst(t, {second: 1}), [q[ram] == 0])
     return 0
 
 

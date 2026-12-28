@@ -4,6 +4,7 @@
 | Host address | Words | Contents |
 |---|---|---|
 | 0x0000 | 512 | byte-engine code and data |
+| 0x0200 | 512 | second memory, data only |
 | 0x4000 | 32 x 4 | bit-program store of each engine; reads work only while the engine is halted |
 | 0x8000 | 256 | registers; ports 0x00-0xFF of the byte-engine |
 
@@ -134,7 +135,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 10 | LOOK | rc | look up instead: a word that ENGINE receives is a place in the ring at ADDR, and the word there goes to engine TO at once; whatever TO had left in its TX queue is thrown away |
 |  |  |  | 12:11 | TO | rc | LOOK: who sends the answer. The words that follow, LEFT in all or without end if ENDLESS, are sent by the channel next to this one (0 and 1, 2 and 3), which is then not free for anything else |
 |  |  |  | 13 | HOLD | rc | channel 0 for sending and channel 1 for receiving without end only, and not while either looks things up: remember in KEPT where the last good message ended. KEEP of the engine moves KEPT on, UNDO takes the channel back to it |
-| 0x01 | ADDR | 0x0 | 8:0 | ADDR | rc | next word of memory; write it only while the channel is stopped |
+| 0x01 | ADDR | 0x0 | 9:0 | ADDR | rc | next word of memory; bit 9 chooses the second memory and stays as written, except that LOOK needs the first; write it only while the channel is stopped |
 | 0x02 | LEFT | 0x0 | 8:0 | WORDS | rc | words still to move, 0 for 512; with LOOK the words of an answer, and it does not count down |
 | 0x03 | KEPT | 0x0 | 8:0 | ADDR | ro | with HOLD: the first word after the messages that count; a write to ADDR sets it too |
 

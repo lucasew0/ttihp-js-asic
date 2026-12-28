@@ -12,6 +12,7 @@ chip = { name = "BRAAVOS", id = 0xC401, clock_hz = 60_000_000 }
 
 [memory]
 sram = { base = 0x0000, words = 512, doc = "byte-engine code and data" }
+sram_b = { base = 0x0200, words = 512, doc = "second memory, data only" }
 store = { base = 0x4000, words = 32, count = 4, doc = "bit-program store of each engine; reads work only while the engine is halted" }
 csr = { base = 0x8000, words = 256, doc = "registers; ports 0x00-0xFF of the byte-engine" }
 
@@ -257,7 +258,7 @@ fields = [["ENGINE", 1, 0, "rc", "whose queue; this and the next three change on
 name = "ADDR"
 at = 0x01
 reset = 0
-fields = [["ADDR", 8, 0, "rc", "next word of memory; write it only while the channel is stopped"]]
+fields = [["ADDR", 9, 0, "rc", "next word of memory; bit 9 chooses the second memory and stays as written, except that LOOK needs the first; write it only while the channel is stopped"]]
 
 [[blocks.feeder.regs]]
 name = "LEFT"

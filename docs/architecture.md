@@ -172,6 +172,11 @@ needs, so wait or read its busy bit. An instruction that the host or the feeder 
 waits to run is read again. Code and data share one
 `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
 
+A **second memory** of the same kind sits at 0x0200 to 0x03FF. It holds data only: the byte-engine's program counter has nine bits, so it
+fetches from the first. LD, ST, the host and the feeder reach both. Together they hold a whole Ethernet frame of 1,518 bytes. Both share one bus, so this gives
+room, not speed. A feeder channel stays in the memory its ADDR names: at the end it goes on at that memory's first word. Lookups use the first memory only.
+KEPT shows the place inside the channel's memory, without the bit that names the memory.
+
 The feeder (`src/braavos_feeder.v`, CSR 0xC0) moves words between the SRAM and the engines' queues on its own: four channels, each
 with an engine, a direction, an address and a count, or an endless ring. A word takes 5 clocks. It uses the bus only when neither the host nor the
 byte-engine wants it, so it never delays them. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
@@ -220,7 +225,8 @@ Host accesses win arbitration; the byte-engine waits a cycle.
 
 | Address | Contents |
 |---|---|
-| 0x0000-0x01FF | byte-engine SRAM |
+| 0x0000-0x01FF | first memory: byte-engine code and data |
+| 0x0200-0x03FF | second memory: data only |
 | 0x4000-0x407F | bit-program stores, engine e at 0x4000 + e*0x20 (read back only while engine e is halted) |
 | 0x8000-0x80FF | CSRs (the byte-engine sees the same 256 registers as ports 0x00-0xFF) |
 

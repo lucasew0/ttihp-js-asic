@@ -219,7 +219,7 @@ def board(draw):
     return dict(engines=engines, first=draw(st.integers(0, 3)), pins=draw(st.dictionaries(st.integers(0, 13), st.integers(0, 31), max_size=6)),
                 byte=draw(st.none() | byte_program()), registers=draw(st.lists(st.integers(0, 0xCF), min_size=6, max_size=6)),
                 feeder=draw(st.dictionaries(st.integers(0, 3), st.tuples(st.sampled_from([0x80, 0x88]) | st.just(0), FEEDS,
-                                                                         st.integers(0, 511) | st.integers(0, 30), st.integers(0, 40)), max_size=4)),
+                                                                         st.integers(0, 1023) | st.integers(0, 30), st.integers(0, 40)), max_size=4)),
                 crc=draw(st.none() | st.tuples(CRC_CFG, word, word, word, word)),
                 guards=draw(st.dictionaries(st.integers(0, 3), GUARD, max_size=2)),
                 twin=draw(st.none() | st.tuples(st.sampled_from([1, 1, 3, 0x11, 0x31, 0x33]), st.booleans())),
@@ -287,7 +287,7 @@ def test_chip(b):
         assert p.read(R.SRAM_BASE + 128, 10) == p.model.ram[128:138]
 
 
-@given(st.lists(st.tuples(st.integers(0, 0x1FF) | st.integers(0x4000, 0x407F), st.lists(word, min_size=1, max_size=5)),
+@given(st.lists(st.tuples(st.integers(0, 0x3FF) | st.integers(0x4000, 0x407F), st.lists(word, min_size=1, max_size=5)),
                 min_size=1, max_size=6), st.integers(4, 6))
 @settings(max_examples=examples(60))
 def test_memories(writes, half):
@@ -318,7 +318,7 @@ def busy_board(draw):
     settings_ = {R.E_WRAP: top, R.E_DIV_INT: draw(st.integers(0, 2)), R.E_LANECFG: draw(st.just(0x8888) | word.map(lambda v: v | 0x8888) | word),
                  R.E_SHIFT: R.shift_cfg(*bits, *[draw(st.booleans()) for _ in range(2)])}
     hold, ring = draw(st.sampled_from([0x2000, 0x2000, 0])), st.integers(0, 7).map(lambda n: n << 4)
-    at, count = st.integers(0, 511), st.integers(1, 40)
+    at, count = st.integers(0, 1023), st.integers(1, 40)
     out = (hold | 0x80 | draw(st.sampled_from([0, 8])) | draw(ring), draw(at), draw(count))
     into = (hold | 0x84 | draw(st.sampled_from([8, 8, 0])) | draw(ring), draw(at), draw(count))
     if draw(st.integers(0, 3)) == 0:                                    # what is heard is an address
@@ -345,7 +345,7 @@ def test_parts(b):
     p.write(R.glob(R.GUARD + e), [b["guard"]])
     if EXTRAS:
         for ch, (how, at, count) in enumerate(b["channels"]):
-            p.write(R.SRAM_BASE + at, b["memory"][:512 - at])
+            p.write(R.SRAM_BASE + at, b["memory"][:512 - at % 512])
             p.write(R.glob(0xC1 + 4 * ch), [at, count])
             p.write(R.glob(0xC0 + 4 * ch), [how | e])
     p.write(R.glob(R.G_CTRL), [1 << e])
@@ -363,7 +363,7 @@ def test_parts(b):
     if EXTRAS:
         for a in (0xC1, 0xC3, 0xC5, 0xC7):
             p.read(R.glob(a), 1)
-        p.read(R.SRAM_BASE + b["channels"][1][1], min(12, 512 - b["channels"][1][1]))
+        p.read(R.SRAM_BASE + b["channels"][1][1], min(12, 512 - b["channels"][1][1] % 512))
 
 
 @given(st.integers(0, 3), st.lists(word, min_size=8, max_size=16), word, st.integers(0, 12), st.integers(2, 4))

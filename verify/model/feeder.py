@@ -29,6 +29,7 @@ class Feeder:
     eng: list = four()
     ring: list = four()                     # n > 0: the address goes round inside 2^(n+1) words
     addr: list = four()
+    page: list = four()                     # 1: ADDR is a place in the second memory. Lookups are always in the first
     left: list = four()                     # 0 stands for 512
     look: list = four()                     # a word from `eng` is an address in the ring, the answer goes to engine `to`
     to: list = four()
@@ -89,7 +90,7 @@ class Feeder:
         moving = pick(reading, 1, pick(self.phase == WRITE, 1, 0))
         req = moving & free & (self.dropped() ^ 1) & pick(at_queue == 1, self.ready(self.ch, tx_space, rx_avail), 1)
         queue = 0x8000 | (choose(self.eng, self.ch) << 5) | pick(to_mem, RX, TX)
-        return req, pick(self.phase == WRITE, 1, 0), pick(at_queue == 1, queue, choose(self.addr, self.ch)), self.hold
+        return req, pick(self.phase == WRITE, 1, 0), pick(at_queue == 1, queue, choose(self.addr, self.ch) | choose(self.page, self.ch) << 9), self.hold
 
     def read(self, a):
         k, reg = a >> 2 & 3, a & 3
@@ -98,7 +99,7 @@ class Feeder:
             get = lambda f: choose(f, k)
             return (get(self.eng) | (get(self.dir) << 2) | (get(self.endless) << 3) | (get(self.ring) << 4) | (get(self.run) << 7)
                     | (busy << 8) | (get(self.done) << 9) | (get(self.look) << 10) | (get(self.to) << 11) | (choose(self.keeps + [0, 0], k) << 13))
-        return choose(self.addr, k) if reg == 1 else choose(self.left, k) if reg == 2 else choose(self.kept + [0, 0], k)
+        return choose(self.addr, k) | choose(self.page, k) << 9 if reg == 1 else choose(self.left, k) if reg == 2 else choose(self.kept + [0, 0], k)
 
     def step(self, write, a, v, free, tx_space, rx_avail, heads, returned, data, says=(0, 0, 0, 0), tx_level=(0,) * 4, rx_level=(0,) * 4):
         """`write`: register `a` is written with `v`; never on a clock when the feeder has the bus itself."""
@@ -147,6 +148,7 @@ class Feeder:
             rest, endless, left, ring, to = q ^ 1, choose(self.endless, q), choose(self.left, q), choose(self.ring, q), choose(self.to, q)
             if self.ch == rest:
                 self.phase = PICK
+            self.page = [pick(rest == k, 0, x) for k, x in enumerate(self.page)]
             more = pick(endless == 1, 1, pick(left == 1, 0, 1))
             for f, value in (("eng", to), ("dir", 0), ("endless", endless), ("ring", ring), ("addr", place), ("left", (left - 1) & 511)):
                 setattr(self, f, [pick(rest == k, pick(more == 1, value, x), x) for k, x in enumerate(getattr(self, f))])
@@ -162,6 +164,7 @@ class Feeder:
                 for f, value in (("eng", v & 3), ("dir", v >> 2 & 1), ("endless", v >> 3 & 1), ("ring", v >> 4 & 7), ("look", v >> 10 & 1), ("to", v >> 11 & 3)):
                     new(f, 0, pick(on == 1, value, getattr(self, f)[k]))      # a stop leaves them alone
                 new("addr", 1, v & 511)
+                new("page", 1, v >> 9 & 1)
                 if k < 2:
                     self.keeps[k] = pick(hit(0), pick(on == 1, v >> 13 & 1, self.keeps[k]), self.keeps[k])
                     self.kept[k] = pick(hit(1), v & 511, self.kept[k])

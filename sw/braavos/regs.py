@@ -1,6 +1,7 @@
 """BRAAVOS register map (host addresses). See docs/architecture.md section 7."""
 
 SRAM_BASE = 0x0000
+SRAM_B_BASE = 0x0200    # second memory, data only
 BANK_BASE = 0x4000      # engine e's program store is at BANK_BASE + e*STORE_WORDS
 STORE_WORDS = 32
 CSR_BASE = 0x8000

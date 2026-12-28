@@ -126,7 +126,7 @@ def host(src):
 OPS = "ALU ADDI LDI LUI LD ST IN OUT B JAL JR WAITEV CMPI ANDI SHI HALT/NOP".split()
 
 
-FEEDER = dict(run="run", done="fin", endless="endless", dir="dir", eng="eng", ring="ring", addr="addr", left="left", look="look", to="to")
+FEEDER = dict(run="run", done="fin", endless="endless", dir="dir", eng="eng", ring="ring", addr="addr", left="left", look="look", to="to", page="page")
 
 SAID = ("tkeep", "rkeep", "tundo", "rundo")
 
@@ -173,7 +173,7 @@ def feeder(src, phase):
     valid(z3.Implies(o["look_req"] == 1, z3.And(r.inputs["bus_free"] == 1, o["bus_req"] == 0)))
     e, a = z3.Extract(6, 5, o["bus_addr"]), o["bus_addr"]
     flag = lambda v: z3.Extract(0, 0, z3.LShR(v, z3.ZeroExt(2, e))) == 1
-    valid(z3.Or(z3.ULE(a, 511), z3.And(a & 0xFF9F == 0x800C, o["bus_we"] == 1, flag(r.inputs["tx_space"])),
+    valid(z3.Or(z3.ULE(a, 1023), z3.And(a & 0xFF9F == 0x800C, o["bus_we"] == 1, flag(r.inputs["tx_space"])),
                 z3.And(a & 0xFF9F == 0x800D, o["bus_we"] == 0, flag(r.inputs["rx_avail"]))), [o["bus_req"] == 1])
     off = lambda at: z3.And(at["run"] == 0, at["fin"] == 0, at["state"] == 0, at["ask1"] == 0, at["ask2"] == 0, at["step1"] == 0)
     lines = z3.And(o["look_req"] == 0, o["rx_take"] == 0, o["tx_clear"] == 0, o["tx_put"] == 0)

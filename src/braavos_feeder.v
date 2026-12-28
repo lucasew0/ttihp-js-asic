@@ -55,6 +55,7 @@ module braavos_feeder #(parameter CH = 4) (
   reg [2:0]    ring [0:CH-1];              // 0: no ring, n: the address stays inside 2^(n+1) words
   reg [8:0]    addr [0:CH-1];
   reg [8:0]    left [0:CH-1];              // 0 stands for 512
+  reg [CH-1:0] page;                       // ADDR bit 9: this channel works in the second memory (not for lookups)
   reg [CH-1:0] look;                       // a word from `eng` is an address, the answer goes to engine `to`
   reg [1:0]    to   [0:CH-1];
   reg [1:0]    keeps;                      // HOLD, channels 0 and 1
@@ -125,7 +126,7 @@ module braavos_feeder #(parameter CH = 4) (
   wire        move  = ((state == S_READ) | (state == S_WRITE)) & bus_free & ~ask & ~dropped & (~queue | ready);
   assign bus_req   = move;
   assign bus_we    = (state == S_WRITE);
-  assign bus_addr  = queue ? at_queue : {7'd0, addr[ch]};
+  assign bus_addr  = queue ? at_queue : {6'd0, page[ch], addr[ch]};
   assign bus_wdata = hold;
   assign done      = |fin;
 
@@ -136,7 +137,7 @@ module braavos_feeder #(parameter CH = 4) (
   always @(posedge clk) begin
     if (rst) begin
       state <= S_PICK; ch <= 2'd0; hold <= 16'd0;
-      run <= {CH{1'b0}}; fin <= {CH{1'b0}}; endless <= {CH{1'b0}}; dir <= {CH{1'b0}}; look <= {CH{1'b0}}; keeps <= 2'd0; kept0 <= 9'd0; kept1 <= 9'd0;
+      run <= {CH{1'b0}}; fin <= {CH{1'b0}}; endless <= {CH{1'b0}}; dir <= {CH{1'b0}}; look <= {CH{1'b0}}; page <= {CH{1'b0}}; keeps <= 2'd0; kept0 <= 9'd0; kept1 <= 9'd0;
       tkeep <= 4'd0; rkeep <= 4'd0; tundo <= 4'd0; rundo <= 4'd0;
       ask1 <= 1'b0; ask2 <= 1'b0; to1 <= 2'd0; to2 <= 2'd0; step1 <= 1'b0; rest1 <= 2'd0;
       for (i = 0; i < CH; i = i + 1) begin
@@ -169,6 +170,7 @@ module braavos_feeder #(parameter CH = 4) (
         if (!endless[0]) left[0] <= left[0] + again;
       end
       if (undo[1]) addr[1] <= kept1;
+      if (ask) page[rest] <= 1'b0;
       if (ask) begin                             // the old answer ends here, wherever it is
         if (((state == S_PICK) ? pick : ch) == rest) state <= S_PICK;
         run[rest] <= more;
@@ -192,7 +194,7 @@ module braavos_feeder #(parameter CH = 4) (
               if (!csr_addr[3]) keeps[csr_addr[2]] <= csr_wdata[13];
             end
           end
-          2'd1: begin addr[csr_addr[3:2]] <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd0) kept0 <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd1) kept1 <= csr_wdata[8:0]; end
+          2'd1: begin addr[csr_addr[3:2]] <= csr_wdata[8:0]; page[csr_addr[3:2]] <= csr_wdata[9]; if (csr_addr[3:2] == 2'd0) kept0 <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd1) kept1 <= csr_wdata[8:0]; end
           2'd2: left[csr_addr[3:2]] <= csr_wdata[8:0];
           default: ;
         endcase
@@ -205,7 +207,7 @@ module braavos_feeder #(parameter CH = 4) (
     csr_rdata = 16'd0;
     if (ours) case (csr_addr[1:0])
       2'd0: csr_rdata = {2'd0, ~cr[1] & keeps[cr[0]], to[cr], look[cr], fin[cr], (state != S_PICK) & (ch == cr), run[cr], ring[cr], endless[cr], dir[cr], eng[cr]};
-      2'd1: csr_rdata = {7'd0, addr[cr]};
+      2'd1: csr_rdata = {6'd0, page[cr], addr[cr]};
       2'd2: csr_rdata = {7'd0, left[cr]};
       default: csr_rdata = {7'd0, cr == 2'd0 ? kept0 : cr == 2'd1 ? kept1 : 9'd0};
     endcase

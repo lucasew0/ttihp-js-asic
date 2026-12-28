@@ -16,12 +16,12 @@ module watch (
   wire        use_ = h_req | gnt;
   wire        w    = h_req ? h_we : we;
   wire [15:0] ad   = h_req ? h_addr : a;
-  wire        hit  = ad[15:14] == 2'b00 && ad[8:0] == at;
+  wire        hit  = ad[15:14] == 2'b00 && !ad[9] && ad[8:0] == at;   // bit 9: the second memory, never fetched from
   always @(posedge clk) begin
     v1 <= ~rst & gnt & ~w; v2 <= ~rst & v1;
     d1 <= hit ? word : other; d2 <= d1;
     if (use_ && w && hit) word <= h_req ? h_wdata : wd;
-    host_we <= ~rst & h_req & h_we & (h_addr[15:14] == 2'b00); host_wa <= h_addr[8:0];
+    host_we <= ~rst & h_req & h_we & (h_addr[15:14] == 2'b00) & ~h_addr[9]; host_wa <= h_addr[8:0];
   end
   braavos_byte_engine u (.clk(clk), .rst(rst), .run(run), .fast(fast), .bus_req(req), .bus_we(we), .bus_addr(a), .bus_wdata(wd),
       .bus_gnt(gnt), .bus_rvalid(v2), .bus_rdata(d2), .host_we(host_we), .host_wa(host_wa), .events(events), .halted(halted), .pc_o(),

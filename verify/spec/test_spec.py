@@ -47,8 +47,8 @@ def test_addresses_in_regs_py():
         assert BY_NAME["global", name, 0, 0].port + R.CSR_BASE == R.glob(off), name
     assert (BY_NAME["crc", "CFG", 0, 0].port, BY_NAME["crc", "CFG", 1, 0].port) == (R.CRC0, R.CRC1)
     m = spec.SPEC["memory"]
-    assert (m["sram"]["base"], m["store"]["base"], m["store"]["words"], m["csr"]["base"]) == \
-        (R.SRAM_BASE, R.BANK_BASE, R.STORE_WORDS, R.CSR_BASE)
+    assert (m["sram"]["base"], m["sram_b"]["base"], m["store"]["base"], m["store"]["words"], m["csr"]["base"]) == \
+        (R.SRAM_BASE, R.SRAM_B_BASE, R.BANK_BASE, R.STORE_WORDS, R.CSR_BASE)
     assert spec.SPEC["chip"]["id"] == R.CHIP_ID
 
 

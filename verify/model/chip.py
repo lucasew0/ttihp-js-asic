@@ -53,6 +53,7 @@ class Glue:
     twin_why: list = field(default_factory=lambda: [0, 0])
     # SRAM command register
     ram_on: int = 0
+    ram2_on: int = 0        # the second memory, bus addresses 0x0200 to 0x03FF; it shares the other three
     ram_write: int = 0
     ram_addr: int = 0
     ram_data: int = 0
@@ -63,6 +64,8 @@ class Glue:
     read2: int = 0
     from_ram1: int = 0
     from_ram2: int = 0
+    from_second1: int = 0
+    from_second2: int = 0
     by_byte1: int = 0
     by_byte2: int = 0
     by_feeder1: int = 0
@@ -183,8 +186,8 @@ class Glue:
             return blocks.feeder_read(a & 15)
         return 0
 
-    def read_data(self, ram_out):
-        return pick(self.from_ram2, ram_out, self.value2)
+    def read_data(self, ram_out, ram2_out):
+        return pick(self.from_ram2, pick(self.from_second2, ram2_out, ram_out), self.value2)
 
     def clock(self, ui, uio, b, value, store_word, byte_halted, falling=None):
         """value: the register read by this access. store_word: from the program store at store_addr. falling: (ui, uio) on
@@ -198,11 +201,13 @@ class Glue:
         self.value1 = value
         self.read1, self.read2 = b.valid & (b.we ^ 1) | b.look, self.read1
         self.from_ram1, self.from_ram2 = pick(area == SRAM, 1, 0) | b.look, self.from_ram1
+        second = bit(b.addr, 9)
+        self.from_second1, self.from_second2 = second & (b.look ^ 1), self.from_second1
         self.by_byte1, self.by_byte2 = (b.by_host | b.by_feeder | b.look) ^ 1, self.by_byte1
         self.by_feeder1, self.by_feeder2 = b.by_feeder | b.look, self.by_feeder1
         self.store_addr, self.from_store = b.addr & 127, pick(area == PROGRAMS, 1, 0)
         on_bus = b.valid & pick(area == SRAM, 1, 0)
-        self.ram_on, self.ram_write = on_bus | b.look, on_bus & b.we
+        self.ram_on, self.ram2_on, self.ram_write = on_bus & (second ^ 1) | b.look, on_bus & second, on_bus & b.we
         self.ram_addr, self.ram_data = pick(b.look == 1, b.place, b.addr & 511), b.data
         self.timer = (self.timer + 1) & 0xFFFF
         self.byte_run = self.byte_run & (byte_halted ^ 1)
@@ -253,6 +258,7 @@ class Chip:
         self.fixes, self.search, self.ahead = fixes, search, ahead     # search: CRC1 can look for a flipped bit; ahead: the byte-engine can fetch ahead
         self.reset_pipe = [1, 1]
         self.ram, self.ram_out = [0] * 512, 0
+        self.ram2, self.ram2_out = [0] * 512, 0
         self.shown = self.driven = None
         self.programs = [[0] * 32 for _ in range(4)]
         self.pending = [None] * 4               # a program word becomes readable a clock late
@@ -313,7 +319,7 @@ class Chip:
         b = g.bus(self.host, self.byte, self.feeder.access(free, space, avail, heads))
         take, clear, put = self.feeder.shortcuts(free, avail, heads)
         value = self.read_register(b)
-        returned, by_byte, by_feeder, data = g.read2, g.by_byte2, g.by_feeder2, g.read_data(self.ram_out)
+        returned, by_byte, by_feeder, data = g.read2, g.by_byte2, g.by_feeder2, g.read_data(self.ram_out, self.ram2_out)
         word = [p[e.s.pc & 31 if e.s.run else g.store_addr & 31] for p, e in zip(self.programs, self.engines)]
         store_word = word[g.store_addr >> 5]
         events = (sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
@@ -373,6 +379,11 @@ class Chip:
                 self.ram[g.ram_addr] = g.ram_data
             else:
                 self.ram_out = self.ram[g.ram_addr]
+        if g.ram2_on:
+            if g.ram_write:
+                self.ram2[g.ram_addr] = g.ram_data
+            else:
+                self.ram2_out = self.ram2[g.ram_addr]
 
         halted, byte_reset, run = self.byte.halted, g.byte_reset, g.byte_run
         sck, csn, mosi = bit(g.ui2, 7), bit(g.ui2, 6), bit(g.ui2, 5)

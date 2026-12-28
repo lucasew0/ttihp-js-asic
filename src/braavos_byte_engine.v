@@ -118,7 +118,7 @@ module braavos_byte_engine #(
   // a write to a word that may have been fetched already
   wire [8:0] own_gap  = bus_addr[8:0] - pc;
   wire [8:0] host_gap = host_wa - pc;
-  wire       own_hit  = granted & bus_we & (bus_addr[15:14] == 2'b00) & (own_gap < DEPTH);
+  wire       own_hit  = granted & bus_we & (bus_addr[15:14] == 2'b00) & ~bus_addr[9] & (own_gap < DEPTH);
   wire       host_hit = host_we & (host_gap < DEPTH);
   wire       flush    = jump | own_hit | host_hit | ~goes_on;
 

@@ -63,12 +63,12 @@ module tt_um_lucasew0_braavos (
   reg         be_run, be_rst_req, be_fast;
   wire        be_halted;
   wire [8:0]  be_pc;
-  reg         sram_men, sram_wen, sram_by_be;
+  reg         sram_men, sramb_men, sram_wen, sram_by_be;
   reg  [8:0]  sram_addr;
 
   braavos_byte_engine u_be (
       .clk(clk), .rst(rst | be_rst_req), .run(be_run),
-      .fast(be_fast), .host_we(sram_wen & ~sram_by_be), .host_wa(sram_addr),
+      .fast(be_fast), .host_we(sram_men & sram_wen & ~sram_by_be), .host_wa(sram_addr),
       .bus_req(be_req), .bus_we(be_we), .bus_addr(be_addr), .bus_wdata(be_wdata),
       .bus_gnt(be_gnt), .bus_rvalid(bus_rvalid & rd_by_be2), .bus_rdata(bus_rdata),
       .events(be_events), .halted(be_halted), .pc_o(be_pc)
@@ -104,17 +104,19 @@ module tt_um_lucasew0_braavos (
   // SRAM (inputs registered, as the macro requires)
   // ------------------------------------------------------------------
   reg  [15:0] sram_din;
-  wire [15:0] sram_dout;
+  wire [15:0] sram_dout, sramb_dout;
+  wire        sel_b = b_addr[9];
 
-  wire        m_men = (b_req & sel_sram) | f_look, m_wen = b_req & sel_sram & b_we, m_own = b_by_be;
+  wire        m_men = (b_req & sel_sram & ~sel_b) | f_look, m_menb = b_req & sel_sram & sel_b, m_wen = b_req & sel_sram & b_we, m_own = b_by_be;
   wire [8:0]  m_addr = f_look ? f_place : b_addr[8:0];
   wire [15:0] m_din = b_wdata;
 
   always @(posedge clk) begin
     if (rst) begin
-      sram_men <= 1'b0; sram_wen <= 1'b0; sram_by_be <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
+      sram_men <= 1'b0; sramb_men <= 1'b0; sram_wen <= 1'b0; sram_by_be <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
     end else begin
       sram_men  <= m_men;
+      sramb_men <= m_menb;
       sram_wen  <= m_wen;
       sram_by_be <= m_own;
       sram_addr <= m_addr;
@@ -131,6 +133,27 @@ module tt_um_lucasew0_braavos (
       .A_DIN      (sram_din),
       .A_DLY      (1'b1),
       .A_DOUT     (sram_dout),
+      .A_BM       (16'hFFFF),
+      .A_BIST_CLK (1'b0),
+      .A_BIST_EN  (1'b0),
+      .A_BIST_MEN (1'b0),
+      .A_BIST_WEN (1'b0),
+      .A_BIST_REN (1'b0),
+      .A_BIST_ADDR(9'd0),
+      .A_BIST_DIN (16'd0),
+      .A_BIST_BM  (16'd0)
+  );
+
+  // The second memory, 0x0200 to 0x03FF: data only, the byte-engine fetches from the first
+  RM_IHPSG13_1P_512x16_c2_bm_bist sram_b (
+      .A_CLK      (clk),
+      .A_MEN      (sramb_men),
+      .A_WEN      (sram_wen),
+      .A_REN      (~sram_wen),
+      .A_ADDR     (sram_addr),
+      .A_DIN      (sram_din),
+      .A_DLY      (1'b1),
+      .A_DOUT     (sramb_dout),
       .A_BM       (16'hFFFF),
       .A_BIST_CLK (1'b0),
       .A_BIST_EN  (1'b0),
@@ -444,7 +467,7 @@ module tt_um_lucasew0_braavos (
   end
 
   // Read pipeline: data returns two cycles after the request
-  reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1;
+  reg        rd1, rd2, rd_sram1, rd_sram2, rd_b1, rd_b2, rd_by_be1;
   reg [15:0] rd_q2;
   always @(posedge clk) begin
     if (rst) begin
@@ -453,6 +476,7 @@ module tt_um_lucasew0_braavos (
     end else begin
       rd1 <= (b_req & ~b_we) | f_look; rd2 <= rd1;
       rd_sram1 <= sel_sram | f_look; rd_sram2 <= rd_sram1;
+      rd_b1 <= sel_b & ~f_look; rd_b2 <= rd_b1;
       rd_by_be1 <= b_by_be & ~f_look; rd_by_be2 <= rd_by_be1;
       rd_by_f1 <= f_req | f_look; rd_by_f2 <= rd_by_f1;
       rd_q1 <= csr_rd;
@@ -460,7 +484,7 @@ module tt_um_lucasew0_braavos (
     end
   end
   assign bus_rvalid = rd2;
-  assign bus_rdata  = rd_sram2 ? sram_dout : rd_q2;
+  assign bus_rdata  = rd_sram2 ? (rd_b2 ? sramb_dout : sram_dout) : rd_q2;
 
   // ------------------------------------------------------------------
   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,

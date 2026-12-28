@@ -12,7 +12,8 @@ counts fall now on one side and now on the other, and the mean is finer than a c
 An address that acknowledges gets a record by itself, up to 62 of them. While a device is read the controller acknowledges, so it has a
 record too, under address 0. A record is four words: the two sums that are growing (count of
 readings in the low five bits), and the two known values. The first full sum becomes the known value; it then follows by one unit at a
-time. News for the host: 0x80 + address, 0x100 more for `letgo`, 0x400 more if it is a new device."""
+time. News for the host: 0x80 + address, 0x100 more for `letgo`, 0x400 more if it is a new device. The mailbox holds four;
+what comes while it is full is lost, but the table still has every device."""
 
 import os
 import sys

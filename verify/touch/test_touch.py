@@ -7,14 +7,14 @@ import pytest
 from touch import buses, study, touch
 
 
-def listen(edges, **kw):
-    """Plays a bus to the chip and reads the news whenever the bus is quiet"""
+def listen(edges, often=4, **kw):
+    """Plays a bus to the chip and reads the news in one of `often` pauses"""
     b, told = touch.touch(**kw), []
     b.every_clock.append(lambda s: s.uio_oe and pytest.fail("the chip drives the bus"))
     for level, clocks in buses.levels(edges):
         b.sim.uio_in = 0xFC | (level & 1) << 1 | level >> 1
         b.clock(clocks)
-        if level == 3 and clocks > 140 and b.n % 4 == 0:
+        if level == 3 and clocks > 140 and b.n % often == 0:
             told += touch.news(b)
     b.clock(400)
     return b, told + touch.news(b)
@@ -61,6 +61,6 @@ def test_room_for_62_devices():
     for n in range(2):
         for a in range(8, 78):
             w.message(a, [n], 200, 0)
-    b, told = listen(w.edges)
+    b, told = listen(w.edges, often=1)            # so many at once don't fit in the mailbox
     assert sorted(touch.known(b)) == [0, *range(8, 70)]
     assert [a for a, k in told if k == "new"] == list(range(8, 70))

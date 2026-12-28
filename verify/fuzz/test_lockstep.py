@@ -13,9 +13,10 @@ from design import AHEAD, CHIP, ENGINE, EXTRAS, HAS_TWINS, FIXES, SEARCH, TOP, e
 from lib.sim import Sim
 from model.chip import Chip
 from model.engine import Engine, Fifos
-from model.parts import Fifo
+from model.parts import Crc, Fifo
 
 Engine.extras = EXTRAS
+Crc.settings = 0x1FFF if EXTRAS else 0x7FF
 
 # ---------------------------------------------------------------------------------------------
 # What to try

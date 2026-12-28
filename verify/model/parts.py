@@ -58,6 +58,7 @@ class Crc:
     feed_left: int = 0
     left: int = 0           # places still to be searched
     can_search: int = 0     # patch 33
+    settings = 0x1FFF       # no annotation: the same for all; 0x7FF on a chip whose engines do not know the checksum
 
     @property
     def searching(self):
@@ -98,7 +99,7 @@ class Crc:
             low = lambda v: (v & 0xFFFF0000) | data
             high = lambda v: (v & 0xFFFF) | (data << 16)
             if addr == 0:
-                self.cfg = data & (0x1FFF if self.can_search else 0x17FF)
+                self.cfg = data & (0x1FFF if self.can_search else 0x17FF) & self.settings
             elif addr == 1:
                 self.poly = low(self.poly)
             elif addr == 2:

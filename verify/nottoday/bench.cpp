@@ -102,22 +102,29 @@ struct Txn { char kind; int addr; vector<int> data; int n; };   // w addr bytes 
 struct Host {
   vector<Txn> script; size_t at = 0, inbyte = 0; std::deque<Op> q; bool sda = false, scl = false; int half = 75; ll delay = 0, stall = 0, longest = 0, total = 0;
   string log; int sh = 0; bool done = false; int phase = 0; bool lost = false;
+  uint32_t rude = 0; bool ended = false, begun = false;     // some controllers end a reading, or begin anew, inside its last clock
   void put(int a, int b) { q.push_back({a, b}); }
   void start() { put(0, 0); put(3, half / 2); put(1, 0); put(2, 0); put(3, half); put(0, 1); put(3, half); put(1, 1); put(3, half / 3); }
   void bitout(int b) { put(0, !b); put(3, half * 2 / 3); put(1, 0); put(2, 0); put(3, half); }
   void byteout(int v) { for (int i = 7; i >= 0; i--) { bitout(v >> i & 1); put(1, 1); put(3, half / 3); }
     bitout(1); put(4, 0); put(1, 1); put(3, half / 3); }
   void bytein(bool ack) { for (int i = 7; i >= 0; i--) { bitout(1); put(5, i); put(1, 1); put(3, half / 3); } bitout(!ack); put(1, 1); put(3, half / 3); }
+  void lastbyte() {      // acknowledged, and the STOP in the same clock; or not acknowledged, and the next START in the same clock
+    bool end = at + 1 < script.size() && script[at + 1].kind == '.', more = at + 1 < script.size() && strchr("rw", script[at + 1].kind);
+    if (!rude || !(end || more) || hash(rude, at) & 1) { bytein(false); return; }
+    for (int i = 7; i >= 0; i--) { bitout(1); put(5, i); put(1, 1); put(3, half / 3); }
+    if (end) { put(0, 1); put(3, half * 2 / 3); put(1, 0); put(2, 0); put(3, half); put(0, 0); put(3, half * 2); ended = true; }
+    else { put(0, 0); put(3, half * 2 / 3); put(1, 0); put(2, 0); put(3, half); put(0, 1); put(3, half); put(1, 1); put(3, half / 3); begun = true; } }
   void stop() { put(0, 1); put(3, half * 2 / 3); put(1, 0); put(2, 0); put(3, half); put(0, 0); put(3, half * 2); }
   void more() {
     if (at >= script.size()) { done = true; return; }
     Txn &t = script[at];
-    if (t.kind == '.') { stop(); log += "."; at++; phase = 0; return; }
+    if (t.kind == '.') { if (!ended) stop(); ended = false; log += "."; at++; phase = 0; return; }
     if (t.kind == 'p') { put(7, t.n); at++; return; }
-    if (phase == 0) { start(); log += t.kind; byteout(t.addr << 1 | (t.kind == 'r')); phase = 1; inbyte = 0; return; }
+    if (phase == 0) { if (!begun) start(); begun = false; log += t.kind; byteout(t.addr << 1 | (t.kind == 'r')); phase = 1; inbyte = 0; return; }
     if (lost) { lost = false; stop(); log += "."; while (at < script.size() && script[at].kind != '.') at++; at++; phase = 0; return; }   // refused: STOP
     if (t.kind == 'w' && inbyte < t.data.size()) { byteout(t.data[inbyte++]); return; }
-    if (t.kind == 'r' && (int)inbyte < t.n) { bytein((int)++inbyte < t.n); return; }
+    if (t.kind == 'r' && (int)inbyte < t.n) { if ((int)++inbyte < t.n) bytein(true); else lastbyte(); return; }
     at++; phase = 0; }
   void clock(bool s, bool c) {
     total++;
@@ -182,7 +189,7 @@ int main(int argc, char **argv) {
     b.host.script.push_back(x); } fclose(f);
   Device &d = b.dev; d.type = O("type", 0); d.addr = O("addr", 0x68); d.seed = O("seed", 1); d.boot = O("boot", 20000); d.amnesia_boot = O("dip", 0);
   d.nack_from = O("nack", -1); d.stretch = O("stretch", 0); d.busy = O("busy", 0); d.resetreg = O("resetreg", -1); d.resetval = O("resetval", 0); d.init();
-  b.host.half = O("half", 75); b.jump = O("jump", 1); int slow = O("rise", 18); b.hs.slow = b.hc.slow = b.ds.slow = b.dc.slow = slow;
+  b.host.half = O("half", 75); b.host.rude = O("rude", 0); b.jump = O("jump", 1); int slow = O("rise", 18); b.hs.slow = b.hc.slow = b.ds.slow = b.dc.slow = slow;
   ll limit = O("limit", 60000000), tail = O("tail", 3000);
   if (O("trace", 0)) b.trace = fopen("/tmp/nt.trace", "w");
   b.m->ena = 1; b.m->rst_n = 0; b.clocks(10); b.m->rst_n = 1; b.clocks(5);

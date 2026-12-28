@@ -253,13 +253,16 @@ fetch5: addi r5, r5, -1
         call canary             ; rule 2
         b leave2
 
-; ==== the computer's side: words are 0x100 + byte, 1 for START, 2 for STOP
+; ==== the computer's side: words are 0x100 + byte, 1 for START, 0 for STOP
 hnack:  ldi r1, 0x80
         b hbit
 hack:   ldi r1, 0
 hbit:   out r1, H_TX            ; one acknowledge clock, r1: what the line read
         waitev H_EV
         in r1, H_RX
+        ldi r2, 2
+        and r2, r1
+        beq mark                ; a START or a STOP inside this very clock: some computers do that
         andi r1, 1
         ret
 hbyte:  ld r1, [r0+MASK]        ; listen to a byte
@@ -450,15 +453,13 @@ read6:  ld r3, [r0+BUFP]
 read8:  ld r1, [r3]
         call hsay
         beq rmark
-        call hnack              ; let go: the computer says whether it wants more
-        mov r5, r1
         ld r1, [r0+PTR]
         addi r1, r1, 1
         st r1, [r0+PTR]
         ld r1, [r0+LASTN]
         addi r1, r1, 1
         st r1, [r0+LASTN]
-        or r5, r5
+        call hnack              ; let go: the computer says whether it wants more
         bne read7
         addi r3, r3, 1
         ld r2, [r0+BUFP]

@@ -63,36 +63,43 @@ Results with the finished program, on jobs that were not used while it was writt
 
 | test | failures | noticed by the computer |
 |---|---|---|
-| random jobs, combined chip | 960 | 0 |
-| random jobs, half-clock chip | 960 | 0 |
-| random jobs, v0.1 | 960 | 0 |
-| random jobs, VLIW v0.3.5 | 960 | 0 |
-| a second failure while the chip is busy with the first, mostly in the last moments of the rescue (combined, VLIW) | 960 | 0 |
+| random jobs, combined chip | 480 | 0 |
+| random jobs, half-clock chip | 480 | 0 |
+| random jobs, v0.1 | 480 | 0 |
+| random jobs, VLIW v0.3.5 | 480 | 0 |
+| a second failure while the chip is busy with the first, mostly in the last moments of the rescue (combined, VLIW) | 480 | 0 |
+| jobs that write the same few registers again and again | 160 | 0 |
 | two I2C cores written by somebody else (Forencich's `i2c_master` and `i2c_slave`), the chip between them | 36 | 0 |
 
-- 60 random jobs without a failure: nothing restarted, nothing different.
-- Device away for longer than the chip is willing to wait, 240 times: the computer always gets an error, never a hang, and
+In half of the jobs the computer ends some readings with the STOP, or begins anew, inside the clock of the last
+acknowledge. Recordings of real buses show controllers that do this.
+
+- 210 random jobs without a failure on the four chips, all with such a computer: nothing restarted, nothing different.
+- Device away for longer than the chip is willing to wait, 160 times: the computer always gets an error, never a hang, and
   everything that was acknowledged is in the device in the end.
 - Motion sensor, broken 84 times while a simple program reads it (`demo.py`): without the chip all 84 failures reach the
   program, and 408 of 1,008 readings are lost or wrong. With the chip: 0 and 0.
-- 13 versions of the program broken on purpose (`mutants.py`): the tests notice 12. The last one leaves out a check that a
-  later one repeats, which nobody outside can see. One of the 12 was found only after a test was added for it.
+- 14 versions of the program broken on purpose (`mutants.py`): the tests notice 13. The last one leaves out a check that a
+  later one repeats, which nobody outside can see.
 
-The first round of these tests, before the last corrections, had 3 differences in 3,840 failures: one wrong setting in the
-test (the canary's value was by chance the same as the register's value after power-up) and two mistakes in the program.
+The first round of these tests had 3 differences in 3,840 failures: one wrong setting in the test (the canary's value was
+by chance the same as the register's value after power-up) and two mistakes in the program. The second round had none in
+another 3,840. Then the computer that stops inside the last clock was added, and 20 of 24 jobs went wrong without any
+failure at all. The numbers above are from after that correction.
 
 To repeat it: `cd verify/nottoday; python3 demo.py; python3 campaign.py random 0 40; python3 mutants.py`, and after
 `verify/cores/fetch.sh` also `python3 outside.py`. `test/test_nottoday.py` is the short version in the chip's own tests.
 
-Four mistakes in the program came to light this way and are fixed: a lone register number 0 emptied the journal; a
+Five mistakes in the program came to light this way and are fixed: a lone register number 0 emptied the journal; a
 reading that ended before its first byte made the next one hang; and a device that died a second time, in the last
 fraction of a millisecond of its rescue and in the middle of a write, had that write refused. And three failures within one reading
-were too many; now the setting for the number of restarts counts there too.
+were too many; now the setting for the number of restarts counts there too. The fifth: after a STOP inside the last clock the chip
+kept a byte ready and sent it into the next message.
 
 ## Limits
 
 - **It is slower.** The chip has to have the whole answer and the canary before it hands on the first byte. Reading 14
-  bytes at 400 kbit/s takes 1.06 ms instead of 0.45 ms. A computer that does not allow clock stretching cannot be used.
+  bytes at 400 kbit/s takes 1.05 ms instead of 0.45 ms. A computer that does not allow clock stretching cannot be used.
 - **The pause** is 7 to 8 ms for most failures, 25 ms when the clock line is stuck, and more if the device starts slowly.
   SMBus allows 25 ms, so a strict SMBus computer may give up on the longest ones.
 - **Not for writes with an effect outside the device's registers**: EEPROM cells, a motor step, "send now". They would be

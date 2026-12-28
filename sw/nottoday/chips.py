@@ -15,7 +15,8 @@ from braavos import bitasm, byteasm, regs as R  # noqa: E402
 
 # The computer's side, as an I2C device. Units of eight clocks (a byte) and one clock (its acknowledge) take
 # turns. For each unit the engine holds the clock until it gets a word, plays its bits (1 lets go of the line)
-# and reports what the line read: 0x100 + byte, 2 + acknowledge. START is reported as 1 and STOP as 2.
+# and reports what the line read: 0x100 + byte, 2 + acknowledge. START is reported as 1 and STOP as 0, also when they come
+# inside a byte or inside the clock of an acknowledge.
 HOST_SIDE = """
 idle:   wait fall l0
         jmp !pin l1 idle
@@ -24,6 +25,7 @@ start:  clr rx
         push block
         wait low l1
         ld y 0
+.wrap_target
 unit:   set l1=0                ; the clock is held from here
         pull block
         clr rx
@@ -40,6 +42,7 @@ bit:    out l0 tsr [7]
 zero:   jmp !pin l1 next
         jmp !pin l0 zero
         jmp !pin l1 next        ; did the data line move after the clock had already gone?
+        clr rx
         push block
         jmp idle
 one:    jmp !pin l1 next
@@ -48,7 +51,7 @@ one:    jmp !pin l1 next
         jmp start
 next:   jmp x-- bit
         push block
-        jmp unit
+.wrap
 """
 
 # The device's side, as the computer: three little programs, each reports one word and halts.
@@ -113,6 +116,7 @@ bit:    tx=TSR
 zero:   jpin 1 0 next
         jpin 0 0 zero
         jpin 1 0 next
+        rx=CLR
         jmp idle rx=PUSH
 one:    jpin 1 0 next
         jpin 0 1 one

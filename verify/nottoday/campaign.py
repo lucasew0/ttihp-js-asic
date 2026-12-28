@@ -87,11 +87,11 @@ def expect(kind, o, script):
 
 def giveup(a):
     """The computer has to get an error, not a hang, and whatever was acknowledged has to be there in the end."""
-    _, seed, core, src, chip, _ = a
+    _, seed, core, src, chip, _, rude = a
     exe, rng = lib.build(src), random.Random(seed)
     script = [t for t in job(rng, "regs", 6) if t[0] != "p"] + [("p", 3000000), ("w", 0x68, [0x00]), ("r", 0x68, 20), (".",)]
     im = lib.chips.image(chip, canary=CANARY["regs"], beat=4, tries=2, core=core)
-    o = dict(seed=seed, limit=100000000)
+    o = dict(seed=seed, limit=100000000, rude=rude * (seed + 1))
     base = lib.run(exe, im, script, **o)[0]
     rs = [r for r in lib.run(exe, im, script, sorted((rng.randrange(base["end"] - 3100000), 5) for _ in range(8)), endpause=2000000, **o) if r["kill"] >= 0]
     bad, n = [], collections.Counter()
@@ -121,7 +121,7 @@ def giveup(a):
 def one(a):
     if a[0] == "giveup":
         return giveup(a)
-    what, seed, core, src, chip, limit = a
+    what, seed, core, src, chip, limit, rude = a
     kind = "regs" if seed % 4 else "banks"
     exe = lib.build(src)
     rng, o = world(seed, kind)
@@ -131,7 +131,7 @@ def one(a):
     script = job(rng, kind, 14 if what in ("sweep", "rewrite") else rng.randrange(4, 14), what == "rewrite")
     im = lib.chips.image(chip, canary=canary(kind, o), mode=int(kind == "regs"), beat=4, tries=12, core=core)
     want = expect(kind, o, script)
-    o.update(endpause=2000000, limit=limit)
+    o.update(endpause=2000000, limit=limit, rude=rude * (seed + 1))
     base = lib.run(exe, im, script, **o)[0]
     kills, rng = [], random.Random(seed + 10 ** 6)
     if what == "sweep":
@@ -176,13 +176,14 @@ def main(argv=None):
     p.add_argument("--chip", default="combined")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--limit", type=int, default=400000000, help="clocks before a run counts as hanging")
+    p.add_argument("--rude", action="store_true", help="every computer, not only that of the odd seeds, ends some readings or begins anew inside the last clock")
     p.add_argument("--stop", action="store_true", help="stop at the first difference")
     a = p.parse_args(argv)
     lib.build(a.src)
     core = open(a.core or lib.CORE).read()       # read once: a long run is not disturbed by an editor
     t, runs, total, bad = time.time(), 0, collections.Counter(), []
     with concurrent.futures.ProcessPoolExecutor(a.jobs) as ex:
-        for seed, k, n, b in ex.map(one, [(a.what, s, core, a.src, a.chip, a.limit) for s in range(a.first, a.last)]):
+        for seed, k, n, b in ex.map(one, [(a.what, s, core, a.src, a.chip, a.limit, a.rude or s % 2) for s in range(a.first, a.last)]):
             runs += k
             m = max(total["longest"], n["longest"])
             total += n

@@ -13,6 +13,7 @@ M = {
     "canary not asked after the journal was repeated": ("        jal r6, dstop\n        call canary\n        beq heal4\n", "        jal r6, dstop\n        b heal4\n"),
     "open write not repeated": ("        bne ropen1\n        ld r3, [r0+TS]\n", "        bne ropen1\n        ld r3, [r0+JEND]\n"),
     "a second failure at the end of a rescue": ("        ld r1, [r0+TRIES]\nropen0:", "        ldi r1, 1\nropen0:"),
+    "a START or STOP inside an acknowledge": ("        beq mark                ; a START or a STOP inside", "        ; a START or a STOP inside"),
     "power never cut": ("        ldi r2, D_DARK ", "        ldi r2, D_STOP ;"),
     "bus lines not pulled low while the power is off": ("dark:   set l0=0 l1=0 l2=0", "dark:   set l0=1 l1=1 l2=0"),
     "only one power cycle": ("heal0:  ld r1, [r0+TRIES]\nheal2:", "heal0:  ldi r1, 1\nheal2:"),

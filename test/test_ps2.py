@@ -18,18 +18,28 @@ ENGINE = 0
 PERIOD = 62_000                       # the models' clock period, near the fast end to keep runs short
 
 # Eleven bits at the falling edges, whichever side sends. Edges with DATA high before a start bit
-# are the host stopping the clock.
+# are the host stopping the clock. A clock that stays high or low for more than 66 us ends the byte: without that, one lost edge would
+# shift every byte after it for ever.
 LISTEN = """
 .wrap_target
-start:  wait fall l0
+start:  clr rx
+        wait fall l0
         jmp pin l1 start
         in l1
         ld x 9
-bit:    wait fall l0
-        in l1
+bit:    ld y 32
+low:    jmp pin l0 up
+        jmp y-- low
+        jmp start
+up:     ld y 32
+high:   jmp !pin l0 down
+        jmp y-- high
+        jmp start
+down:   in l1
         jmp x-- bit
 .wrap
 """
+LISTEN_DIV = 60                         # an instruction is 1 us
 
 # Ticks of 8 us: CLK is low for four and high for four, 64 us in all.
 DEVICE_BITS = """
@@ -207,7 +217,7 @@ class HostModel:
 @cocotb.test()
 async def test_ps2_listen(dut):
     """The chip reads both directions and can tell them apart by the last bit."""
-    h, pins, rec = await setup(dut, LISTEN, div=1, rx_bits=11, autopush=True)
+    h, pins, rec = await setup(dut, LISTEN, div=LISTEN_DIV, rx_bits=11, autopush=True)
     await h.write(R.glob(R.G_CTRL), 1 << ENGINE)
     device, host = Device(pins), HostModel(pins, rec)
     await device.send(0x1C)

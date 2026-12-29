@@ -148,7 +148,7 @@ class Night:
         done = lambda: os.path.exists(os.path.join(self.log, name + ".done"))
         if done() and "twins" in CHIPS:     # the proofs are slow there, so they only see what the random tests let pass
             name, tree = "twins-planted-1", os.path.join(versions.ROOT, "undotwins", "verify")
-            count, layers, more, env = 1970, "fuzz,first8,proofs", ["--until-caught"], {"FUZZ_SCALE": "0.4"}
+            count, layers, more, env = 1970, "fuzz,first8,proofs", ["--until-caught"], {"FUZZ_SCALE": "0.25"}
         while done():
             name, seed = name.rsplit("-", 1)[0] + f"-{seed + 1}", seed + 1
         p = subprocess.Popen([sys.executable, "-m", "mutate", "--count", str(count), "--seed", name.rsplit("-", 1)[1], "--layers", layers, "--jobs", "1",

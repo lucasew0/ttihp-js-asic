@@ -1747,3 +1747,21 @@ Limits: this reads the clock from inside; a full reconstruction from the wire al
 **Limits.** Engine 1 is borrowed to stream, so while a chip is teaching it cannot also be playing to its own device. If the learned driver keeps the byte-engine busy (a device the chip mostly talks to), the pass begins only when the main loop next comes round to the top, so it can start a little later; the waveform is the same once it starts. The built lesson must fit the free SRAM above the firmware, about 125 words of cells, which is a driver of roughly 45 words; a longer driver would have to be built and streamed in pieces. This is a logic simulation with one ideal wire. The receiver is idea 58 unchanged, so its own limit carries over (about 319 of 320). The emitted waveform is proved identical to idea 58's lesson, so a blank chip learns from it exactly as it would from the device itself.
 
 **Not new in parts.** Chips that load the next chip, and daisy-chained firmware programming, are everywhere (JTAG scan chains, bootloaders that reflash a neighbour). What we have not seen is a protocol emulator that re-emits a driver it learned for an unknown device, as the same self-clocking lesson, so that the next chip learns the device with no host. No first claimed.
+
+### Does the chip find its way back after an accident on the wire while it learns its driver? (Dec 29 2026) kept, tests: 75-wayback.patch (after 74)
+
+**Question.** Idea 53 asked, for the ordinary receive programs, whether the chip returns to a clean state after a lost or extra pulse on the wire (and found the PS/2 fault). The lesson receiver of idea 58 has never been put to that question. There the first message a device sends *is* the program the chip then runs, read bit by bit by engine 0 and sealed with a CRC-32. A pulse on that wire can be lost or doubled. Two things must hold: the chip must find its way back (a clean lesson sent after the accident is still learned), and a damaged lesson must never be taken for a *different* driver (it is either refused, because the CRC no longer matches, or, if the damage was harmless, it gives the very same program). Files: `verify/wayback/`.
+
+**Test.** For thirty made-up drivers, every edge of the lesson in turn is dropped, and a spurious pulse is added between edges; each time the chip is given the damaged lesson and then a clean one. A lone glitch on an idle wire, and two lost pulses at once, are tried too. The control is a chip whose EAR waits for the opening mark but never clears its receiver, so it cannot start a fresh frame.
+
+| | result |
+|---|---|
+| finds its way back after one lost or added pulse | 480 of 480 |
+| finds its way back after two lost pulses at once | 20 of 20 |
+| a lone glitch on an idle wire, then learns the next lesson | 20 of 20 |
+| a damaged lesson taken for a *different* driver | 0 (156 of 156 accepted ones gave the identical program; the rest were refused) |
+| control (an EAR that does not re-sync on the mark) finds its way back | 0 of 6 |
+
+**What it shows.** The chip always recovers, because every lesson begins with a mark (four units high) and the EAR's `jmp !pin l0 top` clears the receiver on it, so a fresh frame starts whatever state the last one left. And the CRC-32 fully protects the driver's identity against a single wire accident: a damaged lesson is either refused or is harmless and gives the same program; it is never learned as a wrong driver (nor is it after two accidents). The control, whose receiver is not cleared on the mark, cannot find its way back at all (0 of 6): a bad lesson leaves it stuck, which is the fault idea 53 found in the PS/2 program, shown here to be the thing the mark re-sync prevents.
+
+Limits: these are made-up drivers in simulation, with single-edge and double-edge accidents and a sampling of the injection points, not a proof over every path (idea 55's method would give that). Only the lesson receiver (engine 0); the byte-engine that copies the learned program is covered by idea 59.

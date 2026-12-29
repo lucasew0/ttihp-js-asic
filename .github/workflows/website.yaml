@@ -1,11 +1,14 @@
 # The project's website: the 3D view of the chip's newest layout, as the gds workflow puts it there, and beside it /try/, a page that runs the chip's
-# Verilog in the browser. The gds workflow of every branch replaces the whole website, so this one follows each of them and adds the page again.
+# Verilog in the browser. The gds workflow of every branch replaces the whole website as soon as it has a layout, long before that workflow ends, so
+# this one looks every few minutes whether the page is still there, and adds it again.
 name: website
 
 on:
   workflow_run:
     workflows: [gds]
     types: [completed]
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 env:
@@ -22,7 +25,7 @@ concurrency:
 
 jobs:
   website:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'cancelled'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-latest
     steps:
       - name: Get the page
@@ -31,19 +34,29 @@ jobs:
           ref: ${{ env.PAGE_REF }}
           sparse-checkout: demos/6-in-your-browser
 
-      - name: Get the layout from the gds run before this one, or else from the newest that succeeded
+      - name: Is the page on the website, and is it this one?
+        id: look
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/try/index.html?$GITHUB_RUN_ID"
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsSL --retry 2 "$url" | cmp - demos/6-in-your-browser/index.html; then
+            echo "there=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get the layout from the gds run before this one, or else from the newest that has one
+        if: steps.look.outputs.there != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.workflow_run.id }}
         run: |
-          for run in $BEFORE $(gh api "repos/$GH_REPO/actions/workflows/gds.yaml/runs?status=success&per_page=5" --jq '.workflow_runs[].id'); do
+          for run in $BEFORE $(gh api "repos/$GH_REPO/actions/workflows/gds.yaml/runs?per_page=20" --jq '.workflow_runs[].id'); do
             rm -rf submission site
             if gh run download "$run" -n tt_submission -D submission && gh run download "$run" -n gds_render -D site; then echo "layout of run $run"; exit 0; fi
           done
           exit 1
 
       - name: Put the website together
+        if: steps.look.outputs.there != 'yes'
         run: |
           PDK=$(jq -r .PDK submission/tt_submission/pdk.json)
           [[ "$PDK" =~ ^[A-Za-z0-9-]+$ ]]
@@ -63,13 +76,16 @@ jobs:
           ls -lR site
 
       - uses: actions/upload-pages-artifact@v5
+        if: steps.look.outputs.there != 'yes'
         with:
           path: site
           name: github-pages-${{ github.run_attempt }}
 
       - name: Give the artifact a moment to be listed
+        if: steps.look.outputs.there != 'yes'
         run: sleep 20
 
       - uses: actions/deploy-pages@v5
+        if: steps.look.outputs.there != 'yes'
         with:
           artifact_name: github-pages-${{ github.run_attempt }}

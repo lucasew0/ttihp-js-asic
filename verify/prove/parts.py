@@ -180,7 +180,7 @@ def feeder(src, phase):
     valid(o["rx_take"] & ~r.inputs["rx_avail"] == 0)
     started = z3.And(r.inputs["csr_we"] == 1, r.inputs["csr_addr"] & 3 == 0, z3.Extract(7, 7, r.inputs["csr_wdata"]) == 1)
     valid(z3.And(o["bus_req"] == 0, o["done"] == 0, lines, z3.Or(started, off(r.next))), [off(s), r.inputs["rst"] == 0])
-    valid(z3.substitute(off(r.next), (r.inputs["rst"], z3.BitVecVal(1, 1))))
+    valid(z3.substitute(z3.And(off(r.next), *(x == 0 for x in r.next.values())), (r.inputs["rst"], z3.BitVecVal(1, 1))))    # as a new Feeder()
     return n
 
 

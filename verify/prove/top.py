@@ -116,6 +116,7 @@ def glue(src, lo, hi):
             ("to_byte push", wr & box & b.by_host, o["u_h2b.push"]), ("to_byte pop", rd & box & (b.by_host ^ 1), o["u_h2b.pop"]),
             ("to_host push", wr & box & (b.by_host ^ 1), o["u_b2h.push"]), ("to_host pop", rd & box & b.by_host, o["u_b2h.pop"]),
             ("to_byte data", b.data, o["u_h2b.wdata"]), ("to_host data", b.data, o["u_b2h.wdata"]),
+            *((f"{f} never emptied", 0, o[f"{f}.clear"]) for f in ("u_h2b", "u_b2h") if f"{f}.clear" in o),
             ("ram on", g.ram_on, o["sram.A_MEN"]), ("ram write", g.ram_write, o["sram.A_WEN"]),
             ("ram read", g.ram_write ^ 1, o["sram.A_REN"]), ("ram addr", g.ram_addr, o["sram.A_ADDR"]),
             ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"])]
@@ -282,7 +283,7 @@ def halves_control(src, control):
 
 def jobs(src):
     return ([(f"top level wiring, registers {lo:#x}-{hi:#x}", glue, (src, lo, hi)) for lo, hi in
-             ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xFF))]
+             ((0, 0x7F), (0x80, 0x80), (0x81, 0x85), (0x86, 0x8A), (0x8B, 0x8F), (0x90, 0xAF), (0xB0, 0xB3), (0xB4, 0xBF), (0xC0, 0xFF))]
             + [("top level: reset", reset, (src,)), ("an engine's lanes and their parts agree", low, (src,)),
                ("both halves of a clock agree about the pins (whole chip)", halves, (src,)),
                *((f"control: not without '{c}'", halves_control, (src, c)) for c in ("write", "late")),

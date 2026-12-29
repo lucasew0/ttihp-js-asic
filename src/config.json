@@ -59,9 +59,9 @@
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 3.0,
   "GRT_RESIZER_ALLOW_SETUP_VIOS": true,
 
-  "//": "Antenna repair after routing adds diodes, routes again and checks again. With the default 3 rounds it went",
-  "//": "from 42 faults to 2, 1 and 1, and stopped there. All rounds run, also when a round finds nothing left to repair.",
-  "DRT_ANTENNA_REPAIR_ITERS": 10,
+  "//": "Antenna repair after routing adds diodes, routes again and checks again. On one build it went from 42 faults to",
+  "//": "2 and 1, and ten rounds didn't cure that one: Project.LiftAntennaWires, below, moves such a wire to Metal4.",
+  "DRT_ANTENNA_REPAIR_ITERS": 3,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
@@ -82,6 +82,7 @@
     "substituting_steps": {
       "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
       "+OpenROAD.GlobalPlacement": "Project.PullPinBuffers",
+      "+OpenROAD.RepairAntennasPostDRT": "Project.LiftAntennaWires",
       "OpenROAD.IRDropReport": "Project.IRDropReport"
     }
   },

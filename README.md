@@ -98,7 +98,7 @@ At one moment all four messages are on the wires. A judge that knows only the ru
 | 20 to 150 ns | **589 of 640** | 114 of 160 | 146 of 160 | 627 of 627 |
 
 **What failed in the fast row:** 18 sent an edge too far off, 20 read wrong or missing bits, and 13 had no program that fits in 32 instructions or finds a clock setting close enough. All 51 have pulses below
-50 ns, three clocks of the chip; from there up, 355 of 355 are right. In all 1,267 that ran, no engine ever moved an edge of another.
+50 ns, three clocks of the chip; from there up, 355 of 355 are right. In all 1,267 that ran, no engine ever moved an edge of another. On the gates of the finished layout the first row gives the same: 640 of 640.
 
 **The control:** we take one pulse out of one line. The judge refuses 157 of 160, and the other three lines stay right in all 160. In the three that pass, the program did not need that pulse. The protocols are
 drawn from the hash of the chip's commit, not from a number that we picked. `--fast` repeats the second row, `--spoil` the control.
@@ -172,7 +172,7 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 | Highest clock at the slow corner | 61.8 MHz; the chip needs 60 |
 | Clock high for 40 to 60 % of its period, 20 % of the clock kept for the board | no failure in three corners (local build) |
 | Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro |
-| Tests on the finished gates | running |
+| Tests on the finished gates, without delays | the 640 protocols from above, four at once: **640 of 640** (local build) |
 
 GitHub built commit `d485dad`; `1773146` has the same circuit, line for line after synthesis. The speed is close to what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
 

@@ -47,7 +47,7 @@ and all 45 are here. The order was drawn from the hash of the chip's commit at t
 that it should have, nothing missing and nothing extra. The bits and bytes are random.
 
 **Who hears it?** In 16 of them one chip plays both ends, with one engine for each party, over real pins. In 17 the chip sends, and [a second chip](../verify/heldout/listen.py) listens to the recording that sigrok has read:
-played at its own speed, slower, and faster, because no real sender has our clock. What it hears has to be, line for line, what sigrok said. A listener needs 2 to 16 instructions. The other 12 are only sent.
+played at its own speed, slower, and faster, because no real sender has our clock. What it hears has to be, line for line, what sigrok said. We wrote the listeners with one set of random data and then ran them with a second one: 17 of 17 both times. A listener needs 2 to 16 instructions. The other 12 are only sent.
 
 | Drawn | sigrok's name | What it is | The chip plays | Shortest pulse | Engines, instructions | Read back by sigrok |
 |---|---|---|---|---|---|---|

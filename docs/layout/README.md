@@ -23,4 +23,7 @@ Both layouts below hold the circuit of commit `1773146`: after synthesis its net
 | [clock-high-40-to-60.txt](clock-high-40-to-60.txt) | what is left when the clock is high for 40 to 60 % of its period, with 20 % of it kept for the board |
 | [antenna.txt](antenna.txt), [lvs-end.txt](lvs-end.txt) | antenna rules (an empty table: no violation), layout against netlist |
 
+On the netlist of the local build, without delays, the 640 protocols of `verify/four` ran four at once: 640 of 640 right ([results](../../verify/four/results/gates.jsonl), command at the top of
+[`run.py`](../../verify/four/run.py)).
+
 The [picture of the layout](../img/layout.png) shows the local build.

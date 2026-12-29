@@ -1,0 +1,34 @@
+; The Loft bus on one bit-engine. One tick is 0.25 us, lane 0 is the wire (open drain).
+
+idle:   wait fall l0 resync         ; listen: a mark is still low after 1.5 us
+        nop [4]
+        jmp pin l0 idle
+start:  irq                         ; tell the byte-engine that a message begins
+        clr rx
+        crcinit rx tx
+        ld x 22                     ; 16 bits and 7 check bits
+bit:    wait fall l0 resync
+        nop [1]
+        in l0 crc                   ; 0.75 us after the fall: high is a 1
+        nop [1]
+        jmp !pin l0 start           ; 1.5 us after it: still low, so this is a new mark
+        jmp x-- bit
+        push
+        nop [7]                     ; the byte-engine looks at the message meanwhile
+        nop [7]
+        nop [7]
+        nop [6]
+        wait txavail                ; it has an answer (or it starts this program again)
+        out l0 0 [7]                ; mark: 2.5 us low, 1 us high
+        nop [1]
+        out l0 1 [1]
+        ld x 15
+        ld y 6
+word:   out l0 0 [1]                ; every bit begins with 0.5 us low
+        out l0 tsr crc [2]          ; the bit itself for 0.75 us
+        out l0 1 [1]                ; and high for the rest
+        jmp x-- word
+check:  out l0 0 [1]
+        out l0 sum [2]              ; the same with the check bits, which the CRC unit has ready
+        out l0 1 [1]
+        jmp y-- check

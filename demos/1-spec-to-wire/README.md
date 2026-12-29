@@ -7,8 +7,8 @@ programs make the chip a sensor on that bus. Another controller, written from th
 
     python demos/1-spec-to-wire/run.py             # 35 s, from a clean checkout
 
-**Result: 4,000 of 4,000 exchanges are as the page wants them, and 14 of 14 planted mistakes are noticed.** None was left out.
-A [second judge](#the-second-judge), whose author had seen nothing but the page, first found a mistake in our program: 471 of 480. Now it finds none in 240; a run of 6,000 is going.
+**Result: 4,000 of 4,000 exchanges are as the page wants them, and 14 of 14 planted mistakes are noticed.** Every exchange that was started is counted.
+A [second judge](#the-second-judge), whose author had seen nothing but the page, first found a mistake in our program: 471 of 480. Now it finds none in 6,000 requests.
 
 | | |
 |---|---|
@@ -42,7 +42,7 @@ asks again as early as the page allows, plays a second sensor on the same wire, 
 | Program | Requests | Right |
 |---|---|---|
 | as it was when the judge first met it ([record](second-peer/first-run.txt)) | 480 | 471 |
-| now, so far (a run of 6,000 is going) | 240 | 240 |
+| now ([record](second-peer/full-run.txt)) | 6,000 | 6,000 |
 
 (An attempt in Verilator before that does not count: its random numbers repeat there.) The nine were all one mistake. After a message for somebody else the chip was deaf for about 3 us, and the page lets the controller ask again sooner. Our own peer always waited longer,
 so it never saw this. The repair was to listen while the byte-engine thinks, which also made the program 3 words shorter. The judge was not changed.

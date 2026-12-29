@@ -21,5 +21,9 @@ The chip runs at 25 MHz here, so that any timing worry is out of the way; protoc
 The program store and the SRAM are FPGA versions (`fpga_cells.v`); everything else is the same Verilog as the chip.
 `python build.py` writes `boot.hex` again after a change to the programs in it.
 
-Checked: the whole design in simulation with a model of the sensor (`verify/cores/test_board.py`).
+Checked:
+
+- the whole design in simulation with a model of the sensor: `sh verify/cores/fetch.sh`, then `python -m pytest cores/test_board.py` in `verify/`
+- the size, with Yosys' synthesis for this family: about 17,000 logic cells and 5,400 flops for the chip, of the 49,760 on the board, and one memory block
+
 Not checked yet: Quartus itself and a real board. The pin numbers agree between two public DE10-Lite projects.

@@ -32,8 +32,9 @@ KINDS = {
     "dirty": ("fuzz -k test_dirty_start", 1, 6, 270),
 }
 # The same tests on other chips: (folder with the Verilog, folder with the tests and the model). The half-clock chip has those pins off,
-# as model/ describes it. The combined chips share the newer model, which knows guards, feeder and undo; the learner stays off.
-CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "undotwins")}
+# as model/ describes it. The combined chips have newer models, which know guards, feeder and undo; the learner stays off. flgtmodel is
+# combined-undo-twins before it got flops at the pins.
+CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "flgtmodel")}
 CHIPS = {c: v for c, v in CHIPS.items() if all(os.path.isdir(os.path.join(versions.ROOT, d)) for d in v if d)}
 SAME = ("chip", "engine", "lines", "memories", "writers")
 KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}

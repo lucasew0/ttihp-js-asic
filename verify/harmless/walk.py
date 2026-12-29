@@ -41,6 +41,8 @@ class Rules:
     data: range = range(0)              # the part of the memory that is no program
     loads: object = None                # f(address, value, loads, head) -> z3 truth: what the memory is known to hold, because every store keeps it so
     sleeps: bool = False                # may it wait for an event? Then the time does not count the waiting
+    far: object = None                  # (writes, reads): which ports, and for reads which words of the engines' programs, may be reached through a pointer,
+                                        # f(address, value) and f(address) -> z3 truth
     first: dict = field(default_factory=dict)       # contents of `track` at the start, 0 if not named
 
 
@@ -150,6 +152,16 @@ class Walk:
         if isinstance(address, Sym):
             simple = z3.simplify(address.t)
             address = simple.as_long() if z3.is_bv_value(simple) else address
+        if rules.far and not port and address >= (0x8000 if m.we else 0x4000):       # (the walk splits here if both can be)
+            writes, reads = rules.far
+            if m.we:
+                self.must(writes(wide(address), wide(m.data)), "writes to a port that is not its own", pc)
+                return
+            self.must(reads(wide(address)), "reads a port that is not its own", pc)
+            v = self.fresh("farport")
+            m.set_reg(m.dest, v)
+            m.flags(v)
+            return
         if port or isinstance(address, int) and address >= 0x8000:
             number = address & 0x7FFF
             if m.we:

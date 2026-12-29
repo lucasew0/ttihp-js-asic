@@ -552,9 +552,9 @@ def round_keys(key):
     return out
 
 
-def image(key1, key2, slave, slot, camp=False, fixed=None, believe=False):
+def image(key1, key2, slave, slot, camp=False, fixed=None, believe=False, places=None):
     """(the SRAM, the stores of engines 2 and 3, where the variables are). `fixed`: two words instead of the drawn format, and
-    `believe`: any tag and any header will do, both for comparison."""
+`believe`: any tag and any header will do, both for comparison. `places`: a dictionary that gets the address of every name."""
     names = {n: VARS + i for i, n in enumerate(NAMES)}
     data, at = [0] * 44, {}
     for i, (a, b) in enumerate(zip(round_keys(key1), round_keys(key2))):
@@ -584,7 +584,9 @@ def image(key1, key2, slave, slot, camp=False, fixed=None, believe=False):
             assert text.count(look + "bne  bad") == 1
             text = text.replace(look + "bne  bad", look + "nop")
     space = [".word 0"] * len(NAMES) + [f".word {w}" for w in data]
-    code = basm(text.replace(".space", "\n".join(space)), origin=0, consts={**names, **at, **ports})[0]
+    code, labels = basm(text.replace(".space", "\n".join(space)), origin=0, consts={**names, **at, **ports})[:2]
+    if places is not None:
+        places |= {**labels, **names, **at}
     size = len(code)
     ram = code + [0] * (512 - size)
     for n, v in dict(NLO=slot & 0xFFFF, NHI=slot >> 16 << 2, SLAVE=int(slave), LAST=1, CAMP=int(camp), NOWN=slot & 0xFFFF, FIXED=int(fixed is not None),

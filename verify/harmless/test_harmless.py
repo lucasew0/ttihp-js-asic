@@ -1,5 +1,7 @@
+import cable_rules
 import crowd_rules
 import lesson_rules
+import never_rules
 import phone_rules
 import pytest
 import song_rules
@@ -112,3 +114,27 @@ def test_a_missing_instruction(rules, line, why):
     with pytest.raises(Broken) as e:
         rules.walk(code=code).all()
     assert e.value.what == why
+
+
+@pytest.mark.parametrize("rules", [cable_rules, never_rules])
+def test_nothing_on_the_wires_can_break_two_chips(rules):
+    w = rules.walk()
+    w.all()
+    assert reached(w)
+
+
+@pytest.mark.parametrize("role", [0, 1])
+def test_any_cable_begins_as_the_proof_assumes(role):
+    """Each wire knows its engine and has no message, and the program is the same at both ends"""
+    ram, _, at, used = cable_rules.C.image(role)
+    w = cable_rules.walk()
+    assert [ram[at["WIRES"] + 8 * i + 7] for i in range(4)] == [0x8000 + 0x20 * i for i in range(4)]
+    assert not any(ram[at["WIRES"] + 8 * i] for i in range(4))
+    assert all(a == b for i, (a, b) in enumerate(zip(ram[:used], w.code)) if i not in w.rules.data)
+
+
+def test_a_number_that_is_not_cut_to_eight_messages():
+    old = "        andi r3, 7\n        ldi  r1, TXS\n        add  r3, r1\n        in   r1, BOX\n        st   r1, [r3+8]"
+    with pytest.raises(Broken) as e:
+        cable_rules.walk(change=((old, old.replace("7", "63", 1)),)).all()
+    assert e.value.what == "writes to a place that is not its own"

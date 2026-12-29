@@ -1532,3 +1532,20 @@ Limits: harmless is not correct; the statements at the loops are written by hand
 **Not new in parts:** reflectometry is as old as cable testers; an FPGA does it with digital pins alone to 5 cm, with special pulses and many repetitions (arXiv 2105.02822); testing aircraft wiring while it is in use is known (US 7,069,163), and GM locates faults on a car's CAN bus from the shape of a requested answer (US 8,935,040). Among the contest entries whose READMEs we have (380), none speaks of it. What we have not seen is a protocol chip that does it beside any protocol, with one resistor and its ordinary messages. No first claimed.
 
 Limits: simulation with an ideal wire: no rounding of the edges, one wire without branches, a receiver that takes no current. A cable that ends in its own resistance has no echo. Steps of 1.7 m, and a change of less than two steps is not reported; a chip with half-clock pins could halve that. The echo needs a rest of three microseconds before a message.
+
+### Can anything on the wires break two chips that talk to each other? (Dec 29 2026) kept, nothing found: 67-two-chips.patch (after 66)
+
+**Idea.** The proof of idea 59 for the two programs whose whole purpose is a line that can't be trusted: 54 (any cable: four wires in any order, broken, touching, pulled) and 52 (never twice: a new wire format for every message, with an opponent on the wires). Both fill the 512 words completely, so a single store in the wrong place would hit something.
+
+**Result:** proved for both, 1.6 seconds each, all 418 instructions of either program, every path. Whatever the wires, the other end and the host do, and for 52 whatever the two keys are:
+
+- 54 writes only its own variables, messages and wires, never the word that says which engine a wire has, and reaches only the settings of the four engines. A wire's message is always one of the eight.
+- 52 never writes its keys or who it is, puts programs only into engines 0 and 1 and only within their 32 words, gives the three wires only to these, and never touches the byte-engine's own switch. So a stranger who sends anything at all, right tag or not, can't change the keys.
+
+The walk had to learn one thing: a pointer that leads to an engine's registers (`Rules.far` in `verify/harmless/walk.py`). Files: `cable_rules.py`, `never_rules.py`.
+
+**Control:** each instruction left out in turn. The proof notices 51 of 417 in 54 and 92 of 418 in 52; most of the others only make a message wrong or late. A message number that isn't cut to the eight places is refused. Cutting it to 32 places is not: that would write over other messages, which this proof counts as the program's own.
+
+No fault was found this time, which is a result too: the two programs had been walked by every other test before.
+
+Limits: as for 59 and 65. Harmless is not correct, nothing is said about time, and the statements at the loops are written by hand (a wrong one is refused). A bit that turns over by itself is another matter (57). The ring of chips (60) is left out on purpose: there the neighbour is allowed to rewrite the program.

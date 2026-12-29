@@ -14,7 +14,7 @@ from collections import Counter
 
 import four
 
-COMMIT = "d485dad4762efe403b98e3ef6e68c0282a1221ac"
+COMMIT = "1773146dcac2ab13f8e9d006dc47aecf87ce4169"
 NORMAL, FAST = (70, 700), (20, 150)
 STEPS = 20, 30, 40, 50, 70, 100, 150, 250, 701
 

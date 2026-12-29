@@ -2,7 +2,8 @@
 
 A group is four protocols drawn at random by `teach/made_up.py`: line code, timing, word size, polarity and length. The programs come from
 `teach/lesson.py`, as they are there. The host loads everything, starts it, and then stays away until all four messages are over: words to be sent
-wait in the chip's memory and the feeder brings them to the engines. The four devices put their messages on wires of their own, a little off in
+wait in the chip's memory and the feeder brings them to the engines. The byte-engine starts each sender so that the middle of its message falls into
+the messages of the other three. The four devices put their messages on wires of their own, a little off in
 frequency and shaky, and `made_up.py` judges every edge that the chip sends and every bit that it reads. It knows nothing about the chip."""
 
 import os
@@ -16,9 +17,24 @@ from design import CHIP, TOP  # noqa: E402  (first: it sets the paths)
 from lesson import Lesson  # noqa: E402
 from lib.board import CLOCK_NS, Board, R  # noqa: E402
 from braavos.bitasm import AsmError  # noqa: E402
+from braavos.byteasm import assemble as basm  # noqa: E402
 from made_up import FAMILIES, Protocol  # noqa: E402,F401
 
 FEED, RUN = 0xC0, 0x80
+WORDS = 128                                     # where the words to be sent lie in memory, 16 for each engine; the byte-engine's program is before them
+
+
+def starter(when, busy):
+    """A program for the byte-engine that starts these engines at these clocks. An instruction takes 5 clocks, OUT 6. `busy`: leave the others out"""
+    code, now = [f"ldi r{e + 2}, {1 << e if e in busy else 0}" for e in when], None
+    for e, t in sorted(when.items(), key=lambda z: z[1]):
+        n = round((t - (now or 0) - 6) / 5) if now is not None else round(t / 5)
+        if n >= 5:
+            code += [f"li r1, {(n - 2) // 2}", f"a{e}: addi r1, r1, -1", f"bne a{e}"]
+        code += ["nop"] * (n % 2 if n >= 5 else max(0, n))
+        code.append(f"out r{e + 2}, 0x80")
+        now = t
+    return basm("\n".join(code + ["halt"]))[0]
 
 
 class Lane:
@@ -88,9 +104,22 @@ class Group(Board):
             self.write(R.glob(R.G_PINSEL) + pin, R.pinsel(e, lane))
         if x.p.dir != "rx":
             words = x.lesson.send(x.answer if x.p.dir == "both" else x.bits)
-            self.write(R.SRAM_BASE + 16 * e, words)
-            self.write(R.glob(FEED + 4 * e + 1), [16 * e, len(words)])
+            self.write(R.SRAM_BASE + WORDS + 16 * e, words)
+            self.write(R.glob(FEED + 4 * e + 1), [WORDS + 16 * e, len(words)])
             self.write(R.glob(FEED + 4 * e), RUN | e)
+
+
+def sends(x):
+    """When a sending program that is started at 0 makes its first and its last edge, in clocks: found by letting it send"""
+    b = Group([x])
+    b.load(x)
+    b.clock(200)
+    b.write(R.glob(R.G_CTRL), 1 << x.e)
+    t = b.ns
+    b.clock(int((8 + 2 * x.p.width) * x.p.period / CLOCK_NS + 1.5 * x.long / CLOCK_NS + 600 + 20 * x.lesson.tick))
+    pins = [pin for w, (pin, _) in x.drives.items() if w != "own"]
+    edges = [u for (_, was), (u, now) in zip(b.out, b.out[1:]) if u > t and any((was ^ now) >> pin & 1 for pin in pins)]
+    return ((edges[0] - t) / CLOCK_NS, (edges[-1] - t) / CLOCK_NS) if edges else (0, 0)
 
 
 def play(lanes, only=None, spoil=None):
@@ -98,6 +127,10 @@ def play(lanes, only=None, spoil=None):
     Returns for each lane (what is wrong or None, what the chip did)"""
     r = random.Random(lanes[0].p.name + " start")
     busy = [x for x in lanes if x.lesson and only in (None, x.e)]
+    for x in lanes:
+        if x.lesson and x.p.dir == "tx" and not hasattr(x, "edges"):
+            x.edges = sends(x)
+    senders = {x.e: x for x in lanes if x.lesson and x.p.dir == "tx"}
     b = Group(lanes)
     for x in lanes:                                             # every wire rests, also the ones of the lanes that are left out
         for w, pin in x.sees.items():
@@ -107,20 +140,16 @@ def play(lanes, only=None, spoil=None):
     for x in lanes:                                             # a lane alone differs from its group in one thing only: the others are not started
         if x.lesson:
             b.load(x)
+    # `meet` is a moment, in clocks after the start, that lies in all four messages: in the middle of what the chip sends, anywhere
+    # in the middle part of what it hears
+    meet = max([sum(x.edges) / 2 for x in senders.values()] + [0.8 * x.long / CLOCK_NS + 20 for x in lanes if x.p.dir != "tx"])
+    b.write(R.SRAM_BASE, starter({e: meet - sum(x.edges) / 2 for e, x in senders.items()}, [x.e for x in busy]))
     b.clock(200)
     since = b.ns
-    b.write(R.glob(R.G_CTRL), sum(1 << x.e for x in busy))
-    begin = b.ns + 100
-    # The devices that talk are timed so that their messages are on the wires while the chip sends its own; a sending program starts after 16 ticks or so
-    sends = [(18 * x.lesson.tick * CLOCK_NS, x.long) for x in lanes if x.lesson and x.p.dir == "tx"]
-    if sends:
-        first, last = max(t for t, _ in sends), min(t + n for t, n in sends)
-        meet = (first + last) / 2 if last > first else last - 0.5 * min(n for _, n in sends)
-    else:
-        meet = 0
-    meet = max([meet] + [0.8 * x.long for x in lanes if x.p.dir != "tx"])
+    b.write(R.glob(R.G_CTRL), 0x100 | sum(1 << x.e for x in busy if x.e not in senders))
+    begin = b.ns
     for x in busy:
-        after = begin + meet - (0.2 + 0.6 * start[x.e]) * x.long
+        after = begin + meet * CLOCK_NS - (0.2 + 0.6 * start[x.e]) * x.long
         edges, was = x.wave, list(x.p.rest)
         x.span = after, after + x.long
         for t, now in edges:
@@ -136,7 +165,7 @@ def play(lanes, only=None, spoil=None):
                 del b.plan[i]
     b.plan.sort(key=lambda z: z[0])
     tail = max([0] + [(8 + 2 * x.p.width) * x.p.period + 1.5 * x.long + 600 * CLOCK_NS + 20 * x.lesson.tick * CLOCK_NS for x in busy])
-    b.clock(int((meet + tail) / CLOCK_NS) + 100)
+    b.clock(int(meet + tail / CLOCK_NS) + 100)
     out = []
     for x in lanes:
         if x not in busy:

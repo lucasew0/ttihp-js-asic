@@ -12,7 +12,7 @@ SUITES = {
     # learner, guards, late flag and fetch ahead on half: the combined chip
     "flgt": ("flgt/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_learn", "test_guard", "test_slow_divider"]),
     # the second combined chip: undo, twins, checksums and lookups instead of the learner
-    "undotwins": ("undotwins/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_guard", "test_slow_divider"]),
+    "undotwins": ("undotwins/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_guard", "test_slow_divider", "test_parts"]),
 }
 if os.path.exists(os.path.join(ROOT, "suites.json")):       # more versions: {name: [directory of its tests, [modules]]}
     SUITES |= json.load(open(os.path.join(ROOT, "suites.json")))

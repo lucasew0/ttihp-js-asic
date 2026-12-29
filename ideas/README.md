@@ -52,6 +52,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 69 | Does one accident in the chip open the lock of 68? Yes: one left out instruction or one of five bits, on the Verilog too. A stronger lock (the lesson stays under a veil that only the right signature lifts) let nobody in at 18.8 million single accidents |
 | 70 | Both ways at once over a single wire: one chip sends one protocol while the other sends another, and both arrive (720 of 720 messages of 120 pairs of made-up protocols). Three resistors at each end; from the chiplet world (Eliyan); simulation only, and it depends on the real pins' input level |
 | 71 | One accident must not let a stranger in, for the two chips that never speak the same protocol twice (52): every bit of the program turned over and every instruction left out. 14 of 8,704 let him in, none after a second check; the repaired program replaces the one of 52 |
+| 72 | Any phone screen programs the chip: a web page flashes two squares, two ordinary LEDs at two pins see it, and 11 to 22 seconds later the chip speaks an unknown device's protocol (317 of 320 drivers arrive, then as good as loaded by a computer). Firmware only, simulation; the current of a real LED has to be measured. Good live demo; warn of the flashing |
 
 ## Verification ideas we kept
 

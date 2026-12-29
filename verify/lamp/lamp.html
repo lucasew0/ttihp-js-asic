@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teach the chip by light</title>
+<style>
+  :root { color-scheme: dark }
+  body { margin: 0; background: #000; color: #ddd; font: 16px/1.4 system-ui, sans-serif }
+  main { max-width: 34em; margin: auto; padding: 1em }
+  textarea { width: 100%; box-sizing: border-box; height: 7em; background: #111; color: #ddd; border: 1px solid #555; font: 14px monospace }
+  label { display: block; margin: .8em 0 }
+  select, button { font: inherit; padding: .4em .8em }
+  #show { position: fixed; inset: 0; background: #000; display: none; touch-action: none }
+  #show.on { display: block }
+  .square { position: absolute; top: 25%; height: 110px; width: 110px; background: #000; outline: 1px solid #222 }    /* small: flashing light can do harm */
+  #a { left: calc(50% - 140px) } #b { left: calc(50% + 30px) }
+  #say { position: absolute; bottom: 4%; width: 100%; text-align: center; color: #555 }
+</style>
+<main id="ask">
+  <h1>Teach the chip by light</h1>
+  <p>Set the screen to full brightness. Hold one light-emitting diode of the board on each square. <strong>The two squares flash quickly.</strong> Don't
+  use this if flashing light can bring on seizures in you or anybody who can see the screen.</p>
+  <label>The lesson, words of four hexadecimal digits<textarea id="words" spellcheck="false"></textarea></label>
+  <label>Milliseconds for a bit <select id="time"><option>33<option selected>50<option>67<option>100</select> (longer if it does not work)</label>
+  <p><button id="go">Show it</button> <span id="wrong" role="alert"></span></p>
+</main>
+<div id="show"><div class="square" id="a"></div><div class="square" id="b"></div><div id="say"></div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), SHADES = [1, 0.2, 0.04], PAUSE = 1000;
+let run = 0;
+
+// A bit changes exactly one square: afterwards the first square is the bit
+function squares(words, a) {
+  const out = [];
+  let b = a;
+  for (const w of words) for (let i = 15; i >= 0; i--) {
+    const odd = 1 - (a ^ b);
+    a = w >> i & 1;
+    b = a ^ odd;
+    out.push([a, b]);
+  }
+  return out;
+}
+
+// The grey that gives this share of the light of white
+function grey(share) {
+  const v = Math.round(255 * (share <= 0.0031308 ? 12.92 * share : 1.055 * share ** (1 / 2.4) - 0.055));
+  return `rgb(${v},${v},${v})`;
+}
+
+function show(words, time) {
+  const me = ++run;
+  let state = [0, 0], shade = 0, plan = squares(words, 0), at = 0, since = null, last = -Infinity;
+  const paint = () => {
+    $("a").style.background = state[0] ? grey(SHADES[shade]) : "#000";
+    $("b").style.background = state[1] ? grey(SHADES[shade]) : "#000";
+  };
+  const picture = now => {
+    if (me !== run) return;
+    requestAnimationFrame(picture);
+    if (since === null) since = now;
+    if (now - since < PAUSE) return;
+    if (now - last < time - 5) return;          // screens differ, 60 or 120 pictures a second
+    last = now;
+    if (at < plan.length) {
+      state = plan[at++];
+      $("say").textContent = `${Math.round(100 * at / plan.length)} %, touch to stop`;
+    } else {                                    // once more, in another shade
+      shade = (shade + 1) % SHADES.length;
+      plan = squares(words, state[0]);
+      at = 0;
+      since = now;
+    }
+    paint();
+  };
+  paint();
+  requestAnimationFrame(picture);
+}
+
+$("go").addEventListener("click", () => {
+  const text = $("words").value.trim().split(/[\s,]+/), words = text.map(x => parseInt(x, 16));
+  if (!text.every(x => /^[0-9a-f]{4}$/i.test(x)) || words[0] >> 8 !== 0xB7 || ![12, 14].includes(words.length - (words[0] & 255))) {    // 14: with a signature
+    $("wrong").textContent = "That is not a whole lesson.";
+    return;
+  }
+  $("wrong").textContent = "";
+  $("show").classList.add("on");
+  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {});
+  show(words, +$("time").value);
+});
+$("show").addEventListener("click", () => { run++; $("show").classList.remove("on"); if (document.fullscreenElement) document.exitFullscreen(); });
+</script>
+</html>

@@ -1665,3 +1665,45 @@ Control: a slave that doesn't look at the tag gives the stranger's word to its h
 **Healthy chips.** All 31 tests of `never/` pass, two of them new. The older attacks with new keys, 400 each: replayed, guessed, informed and turned messages, none believed. The proof of 59 (nothing on the wires can break the program) holds for the new program.
 
 Limits: accidents that stay, not those that last for one moment, and only the slave's program; two accidents at once were not tried. The stranger knows a lot but does not choose his message for a certain accident. The 121 wrong words: most come from the mask of the word, which the tag does not cover, so an accident there garbles a true word unnoticed. A tag over the word itself would show it; not done. The test program itself had two faults that made it hang on chips that chatter without end, repaired.
+
+### Any phone screen programs the chip, seen by two ordinary LEDs (Dec 29 2026) works in simulation, firmware only and two LEDs: 72-lamp.patch (after 71)
+
+**Idea.** You have a device that speaks a protocol nobody has built into anything, and a phone. Open a web page, hold the chip against the screen, two squares flash for 11 to 22 seconds, and the chip speaks the device's protocol. No cable, no radio, no app. On the board: two ordinary light-emitting diodes, the wrong way round, each from the supply to a pin. Files: `verify/lamp/`, the page is `lamp.html`.
+
+**How.**
+
+- *The eye.* A diode also makes a tiny current when light falls on it. One bit-engine (15 words) pulls both pins low, lets go, waits 17 ms and looks: in the light the current has filled the pin's own capacitance and the pin is high, in the dark it is still low. That is all the analog there is. How long it waits is how sensitive it is, one number that the host can change.
+- *The code.* Every bit changes exactly one of the two squares, and afterwards the first square is the bit. So the chip needs no clock from the page: a screen with 60 or 120 pictures a second, pictures that are left out, a browser that stops for a moment, nothing of that matters. Half a second without a change is the mark before a lesson.
+- *The rest* is idea 58, not a word changed: a second engine (20 words) reads the squares and hands the bits to the program that takes lessons, looks at the checksum and loads the third engine. The fourth is free.
+- *The page* repeats the lesson in three shades of white, for diodes that are blinded by full light.
+
+**Results** (Verilog; light, diodes and pins are a model in which everything that is not known is drawn anew each time: current 8 to 80 nA, the second diode up to 40 % weaker, 25 to 60 pF, leakage up to 1 nA, input level 42 to 58 %, slow and fast screens, screens that flicker, 1 % of the pictures missing). New made-up devices, settings fixed before:
+
+| | |
+|---|---|
+| drivers that arrived | 317 of 320, 305 of them at the first showing |
+| messages then right | 949 of 960 (loaded by a computer: 958 of 960) |
+| with the strong lock of 69, the right maker | 39 of 40 |
+| the same, page of somebody else | 0 of 5 taken |
+| control: no light | 0 |
+| at the speed of a real screen, 800 million clocks each | 3 of 3 (the others run 1,000 times faster, eye and ear too) |
+| the page itself, played in Chromium and recorded | 2 of 2 |
+
+**What limits it** (40 devices each):
+
+| | drivers that arrived |
+|---|---|
+| the diode makes 5 / 8 / 20 / 100 / 300 / 1,000 nA over white | 15 / 33 / 40 / 40 / 40 / 29 |
+| 5 nA, but the chip looks twice as long and the page takes twice the time | 39 |
+| 20 nA, and the lamp in the room makes 2 / 5 nA | 36 / 1 |
+| the same with 5 nA, the chip looks half as long | 36 |
+| 30 % of the pictures missing | 40 |
+| a third faster (33 ms for a bit) | 34 |
+| a very slow screen (12 ms) | 34 |
+| second diode 60 % weaker; 15 % of the light from the other square | 36; 35 |
+
+**What is not measured.** The current of a real diode over a real phone. Told by others: a common red one gives 0.1 uA towards an overcast sky and over 20 uA in the sun; a phone is 5 to 10 times darker than that sky, so about 10 to 20 nA. Our first guess was ten times higher, and the first version was not sensitive enough. The leakage of the chip's pins is not known either; with many nA it would not work. Both can be tried in an evening with any FPGA board and two LEDs.
+
+**Not new in parts.** An LED at a digital pin as a light sensor: Dietz, Yerazunis and Leigh (MERL, 2003, US 7,072,587). Programming a badge by a flashing screen: mitxela's [lightcomm](https://mitxela.com/projects/lightcomm), with an amplifier; older ones on Hackaday. What we have not seen is a protocol chip that gets a driver for an unknown device this way. No first claimed.
+
+Limits: the chip's own program has to be loaded once after power-up, as always (the demo board does that). **Quickly flashing light can bring on seizures in some people**: the squares are small, the page says so before it starts, and anybody who shows this should say it too. The page needs the finished lesson as numbers; it does not make one.

@@ -44,8 +44,9 @@ for c in ("twins", "flgt"):                              # these chips and their
                   f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130)}
 KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
 KINDS |= {f"{c}-programs": ("fuzz -k test_calculations", 2, 800, 110) for c in ("twins", "flgt") if c in CHIPS}
+KINDS |= {f"{c}-restart": ("fuzz -k test_restart", 2, 400, 60) for c in ("twins", "flgt") if c in CHIPS}
 # Every other batch is one of the longer tests, most of them on the newest chips
-ROUND = [k for other in [f"{c}-{k}" for k in (*SAME[1:], "programs") for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]
+ROUND = [k for other in [f"{c}-{k}" for k in (*SAME[1:], "programs", "restart") for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]
 often = [k for k in ("twins-parts", "flgt-chip", "chip", "flgt-parts", "twins-chip") if k in KINDS]
 ROUND = [often[i // 2 % len(often)] if k is None else k for i, k in enumerate(ROUND) if k is None or k in KINDS]
 SLOTS = [tuple(ROUND), ("gates", "dirty"), ()]       # (): the other versions

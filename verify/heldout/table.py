@@ -10,6 +10,7 @@ sys.path.insert(0, HERE)
 
 import draw  # noqa: E402
 import run  # noqa: E402
+from listen import EARS  # noqa: E402
 from bench import CLOCK_NS, Bench  # noqa: E402
 
 BOTH = set("cec dali iec ieee488 gpib mcs48 swim dsi microwire sdcard_sd avr_pdi mdio maple_bus sda2506 lpc am230x".split())
@@ -56,5 +57,5 @@ if __name__ == "__main__":
     with multiprocessing.Pool() as pool:
         for i, (name, engines, size, ns, lines, ok) in enumerate(pool.imap(one, draw.ORDER)):
             title, place = source(name)
-            print(f"| {i + 1} | [`{name}`](../verify/heldout/{place}) | {title} | {'both ends' if name in BOTH else 'the sender'} | {show(ns)} "
+            print(f"| {i + 1} | [`{name}`](../verify/heldout/{place}) | {title} | {'both ends' if name in BOTH else 'the sender; a second chip hears it' if name in EARS else 'the sender'} | {show(ns)} "
                   f"| {engines}, {size} | {f'all {lines} lines' if ok else '**wrong**'} |", flush=True)

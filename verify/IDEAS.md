@@ -1727,3 +1727,23 @@ Limits: the chip's own program has to be loaded once after power-up, as always (
 **The two chips that never repeat a protocol (52, 71) do not have this.** They have no deaf period to watch, the slave's next message is timed by the slot clock and set before the tag is ever looked at, and the one branch inside the check that depends on the data is only reached by a message whose 16-bit tag is already right, which needs the key. Measured: a wholly forged message and one whose tag is made to match (with the key, which a stranger has not) leave the slave in the same state at the same slot.
 
 Limits: this reads the clock from inside; a full reconstruction from the wire alone was not run (it is the same measurement seen later and much slower to simulate). Only this one channel, the length of the refusal; power and electromagnetic leaks are not in a logic simulation. One shared key still, as in 68.
+
+### One chip teaches another, over a single wire (Dec 29 2026) works in simulation, firmware only: 74-pass.patch (after 73)
+
+**Idea.** A chip has learned an unknown device's driver the way idea 58 does: the device's first message was the program, and the chip took it off the wire and now speaks the device. Idea 74 does the opposite as well. Touch one wire from this chip to a second chip that has never seen the device, press a pin, and the first chip puts the whole lesson back out on the wire as the very waveform a device would send. The second chip learns it and speaks the device. A whole shelf of blank chips can be set up this way, each teaching the next, with no computer anywhere. Files: `verify/pass/`.
+
+**How it works.** The pass pin (uio4) is watched by the free bit-engine (engine 3); a rise on it tells the byte-engine to hand the lesson on. The byte-engine first builds the complete waveform, cell by cell, in the spare SRAM above its own program: in units of one clock-tick, six lows, then the four-high mark, then two lows, and for every bit of the held lesson a high, the bit, and a low, then trailing lows. Engine 1 — the same engine that plays the device — is then turned into a plain one-instruction streamer (`out l0 tsr`) on uio5, one tick per cell, and the built words are fed to it as fast as its queue will take them. The rule the byte-engine follows is written out and proved equal to idea 58's own `lesson.pulses` in `reference.py`.
+
+**Why it is built first and streamed second.** The byte-engine takes several clocks for each instruction, so it cannot compute a cell and hand it over every twelve clocks while the streamer drains one cell every twelve: on the fly, the stream underran and a single-tick high was held for fifty ticks, wrecking the lesson. Building the whole waveform first, where no clock is being raced, and then feeding a four-deep queue with a six-instruction loop, leaves the byte-engine far ahead and the stream exact.
+
+**Test.** For each made-up device, chip A learns it, its pass pin is raised, and the waveform it drives on uio5 is read tick by tick and compared, cell for cell, with the lesson idea 58 would have put on the wire. Then a second, blank chip is given only that waveform on one wire and asked to speak the device; a control chip is given nothing.
+
+| | result |
+|---|---|
+| A's emitted waveform equals idea 58's lesson, cell for cell | 40 of 40 drivers |
+| a blank chip fed A's waveform then speaks the device, three messages each | 30 of 30 drivers |
+| control: a chip handed no wire | learns nothing and speaks nothing, 30 of 30 |
+
+**Limits.** Engine 1 is borrowed to stream, so while a chip is teaching it cannot also be playing to its own device. If the learned driver keeps the byte-engine busy (a device the chip mostly talks to), the pass begins only when the main loop next comes round to the top, so it can start a little later; the waveform is the same once it starts. The built lesson must fit the free SRAM above the firmware, about 125 words of cells, which is a driver of roughly 45 words; a longer driver would have to be built and streamed in pieces. This is a logic simulation with one ideal wire. The receiver is idea 58 unchanged, so its own limit carries over (about 319 of 320). The emitted waveform is proved identical to idea 58's lesson, so a blank chip learns from it exactly as it would from the device itself.
+
+**Not new in parts.** Chips that load the next chip, and daisy-chained firmware programming, are everywhere (JTAG scan chains, bootloaders that reflash a neighbour). What we have not seen is a protocol emulator that re-emits a driver it learned for an unknown device, as the same self-clocking lesson, so that the next chip learns the device with no host. No first claimed.

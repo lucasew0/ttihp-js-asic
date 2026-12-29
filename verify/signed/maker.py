@@ -7,27 +7,28 @@ import random
 import sys
 from collections import Counter
 
-from signed import CHIP_KEY, sign, start  # isort: skip  (first: it sets the paths)
+import signed  # isort: skip  (first: it sets the paths)
 from design import CHIP, TOP
 from lesson import Lesson, seal
 from lib.board import Board
 from made_up import Protocol
 from plug import R, Socket, visit
+from signed import CHIP_KEY
 
 WAIT = 60000                            # clocks for looking at a signature
 
 
 class Signed(Socket):
-    """The chip that knows a key. `key`: the one that the device's maker has"""
+    """The chip that knows a key. `key`: the one that the device's maker has. `by`: this module, or the one of `../lock/`"""
 
-    def __init__(self, key=CHIP_KEY, change=()):
+    def __init__(self, key=CHIP_KEY, change=(), by=signed):
         Board.__init__(self, CHIP, TOP, uio_in=0xF0, ena=1)
-        self.names, self.level, self.plan, self.out = start(self, CHIP_KEY, change), [0, 0, 0], [], []
+        self.by, self.names, self.level, self.plan, self.out = by, by.start(self, CHIP_KEY, change), [0, 0, 0], [], []
         self.foul, self.allowed, self.key = [], 0, key
         self.every_clock.append(self.wires)
 
     def teach(self, words, rest):
-        self.raw(sign(self.key, words), rest)
+        self.raw(self.by.sign(self.key, words), rest)
 
     def raw(self, words, rest):
         super().teach(words, rest)
@@ -49,10 +50,10 @@ class Signed(Socket):
         return n
 
 
-def devices(seed, i, shortest=(40, 4000)):
+def devices(seed, i, shortest=(40, 4000), by=signed):
     p = Protocol(seed, i, shortest)
-    good, old = visit(Signed(), p, random.Random(i)), visit(Socket(), p, random.Random(i))
-    stranger = Signed([x ^ 1 for x in CHIP_KEY])
+    good, old = visit(Signed(by=by), p, random.Random(i)), visit(Socket(), p, random.Random(i))
+    stranger = Signed([x ^ 1 for x in CHIP_KEY], by=by)
     return Counter({"protocols": 1, "signed": not any(good), "without signatures": not any(old),
                     "a stranger's": not any(visit(stranger, p, random.Random(i))), "a stranger moved a wire": bool(stranger.foul)})
 
@@ -79,12 +80,12 @@ def changed(words, other, r):
     return way, ws
 
 
-def forge(seed, i):
+def forge(seed, i, by=signed):
     """Whether the chip took it. It may only take what is the same as the signed one"""
     r = random.Random(f"{seed}/{i}/forge")
-    b, out = Signed(), Counter()
+    b, out = Signed(by=by), Counter()
     p, q = Protocol(seed, 2 * i), Protocol(seed, 2 * i + 1)
-    mine, other = sign(CHIP_KEY, Lesson(p).words)[:-2], sign(CHIP_KEY, Lesson(q).words)[:-2]
+    mine, other = by.sign(CHIP_KEY, Lesson(p).words)[:-2], by.sign(CHIP_KEY, Lesson(q).words)[:-2]
     for _ in range(4):
         way, ws = changed(mine, other, r)
         b.forgive()

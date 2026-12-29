@@ -1570,3 +1570,32 @@ Limits: as for 59 and 65. Harmless is not correct, nothing is said about time, a
 **Not new in parts:** signed drivers and signed firmware are everywhere, and so are chips that prove who made them. What we have not seen is a protocol chip that takes the program for an unknown device from the device's own wire and only from a maker it trusts. No first claimed.
 
 Limits: simulation. One key for maker and chip, so whoever reads it out of the chip through the host port can sign. The signature says who wrote a driver, not who sends it: a recorded lesson can be played again, and then the chip gets that same driver. A stranger on the wire can keep the chip deaf to new lessons. The cipher is small (32 bits a block) because the program has to fit beside everything else.
+
+### One accident in the chip must not open the lock (Dec 29 2026) works, tests and firmware: 69-lock.patch (after 68)
+
+**Question.** The chip of idea 68 only takes a driver from a maker it knows. All tests of it change what comes over the wire. But what if something happens inside the chip while a stranger is teaching it: a bit of the program turns over, or a dip in the supply makes the chip leave out one instruction? Makers of secure chips and boot programs test this; the usual picture is one instruction left out.
+
+**Method** (`verify/lock/`). A quick model of the byte-engine (C++) is taught a right lesson and then forged ones, with exactly one accident a run, and every accident gets its turn: every bit of the program and its data, every instruction left out, every bit of every instruction wrong once, every bit of every register turned over, each at every moment from the first word of the forged lesson on (the bits of the memory once, before the lesson). A stranger has four tries: any signature, none, one recorded from a right lesson, and one after which the last word is zero.
+
+**The simple lock opens.** One left out instruction is enough (the jump to the refusal; behind it stands the installing of the lesson), and so are five bits of the program, a few more depending on the lesson. All of these were tried on the Verilog, and there too the chip took the stranger's driver and spoke his protocol.
+
+**The stronger lock** (28 words more, 319 of 512) asks for two things that don't share an instruction:
+
+- The comparison, as before, but whoever comes past it by accident runs into the refusal.
+- What arrives from the wire is kept under a veil, a secret word of the key. The word that lifts it comes only out of the right signature. Without it the forged lesson is rubbish, wherever in the program the chip ends up.
+
+| one accident; the stranger's 4 tries each time | simple lock (2 devices): let in | stronger lock (4 devices): let in |
+|---|---|---|
+| a bit of the memory turned over | 56 of 37,248 | 0 of 81,664 |
+| an instruction left out | 8 of 71,008 | 0 of 142,016 |
+| a bit of one instruction wrong once | 4,446 of 1,136,128 | 0 of 2,272,256 |
+| a bit of a register | 8 of 8,165,920 | 0 of 16,331,840 |
+| two instructions left out, at random | 36 of 160,000 | 0 of 320,000 |
+
+**It did not work at once.** The first version of the veil could still be opened: a wrong jump out of the waiting loop into the end of the checksum found zeros in the registers, and a signature of zeros fitted. Since then the checksum begins with secret words, and the veil is never loaded on that way. The order of the program matters too: a wrong jump by one bit should land before the last check, not behind it.
+
+**Otherwise as before:** 60 of 60 made-up devices with the right key, 0 of 60 with a wrong one, 159 of 159 forged lessons refused; the proof of idea 59 holds (286 of 287 instructions, the last one is reached only by an accident).
+
+**Not new in parts:** double checks against left out instructions are in [MCUboot and Trusted Firmware-M](https://trustedfirmware-m.readthedocs.io/en/latest/design_docs/tfm_physical_attack_mitigation.html) (the idea came from there), and hiding a program until a check gives its key is known too. No first claimed.
+
+Limits: the accidents are tried in a model of the byte-engine alone, only the ones that opened the simple lock and 500 random bits also on the Verilog. "Not let in" does not mean nothing happens: about one bit in 280 leaves something wrong in the engine or at its pins, though never the stranger's program. Two accidents at chosen moments were not searched. Somebody who can choose the accident and knows the program may do more than somebody who can't. The lesson before the forged one was a right one.

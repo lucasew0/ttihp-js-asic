@@ -49,6 +49,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 66 | The chip knows how long its cable is, and says at which metre it was cut, from the echoes of its ordinary messages: one resistor and one more pin, beside any protocol; 102 of 102 made-up devices with long enough pulses, to 2.5 m; simulation only |
 | 67 | The proof of 59 for the two programs that protect a line between chips (54 any cable, 52 never twice): nothing on the wires can lead them astray or change the keys; no fault found |
 | 68 | A device brings its own driver (58), and the chip only believes the maker it knows: every lesson is signed, wrong ones change nothing and cost a pause; 238 of 238 forged lessons refused, 159 of 160 made-up devices right as before; simulation only |
+| 69 | Does one accident in the chip open the lock of 68? Yes: one left out instruction or one of five bits, on the Verilog too. A stronger lock (the lesson stays under a veil that only the right signature lifts) let nobody in at 18.8 million single accidents |
 
 ## Verification ideas we kept
 

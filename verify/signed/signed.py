@@ -111,9 +111,12 @@ def sign(key, lesson):
     return seal(body + signature(key, body))
 
 
-def image(key, change=()):
+def image(key, change=(), more=()):
+    """`more`: names of further words that the program keeps"""
     e0, e1 = R.eng(0, 0) & 0xFF, R.eng(1, 0) & 0xFF
-    names = {n: 1 + i for i, n in enumerate(NAMES)} | {"KEYS": KEYS}
+    kept = [*NAMES, *more]
+    names = {n: 1 + i for i, n in enumerate(kept)} | {"KEYS": 1 + len(kept)}
+    assert names["KEYS"] < 32
     ports = dict(STATUS=e0 + R.E_STATUS, FLAGS=e0 + R.E_FLAGS, RX=e0 + R.E_RXFIFO, CTRL1=e1, START1=e1 + R.E_START, WRAP1=e1 + 2, DIV1=e1 + R.E_DIV_INT, FRAC1=e1 + 4,
                  SHIFT1=e1 + 5, CODE1=e1 + 6, LANES1=e1 + 7, IN1=e1 + 8, IN1B=e1 + 9, SIDE1=e1 + 10, STATUS1=e1 + R.E_STATUS, TX1=e1 + R.E_TXFIFO, RX1=e1 + R.E_RXFIFO,
                  LEVELS1=e1 + R.E_PC, PIN1=R.G_PINSEL + 1, PIN2=R.G_PINSEL + 2, PIN3=R.G_PINSEL + 3, PINS=R.G_PINSEL + R.uo(T.SCRATCH), KNOWN=0xB2,
@@ -123,15 +126,15 @@ def image(key, change=()):
         assert text.count(old) == 1, old
         text = text.replace(old, new)
     text = text.format(magic=MAGIC, rest=HEAD + 4, head=HEAD, own=R.uo(T.SCRATCH), pull=assemble("pull").words[0])
-    data = [0] * len(NAMES) + round_keys(key)[::-1]
+    data = [0] * len(kept) + round_keys(key)[::-1]
     code, labels = basm(text.replace(".space", "\n".join(f".word {w}" for w in data)), origin=0, consts={**names, **ports})
     assert len(code) <= ports["BUF"], len(code)
     return code, {**labels, **ports, **names}, len(code)
 
 
-def start(board, key, change=()):
+def start(board, key, change=(), more=()):
     """All that the chip's owner does"""
-    code, names, _ = image(key, change)
+    code, names, _ = image(key, change, more)
     board.write(R.SRAM_BASE, code)
     board.setup_engine(0, assemble(T.EAR), div=UNIT // 2, shift=R.shift_cfg(tx_bits=16, rx_bits=16, tx_lsb=False, rx_lsb=False), lanein0=R.lane_in(R.uio(0)))
     board.write(0x8090, [31 | 1 << 6 | 1 << 9, 0x1DB7, 0x04C1, 0xFFFF, 0xFFFF])

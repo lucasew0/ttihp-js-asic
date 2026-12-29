@@ -5,8 +5,7 @@ import os
 import z3
 
 from lib import pins
-from lib.prove import check_paths, valid
-from lib.rtl import Rtl
+from lib.prove import Counterexample, check_paths, valid
 from lib.sym import Sym, pick
 from model import chip as C
 from model.engine import bit
@@ -28,14 +27,12 @@ REGS = dict(ui1="ui_s1", ui2="ui_s2", uio1="uio_s1", uio2="uio_s2", byte_run="be
 _cache = {}
 
 
-def load(src, cut):
-    if (src, len(cut)) not in _cache:
-        if "braavos_bit_engine" in cut:
-            _cache[src, len(cut)] = pins.chip(src, [f for f in FILES if os.path.exists(os.path.join(src, f))], TOP, cut)
-        else:                                                   # whole chip: half-clock pins in any setting
-            files = [os.path.join(src, f) for f in FILES + [pins.PIN]]
-            _cache[src, len(cut)] = Rtl([f for f in files if os.path.exists(f)], TOP, cut=cut)
-    return _cache[src, len(cut)]
+def load(src, cut, shows="second"):
+    if (src, len(cut), shows) not in _cache:
+        here = [f for f in FILES if os.path.exists(os.path.join(src, f))]
+        _cache[src, len(cut), shows] = (pins.chip(src, here, TOP, cut) if "braavos_bit_engine" in cut               # else the whole chip
+                                        else pins.load(src, here, TOP, cut, shows=shows))
+    return _cache[src, len(cut), shows]
 
 
 class Port:
@@ -182,16 +179,13 @@ def reset(src):
 
 
 def low(src):
-    """The parts of a lane that go to the pins mean the same as the lane, and it is heard the way it is driven. run_store
-    is running, by a flop of its own that is always the opposite of run."""
+    """What pins.parts says about the lanes of an engine is so. run_store is running, by a flop of its own that is always
+    the opposite of run."""
     r = pins.engine(src, cut=["braavos_fifo"])
     o, opposite = r.outputs, lambda at: at["halt_s"] == ~at["run"]
     valid(opposite({n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}))
     valid(z3.And(opposite(r.next), o["run_store"] == o["running"]), [opposite(r.state)])
-    valid(z3.And([o["loop_" + n] == o["lane_" + n] for n in ("out", "oe")]))
-    od, pp = o["lane_od"], o["lane_pp"]
-    valid(z3.And(pins.parts(o, "") + [~od & o["half_out"] == ~od & o["lane_out"], od & o["half_oe"] == od & o["lane_oe"],
-                                      (od | pp) & ~o["half_uo"] == o["lane_oe"] & ~o["lane_out"]]))
+    valid(z3.And(pins.parts(o, "")))
     return 0
 
 
@@ -226,24 +220,56 @@ def twins(src):
 
 
 def open_drain(src):
-    """Whole chip, any state, any register contents: a pin whose lane is open-drain is never driven high,
-    a pin that nothing is routed to is never driven, and right after reset no pin is driven."""
-    r = load(src, MEMORIES)
-    for p in range(8):
-        sel = r.state[f"pinsel_{p}_"]
-        out, oe = (z3.Extract(p, p, r.outputs[n]) == 1 for n in ("uio_out", "uio_oe"))
-        for e in range(4):
-            for lane in range(4):
-                od = z3.Extract(4 * lane, 4 * lane, r.state[f"g_eng_{e}_.u_eng.cfg_lane"]) == 1
-                valid(z3.Not(z3.And(out, oe)), [z3.Extract(3, 0, sel) == 4 * e + lane, od])
-        valid(z3.Not(z3.Or(out, oe)), [z3.Extract(4, 4, sel) == 0])
+    """Whole chip, any state, any register contents, both halves of the clock: a pin whose lane is open-drain is never driven
+    high, a pin that nothing is routed to is never driven, and right after reset no pin is driven."""
+    for shows in ("first", "second"):
+        r = load(src, MEMORIES, shows)
+        for p in range(8):
+            sel = r.state[f"pinsel_{p}_"]
+            out, oe = (z3.Extract(p, p, r.outputs[n]) == 1 for n in ("uio_out", "uio_oe"))
+            for e in range(4):
+                for lane in range(4):
+                    od = z3.Extract(4 * lane, 4 * lane, r.state[f"g_eng_{e}_.u_eng.cfg_lane"]) == 1
+                    valid(z3.Not(z3.And(out, oe)), [z3.Extract(3, 0, sel) == 4 * e + lane, od])
+            valid(z3.Not(z3.Or(out, oe)), [z3.Extract(4, 4, sel) == 0])
+        valid(r.subst(z3.Concat(r.outputs["uio_out"], r.outputs["uio_oe"], z3.Extract(5, 0, r.outputs["uo_out"])), {"rst": 1}) == 0,
+              [] if shows == "first" else [r.state[f"pinsel_{p}_"] == 0 for p in range(14)])
     valid(z3.And([r.subst(r.next[f"pinsel_{p}_"], {"rst": 1}) == 0 for p in range(14)]))
     return 0
+
+
+def halves(src, control=None):
+    """Whole chip, any state: what the pins get at a rising edge is what the falling edge will confirm, unless a register is
+    being written; and where every lane is late, it is what they show already. `control` drops one condition: must fail."""
+    first, second = load(src, MEMORIES, "first"), load(src, MEMORIES, "second")
+    shown = lambda r: z3.Concat(r.outputs["uio_out"], r.outputs["uio_oe"], z3.Extract(5, 0, r.outputs["uo_out"]))
+    s = first.state
+    req = s["u_host.bus_req"] | s["u_be.bus_req"]
+    wins = lambda f: z3.If(s["u_host.bus_req"] == 1, s["u_host.bus_" + f], s["u_be.bus_" + f])
+    write = z3.And(req == 1, wins("we") == 1, z3.Extract(15, 14, wins("addr")) == 2)
+    late = lambda v: [s[f"g_eng_{e}_.u_eng.cfg_late"] == v for e in range(4)]
+    now = [s["rst"] == 0] + ([] if control == "write" else [z3.Not(write)])
+    after = z3.substitute(shown(second), *((s[n], first.next[n]) for n in s))
+    valid(shown(first) == after, now + ([] if control == "late" else late(0) + [s[f"g_eng_{e}_.u_eng.cfg_half"] == 0 for e in range(4)]))
+    if not control:
+        valid(shown(first) == shown(second), [s["rst"] == 0, first.next["grd_on"] == s["grd_on"], z3.Not(write), s["tw_new"] == 0,
+                                              s["tw_bad"] & s["tw_hold"] == 0] + late(15))
+    return 0
+
+
+def halves_control(src, control):
+    try:
+        halves(src, control)
+    except Counterexample:
+        return 0
+    raise Counterexample(f"still equal without '{control}': the proof is too weak")
 
 
 def jobs(src):
     return ([(f"top level wiring, registers {lo:#x}-{hi:#x}", glue, (src, lo, hi)) for lo, hi in
              ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xFF))]
-            + [("top level: reset", reset, (src,)), ("an engine's copies of its pins agree", low, (src,)),
+            + [("top level: reset", reset, (src,)), ("an engine's lanes and their parts agree", low, (src,)),
+               ("both halves of a clock agree about the pins (whole chip)", halves, (src,)),
+               *((f"control: not without '{c}'", halves_control, (src, c)) for c in ("write", "late")),
                ("twins stay equal, and a difference is noticed", twins, (src,)),
                ("open-drain pins are never driven high (whole chip)", open_drain, (src,))])

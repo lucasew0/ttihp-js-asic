@@ -166,7 +166,7 @@ class IRDropReportRealMetal(IRDropReport):
 @Step.factory.register()
 class PullPinBuffers(OdbpyStep):
     id = "Project.PullPinBuffers"
-    name = "Put the Half-Clock Buffers Next to Their XORs"
+    name = "Put the Half-Clock Flops Next to Their Pins"
 
     def get_script_path(self):
         return os.path.join(HERE, "odb_pin_buffers.py")

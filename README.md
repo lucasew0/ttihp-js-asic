@@ -168,13 +168,13 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 
 | | |
 |---|---|
-| GitHub's build: layout, Tiny Tapeout's precheck, antenna rules, layout against netlist | [passed](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52451874017) |
+| GitHub's build: layout, Tiny Tapeout's precheck, antenna rules, layout against netlist | [passed](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52465921585), for commit `1773146` |
 | Highest clock at the slow corner | 61.8 MHz; the chip needs 60 |
 | Clock high for 40 to 60 % of its period, 20 % of the clock kept for the board | no failure in three corners (local build) |
 | Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro |
-| Tests on the finished gates, without delays | the 640 protocols from above, four at once: **640 of 640** (local build) |
+| Tests on the finished gates, without delays | **26 of 26** in GitHub's build; the 640 protocols from above, four at once: **640 of 640** (local build) |
 
-GitHub built commit `d485dad`; `1773146` has the same circuit, line for line after synthesis. The speed is close to what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
+The speed is close to what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
 
 ## Limits
 

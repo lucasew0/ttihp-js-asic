@@ -80,8 +80,10 @@ Here it is an instruction for any.
 
 **Test:** 200 random links, each with its own speed (4 to 24 clocks to a bit), message length, checksum and moment for the answer. The chip receives on one link and sends on another at the same time, and every third
 message is damaged or refused. **195 of 200** came out right: nothing lost, nothing doubled, every answer in its bit. The five failures are long messages at 6 to 10 clocks to a bit, where rounding to whole clocks moved a late
-bit too far. As a comparison we let the byte-engine do the work, in two ways, and only for receiving: 31 and 64 of 200, because the answer is due before the program knows it. A refused message is on the wire again after
-267 ns (median). `cd verify && python undo/link.py --seeds 200 --first c1fb5f1_`, and `--by after --roles in` or `--by during --roles in` for the comparison.
+bit too far. The fair comparison is receiving alone: **200 of 200** with `undo`, and 31 and 64 of 200 for two programs in which the
+byte-engine does the work, because the answer is due before the program knows it. A refused message is on the wire again after
+267 ns (median). `cd verify && python undo/link.py --seeds 200 --first c1fb5f1_`; add `--roles in` for receiving alone, `--by after` or
+`--by during` for the two programs.
 
 ### A device that brings its own driver
 
@@ -99,8 +101,8 @@ and 287, so the lesson costs nothing. A chip that was taught another device's le
 Two engines can run the same program on the same pins. On every clock the chip compares what leaves them. At the first difference the pins let go within two clocks and the processor wakes up.
 Lockstep is an old idea from safety chips. What is ours is the choice: four jobs, or two that watch themselves, decided by one register.
 
-**Test:** We turned over one random stored bit at a random moment, 1,200 times. In a pair, 608 times: 79 of them did harm, **all 79 were noticed**. In 5 of them a wrong level had been on a pin for one clock when the chip noticed. In engines without a copy, 304 times: 22 did harm and
-nobody noticed. In the rest of the chip, 288 times: 45 did harm and nobody noticed, because twins do not cover what they share, such as the memory and the bus. `cd verify && python twin/flips.py --seed 20261229 --count 1200`
+**Test:** We turned over one random stored bit at a random moment, 1,200 times. In a pair, 608 times: 78 of them did harm, **all 78 were noticed**. In 5 of them a wrong level had been on a pin for one clock when the chip noticed. In engines without a copy, 304 times: 22 did harm and
+nobody noticed. In the rest of the chip, 288 times: 46 did harm and nobody noticed, because twins do not cover what they share, such as the memory and the bus. `cd verify && python twin/flips.py --seed 20261229 --count 1200`
 
 ## 5. How we tested
 
@@ -108,19 +110,19 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 
 | Question | Judge | Result |
 |---|---|---|
-| Can it speak protocols that we did not choose? | chance picks them, sigrok reads them | [45 of 45](protocols.md#45-protocols-that-chance-picked) |
-| Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 583 of 640](../README.md#four-protocols-at-once) |
+| Can it speak protocols that we did not choose? | sigrok's list, all that were new to us; sigrok reads them | [45 of 45](protocols.md#45-protocols-that-we-did-not-choose) |
+| Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 589 of 640](../README.md#four-protocols-at-once) |
 | Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [17 tests](../verify/cores/test_cores.py) |
 | Does the Verilog do what the model says? | a solver, for every state and input | 50 of 50 proofs |
 | Can one engine disturb another? | a solver | proved: only through named channels |
-| Do the tests notice a broken chip? | 47 faults planted at random | proofs 46, random programs 36, the first eight tests 19 |
+| Do the tests notice a broken chip? | 47 faults planted at random | proofs 45, random programs 36, the first eight tests 19 |
 
-**Controls.** Every test has a version that must fail. We take one pulse out of a recording and the judge has to refuse it; we teach the chip another device's lesson and nothing may be understood.
+**Controls.** The tests that carry our claims have a version that must fail. We take one pulse out of a recording and the judge has to refuse it; we teach the chip another device's lesson and nothing may be understood.
 A test that cannot fail proves nothing.
 
-**Failures.** We count what failed and print it. In the fast row, 57 of 640 protocols failed, all with pulses under three clocks of the chip.
+**Failures.** We count what failed and print it. Of the fast invented protocols, 51 of 640 failed, all with pulses under three clocks of the chip.
 
-**Seeds.** The four-at-once test draws its protocols from the hash of the chip's commit, and the 45 real ones came from the hash of an earlier commit. So the lists were not picked by hand.
+**Seeds.** The four-at-once test draws its protocols from the hash of the chip's commit, and the order of the 45 real ones came from the hash of an earlier commit, not from us.
 
 [Everything, with commands and times](../verify/README.md).
 
@@ -128,6 +130,8 @@ A test that cannot fail proves nothing.
 
 - **Stuffed bits were too short.** In the first version the extra bit lasted only as long as its instruction, without the jump of the loop. Our own USB program had no jump, so it passed. A second program with
   a jump showed it. ([`83c3a85`](https://github.com/lucasew0/ttihp-js-asic/commit/83c3a85) and what followed)
+- **Our program for the first demo was wrong, and our own judge did not see it.** After a message for another device the chip was deaf for 3 us. The judge that we had written always waited longer before the
+  next question. A second judge, written by an AI session that had seen only the page of rules, asked sooner: 471 of 480. After the repair 6,000 of 6,000.
 - **An event could get lost** when it came on the very clock on which software cleared the flags. Running the model beside the Verilog showed it.
 - **A proof had a hole.** All proofs passed on a chip with a planted fault: the half-clock input on an inverted line. Model and proofs had simply left those pins out. The chip was right, by luck.
   Now they are in, and there is a test.

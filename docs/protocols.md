@@ -3,7 +3,7 @@
 All of it is firmware: the Verilog did not change for any of them. All of it ran in simulation, not on hardware. Speeds are for the chip's 60 MHz clock.
 
 - [22 roles on 9 well-known buses](#well-known-buses): we chose them, so the chip was partly made for them.
-- [45 protocols that chance picked](#45-protocols-that-chance-picked): the honest test of "not designed for".
+- [45 protocols that we did not choose](#45-protocols-that-we-did-not-choose): the honest test of "not designed for".
 - [Protocols that did not exist](#protocols-that-did-not-exist): invented by a random generator or on paper.
 - [Longer jobs](#longer-jobs): a memory, a sensor, a crowd of devices.
 
@@ -40,10 +40,10 @@ published packets, zlib and sigrok; the other judges are other people's work.
 Not at the limit of the standard: 10BASE-T is received with edges up to 8 ns early or late, where the standard allows 13.5 ns. A JTAG or SWD *target* answers from the byte-engine,
 which sets the clock it can follow; as listener or probe the chip has no such limit.
 
-## 45 protocols that chance picked
+## 45 protocols that we did not choose
 
-sigrok, an open logic analyser, has decoders for about a hundred protocols. 45 of them read pins and were new to this chip. The order was drawn from the hash of the chip's
-commit at the time. For each one we wrote firmware, let the chip send, and gave the recorded wires to sigrok. "All 56 lines" means that sigrok printed exactly the 56 lines
+sigrok, an open logic analyser, has decoders for about a hundred protocols. 45 of them read pins and were new to this chip,
+and all 45 are here. The order was drawn from the hash of the chip's commit at the time, so the first ones were not the easy ones. For each one we wrote firmware, let the chip send, and gave the recorded wires to sigrok. "All 56 lines" means that sigrok printed exactly the 56 lines
 that it should have, nothing missing and nothing extra. The bits and bytes are random.
 
 "The sender" means that the chip talks and nobody answers. In "both ends" one engine plays the first party and another one the second, over real pins.
@@ -113,7 +113,7 @@ that it should have, nothing missing and nothing extra. The bits and bytes are r
 |---|---|---|---|
 | The Loft bus: [one page of rules](../demos/1-spec-to-wire/SPEC.md), a sensor on it, a peer written from the page | 4,000 exchanges | 4,000 right, 14 of 14 planted mistakes noticed | `python demos/1-spec-to-wire/run.py` |
 | Random protocols of eight families, four at once, pulses of 70 to 700 ns | 640 | 640 right | `python verify/four/run.py` |
-| The same with pulses of 20 to 150 ns | 640 | 583 right; [what failed](../README.md#four-protocols-at-once) | `python verify/four/run.py --fast` |
+| The same with pulses of 20 to 150 ns | 640 | 589 right; [what failed](../README.md#four-protocols-at-once) | `python verify/four/run.py --fast` |
 | Devices that teach the chip their protocol with their first message, pulses of 40 ns to 4 us | 320 | 319 right, the same as when the host loads the program | `cd verify && python teach/study.py formats --count 320 --seed readme1` |
 | The same with pulses of 20 to 150 ns | 320 | 288 right, 287 when the host loads the program | the same command |
 

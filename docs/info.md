@@ -26,5 +26,5 @@ of uo[0] at 3.75 Mbaud and back from 0x802D.
 
 ## External hardware
 
-None for push-pull protocols (UART, SPI). Open-drain buses (I2C, 1-Wire) need pull-up
+None for push-pull protocols (UART, SPI). Open-drain buses (such as I2C) need pull-up
 resistors on the uio pins used; CAN and USB need a transceiver Pmod.

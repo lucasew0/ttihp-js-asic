@@ -6,24 +6,36 @@ A protocol emulator for the Jane Street x Tiny Tapeout contest. IHP SG13CMOS5L, 
 
 ![One wire: a request, and the answer that the chip gives by itself 10 us later](demos/1-spec-to-wire/wave.svg)
 
-*A bus invented after the chip's logic was finished. [One page of rules](demos/1-spec-to-wire/SPEC.md), 32 + 51 words of program, and a peer written from the same page that measures every
-edge of the chip's answers in 4,000 exchanges. Run it: `python demos/1-spec-to-wire/run.py`, 35 seconds.*
+*A bus invented after the chip's logic was finished. [One page of rules](demos/1-spec-to-wire/SPEC.md) became 29 + 51 words of program. A peer written from the same page asks 4,000 times and
+measures every answer. Run it: `python demos/1-spec-to-wire/run.py`, 35 seconds.*
 
 ## What we claim, and where to check it
 
-Everything below ran on the Verilog of commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), in simulation. **Nothing has run on hardware yet.**
-The commands start from a clean clone ([how to install](#try-it)); the times are from a busy 4-core machine.
+Everything here ran on the Verilog of commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), in simulation. **Nothing has run on hardware yet.**
+The commands start from a clean clone ([how to install](#try-it)). Times are for a computer with 4 cores.
 
-| Claim | Result | Evidence and command | Time |
-|---|---|---|---|
-| It speaks protocols it was not designed for | **45 of 45** real protocols, picked by a hash and not by us, read back without a fault by sigrok's decoders | [the list](docs/protocols.md#45-protocols-that-chance-picked), `python verify/heldout/table.py` | 3 min |
-| Four of them at once | **640 of 640** made-up protocols, one on each engine, right to the edge. **583 of 640** when pulses last only 20 to 150 ns | [below](#four-protocols-at-once), `python verify/four/run.py` | 2 min |
-| It also plays the well-known ones | 9 buses in 22 roles, among them a USB mouse, a CAN node and an Ethernet station. **110 of 110** tests | [example programs](examples), `cd test && make` | 20 min |
-| It works with circuits that we did not write | 9 public cores: UART, I2C, SPI (two), CAN, a USB host, JTAG, SWD, PS/2 | [`verify/cores`](verify/README.md), `verify/cores/fetch.sh && cd verify && python -m pytest cores` | 2.5 min |
-| A device can bring its own driver | A device's first message is the program with which the chip then speaks to it: **319 of 320** made-up devices, 288 of 320 fast ones. Without the lesson 1 and 0 | [`verify/teach`](verify/README.md), `cd verify && python teach/study.py formats --count 320 --seed readme1` | 6 min |
-| A damaged message leaves no trace, a refused one goes out again, without the processor | **195 of 200** random links where every third message is damaged or refused. By program, the same chip manages 64 | [`verify/undo`](docs/architecture.md#6-byte-engine), `cd verify && python undo/link.py --seeds 200 --first c1fb5f1_` | 30 s |
-| Two engines can watch each other | 608 stored bits turned over in twins: **all 79 that did harm were noticed**. In engines without a twin, none of 22 | [twins](docs/architecture.md#71-twins), `cd verify && python twin/flips.py --count 1200 --seed 20261229` | 1 min |
-| The Verilog does what the model says | **50 of 50** proofs, for every state and every input | [how](verify/README.md#how-the-proofs-work), `cd verify && python -m prove` | 13 min |
+| Claim | Result | Look closer | Command | Time |
+|---|---|---|---|---|
+| It speaks protocols that it was not designed for | **45 of 45** real protocols: all that sigrok, an open logic analyser, can read from pins and that were new to the chip. sigrok judges | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
+| Four of them at once | **640 of 640** invented protocols, four at a time, all four on the wires together. Near the limit, with pulses of 20 to 150 ns: **589 of 640** | [below](#four-protocols-at-once) | `python verify/four/run.py` | 1 min |
+| It works with circuits that we did not write | 9 public cores, among them a USB host, a CAN controller and a debug port: **17 of 17** tests | [`verify/cores`](verify/README.md) | `verify/cores/fetch.sh && cd verify && python -m pytest cores` | 3 min |
+| The Verilog does what its readable model says | **50 of 50** proofs, for every state and every input | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | @@prove |
+
+All results are with their failures. What else we measured: [the write-up](docs/writeup.md) and [every test](verify/README.md).
+
+## See it work
+
+| Demo | What happens | Result |
+|---|---|---|
+| [The chip in your browser](demos/6-in-your-browser/README.md) | One page that runs the chip's Verilog. Invent a protocol, change the program, cut a cable. Download [`index.html`](demos/6-in-your-browser/index.html) and open it | every edge as in the native simulation |
+| [From a page of text to the wire](demos/1-spec-to-wire/README.md) | The bus above | 4,000 of 4,000 exchanges, 14 of 14 planted mistakes noticed |
+| [Four real buses at once](demos/2-four-at-once/README.md) | A sensor that answers, a UART, LEDs and SPI both ways | 40 of 40 rounds, 0 of 497,873 edges moved |
+| [A device that brings its own driver](demos/3-own-driver/README.md) | An unknown device sends the program for its own protocol, and the chip speaks it | 96 of 96; 318 of 320 in a larger run |
+| [Any cable will do](demos/4-any-cable/README.md) | Two chips talk while wires are swapped, cut and shorted | 30 of 30 cables, nothing lost |
+| [Not today](demos/5-not-today/README.md) | A sensor dies while it is read. The chip revives it and the program never notices | 0 of 84 failures noticed; without the chip 84 |
+
+A second judge for the first demo was written by another session of the same AI, which had seen only the page of rules. It found a mistake in our program: 471 of 480 requests right. After a message for somebody else the chip was
+deaf for 3 us. Our own judge had always waited longer, so it never saw that. After the repair: 6,000 of 6,000. [The whole story](demos/1-spec-to-wire/README.md#the-second-judge).
 
 ## The idea
 
@@ -49,41 +61,45 @@ word:   out l0 0 [1]                ; every bit begins with 0.5 us low
         jmp x-- word
 ```
 
-Assemble it, or any of the [22 example programs](examples), from the command line: `cd sw && python -m braavos ../demos/1-spec-to-wire/loft.bit`.
-[All instructions and registers](docs/registers.md), [how each part behaves](docs/architecture.md).
+**[From a page of rules to a program, in six steps](docs/first-program.md)** shows how to write your own; its example runs in a second. There are
+[22 more programs](examples) for UART, SPI, I2C, USB, Ethernet, CAN, JTAG, SWD and PS/2, all taken out of our 110 tests. [All instructions and registers](docs/registers.md),
+[how each part behaves](docs/architecture.md).
 
 ## What is new, and what is not
 
-Five things that a PIO does not have. All are off after reset, so a simple program stays simple:
+Many chips have small programmable machines at their pins; the best known is the PIO of the Raspberry Pi RP2350. Such a machine moves bits. A processor does the rest: checksums, acknowledges, repeats.
+Five things let this chip do the rest itself:
 
-1. **Answers without a program's help.** A table of four patterns watches the bits that come in. When one fits, the next instruction drives the answer, one tick later. An I2C target acknowledges
-   its address that way. A *lookup* does the same with memory: a word that arrives is an address, and the answer lies in the queue 3 clocks later.
-2. **Stuffed bits that no program has to count.** The coder makes the instruction happen twice, and the bit lasts as long as the loop does. So two instructions receive low-speed USB:
-   `wait fall l0 resync`, then `in l0 dec crc` over and over ([explained](docs/writeup.md#3-one-program-line-by-line)).
-3. **A message counts, or it never happened.** The engine checks the checksum itself and says `keep` or `undo`. After `undo` the feeder goes back: a refused message is sent again, a damaged one
-   leaves nothing in memory, and the processor sleeps through it. The principle is old: AT&T's PROVE chip did it for its own protocol
-   (Krishnakumar and others, IEEE Transactions on Communications 42(8), 1994). Here it is an instruction that any protocol can use.
-4. **Drivers that come over the wire.** The chip can take its next program from the device that has just been plugged in. A [proof](verify/harmless) shows that no such lesson, damaged or
-   hostile, can overwrite the program that listens.
-5. **Engines that watch each other.** Two can run as twins; at the first difference the pins let go within two clocks. Lockstep is an old idea too; here software chooses when to pay for it.
+1. **It answers one tick after the question.** Each engine compares the bits that come in with four patterns. If one fits, the next instruction sends the prepared answer. An I2C device acknowledges its
+   address that way. A *lookup* does the same with memory: the word that has arrived is an address, and 3 clocks later the answer is ready to be sent.
+2. **Programs never see stuffed bits.** USB and CAN insert an extra bit after a row of equal ones. Here the circuit that codes the line inserts and removes them, with the right length. So two instructions
+   receive low-speed USB ([explained](docs/writeup.md#3-one-program-line-by-line)).
+3. **A message counts, or it never happened.** The engine checks the checksum and says `keep` or `undo`. After `undo` a refused message is sent again and a damaged one leaves nothing in memory. The
+   processor does nothing. **200 of 200** random links worked that way; with a program instead, 64 of the same 200. The principle is old: AT&T's PROVE chip did it for its own protocol
+   (Krishnakumar and others, IEEE Transactions on Communications 42(8), 1994). Here any protocol can use it.
+4. **A driver can come over the wire.** A device's first message can be the program for its own protocol. **319 of 320** invented devices were understood that way, and 1 of 320 when the chip had
+   been taught another device's program. A [proof](verify/harmless) shows that no such message, damaged or hostile, can overwrite the program that listens.
+5. **Two engines can watch each other.** At the first difference their pins let go within two clocks. We flipped 608 stored bits: **all 78 flips that did harm were noticed.** Flips in the parts that the two share
+   are not: 46 of 288 did harm there, unseen. Lockstep is an old idea; here software chooses when to pay for it.
 
 The [ten-minute write-up](docs/writeup.md) explains each with its numbers and what went wrong on the way.
 
 ## Four protocols at once
 
-Reprogrammable is one thing, sharing is another. So each engine gets an invented protocol of its own, drawn at random (pulse-distance, pulse-width, Manchester with checksum, and so on),
-and all four send and receive at the same moment. The host loads them, starts them and stays away. A judge that knows only the rules of each protocol reads the wires.
+Each engine gets an invented protocol of its own, drawn at random: pulse lengths, Manchester code, clock and data, question and answer, and so on. The host loads them, starts them and stays away.
+At one moment all four messages are on the wires. A judge that knows only the rules of each protocol reads them.
 
-| Shortest pulses | Protocols right | Groups of four with all right | The same edges as when running alone |
-|---|---|---|---|
-| 70 to 700 ns | **640 of 640** | 160 of 160 | 640 of 640 |
-| 20 to 150 ns | **583 of 640** | 112 of 160 | 625 of 625 |
+| Shortest pulses | Protocols right | Groups of four with all right | Groups with all four on the wires together | Same edges as when running alone |
+|---|---|---|---|---|
+| 70 to 700 ns | **640 of 640** | 160 of 160 | 160 of 160 | 640 of 640 |
+| 20 to 150 ns | **589 of 640** | 114 of 160 | 146 of 160 | 627 of 627 |
 
-**What failed in the fast row:** 24 read a wrong bit, 17 sent an edge too far off, 15 had no program that fits (32 instructions, or no setting of the clock close enough), and 1 read too few bits.
-All 57 have pulses below 50 ns, three clocks of the chip: from there up, 337 of 337 are right. The last column is the point of four separate engines: none of the four ever moved an edge of another.
+**What failed in the fast row:** 18 sent an edge too far off, 20 read wrong or missing bits, and 13 had no program that fits in 32 instructions or finds a clock setting close enough. All 51 have pulses below
+50 ns, three clocks of the chip; from there up, 355 of 355 are right. In all 1,267 that ran, no engine ever moved an edge of another.
 
-**The control:** we take one pulse out of one line. The judge refuses 156 of 160, and the other three lines stay right in all 160. The four that pass are pulses that a receiver may
-ignore. The seed is the hash of the chip's commit, not a number that we picked. `python verify/four/run.py --fast` repeats the second row, `--spoil` the control.
+**The control:** we take one pulse out of one line. The judge refuses 157 of 160, and the other three lines stay right in all 160. In the three that pass, the program did not need that pulse. The protocols are
+drawn from the hash of the chip's commit, not from a number that we picked. `--fast` repeats the second row, `--spoil` the control. (In a first version of this test only 87 of 160 groups had all four
+messages on the wires at one moment. Its results, [640 and 583 of 640](verify/four/results/first-version), are kept.)
 
 ## Beside a PIO
 
@@ -117,22 +133,22 @@ pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-
 
 python demos/1-spec-to-wire/run.py                                 # 35 s: from a page of text to 4,000 checked exchanges
 (cd test && make COCOTB_TEST_MODULES=test)                         # 15 s: UART, SPI, I2C, checksums, host port
-python verify/four/run.py --groups 8                               # 10 s: four invented protocols at once
+python examples/first/run.py                                       # 1 s: your first program
 ```
 
-Then change a line in `demos/1-spec-to-wire/loft.bit` and run the first one again. The peer says what no longer fits. More demos: [`demos`](demos/README.md).
+Then change a line in `demos/1-spec-to-wire/loft.bit` and run the first one again. The peer says what no longer fits.
 
 ## How we test it
 
 One AI wrote the chip, its model and most tests, so agreement among those proves little. We looked for judges that we could not influence:
 
-- **Chance picks the protocols, sigrok judges.** 45 from the list of a public decoder project, in the order of a hash. Using that list is an idea of
-  [Vernier](https://github.com/conboy/vernier); the draw and the control are ours.
+- **sigrok chooses the protocols and judges them.** We took all 45 decoders that read pins and were new to us, in the order of a hash, so that no early success was picked. Using that list is an idea of
+  [Vernier](https://github.com/conboy/vernier).
 - **Other people's circuits** at the other end of the wire, unchanged.
 - **Proofs** that the Verilog and a readable Python model agree, and that no engine can disturb another.
-- **We broke the chip on purpose.** Of 47 small faults planted in the Verilog the proofs caught 46, random programs 36, the first eight tests 19. The one that got past the proofs
+- **We broke the chip on purpose.** Of 47 small faults planted in the Verilog the proofs caught 45, random programs 36, the first eight tests 19. One of the two that got past the proofs
   showed a real hole in them, now closed.
-- **Every check has a control** that must fail: a lost pulse, a moved edge, another device's lesson.
+- **Controls that must fail**: a lost pulse, a moved edge, another device's program.
 
 [More, with commands and times](verify/README.md).
 
@@ -168,6 +184,7 @@ Claude and Codex wrote most of the Verilog, the programs, the tests and this tex
 
 | | |
 |---|---|
+| [`docs/first-program.md`](docs/first-program.md) | from a page of rules to a running program |
 | [`docs/writeup.md`](docs/writeup.md) | the ten-minute write-up |
 | [`docs/architecture.md`](docs/architecture.md), [`docs/registers.md`](docs/registers.md) | the parts in detail; every register and instruction |
 | [`docs/protocols.md`](docs/protocols.md) | every protocol: role, speed, program, judge |

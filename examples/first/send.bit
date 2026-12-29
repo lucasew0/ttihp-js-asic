@@ -1,0 +1,10 @@
+; A bit begins when the wire falls and lasts 3 us. In a 1 the wire is low for 1 us, in a 0 for 2 us.
+; One tick is 0.5 us. Every line lasts one tick, and [1] adds another.
+.wrap_target
+        pull block              ; wait for a word from the queue
+        ld x 7                  ; 8 bits: the loop runs x + 1 times
+bit:    out l0 0 [1]            ; 1 us low
+        out l0 tsr [1]          ; 1 us with the level of the bit: a 1 is high already
+        out l0 1                ; and high for the last 1 us, which is this line ...
+        jmp x-- bit             ; ... and this one
+.wrap

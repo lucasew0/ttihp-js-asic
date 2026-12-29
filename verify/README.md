@@ -95,13 +95,13 @@ On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`, 1
 | Every pair of situations in an engine | 13 of 47 | 28 % |
 | `undo/` | 30 of 47 | 64 % |
 | `lookup/`, `twin/`, `feeder/` | 21, 21 and 23 of 47 | 45, 45 and 49 % |
-| Proofs | 46 of 47 | 98 % |
+| Proofs | 45 of 47 | 96 % |
 
 - **The one that everything let pass was a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
   model and proofs had left the half-clock pins out. The chip was right. `test/test_half_in.py` now tries it, and the model and the proofs
   now cover the half-clock inputs, from the pins to the engine. Of 60 further breaks in and around the half-clock logic they and `half/` refuse all;
   the two half-clock test files alone let 27 pass.
-- In the run the proofs caught 45. One break in a copied flop is refused by a proof that the run had not been told to use for that file
+- One of the two breaks that got past the proofs in this run, in a copied flop, is refused by a proof that the run had not been told to use for that file
   ("an engine's copies of its pins agree"); the list in `mutate/braavos.toml` now names it.
 
 ## Using this for another chip

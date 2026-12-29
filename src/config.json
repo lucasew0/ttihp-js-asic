@@ -87,12 +87,13 @@
     }
   },
 
-  "//": "The instance sits at the bottom left, flipped (FS) so that its pins face up towards the logic.",
+  "//": "Both sit in the bottom corners, flipped (FS) so that their pins face up towards the logic. With the second one above the",
+  "//": "first, a strip of 122 um was left over it: the wires of the logic in there could not get out (1,374 faults left).",
   "MACROS": {
     "RM_IHPSG13_1P_512x16_c2_bm_bist": {
       "instances": {
         "sram": { "location": [3.36, 3.78], "orientation": "FS" },
-        "sram_b": { "location": [3.36, 396.9], "orientation": "N" }
+        "sram_b": { "location": [1352.16, 3.78], "orientation": "FS" }
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x16_c2_bm_bist.gds"],
       "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x16_c2_bm_bist.lef"],

@@ -53,6 +53,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 70 | Both ways at once over a single wire: one chip sends one protocol while the other sends another, and both arrive (720 of 720 messages of 120 pairs of made-up protocols). Three resistors at each end; from the chiplet world (Eliyan); simulation only, and it depends on the real pins' input level |
 | 71 | One accident must not let a stranger in, for the two chips that never speak the same protocol twice (52): every bit of the program turned over and every instruction left out. 14 of 8,704 let him in, none after a second check; the repaired program replaces the one of 52 |
 | 72 | Any phone screen programs the chip: a web page flashes two squares, two ordinary LEDs at two pins see it, and 11 to 22 seconds later the chip speaks an unknown device's protocol (317 of 320 drivers arrive, then as good as loaded by a computer). Firmware only, simulation; the current of a real LED has to be measured. Good live demo; warn of the flashing |
+| 73 | Does the signed-driver lock leak its secret through how long it takes to refuse a forgery? Idea 69 did (716 clocks longer when half the signature was right, so the halves could be found one after the other); repaired to compare both halves in one step, constant 13,291 clocks. The two chips of 52/71 do not have the leak. Tests in verify/whisper/ |
 
 ## Verification ideas we kept
 

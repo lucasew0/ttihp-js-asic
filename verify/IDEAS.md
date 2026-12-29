@@ -1707,3 +1707,23 @@ Limits: accidents that stay, not those that last for one moment, and only the sl
 **Not new in parts.** An LED at a digital pin as a light sensor: Dietz, Yerazunis and Leigh (MERL, 2003, US 7,072,587). Programming a badge by a flashing screen: mitxela's [lightcomm](https://mitxela.com/projects/lightcomm), with an amplifier; older ones on Hackaday. What we have not seen is a protocol chip that gets a driver for an unknown device this way. No first claimed.
 
 Limits: the chip's own program has to be loaded once after power-up, as always (the demo board does that). **Quickly flashing light can bring on seizures in some people**: the squares are small, the page says so before it starts, and anybody who shows this should say it too. The page needs the finished lesson as numbers; it does not make one.
+
+### Does the lock whisper its secret while it stays shut? (Dec 29 2026) kept, tests and a repaired program: 73-whisper.patch (after 72)
+
+**Question.** The signed-driver lock (68, 69) refuses a forged lesson and then takes no lesson at all for a tenth of a second, so that nobody can try all four thousand million signatures. But if the chip needs a little longer to refuse when one half of the 32-bit signature happens to be right, a stranger on the wire can find the right first half (65,536 tries), then the right second half (another 65,536), instead of all 32 bits at once. That is the classic timing side channel of a signature check. Files: `verify/whisper/`.
+
+**Test.** On the Verilog, from the same moment in a running link, the same forged lesson with four kinds of signature: wholly wrong, the right first half only, the right second half only, and the true one. Each time the clock at which the chip marks itself deaf is read from inside, to the clock. A lock that is constant-time reaches that point at the same clock for every wrong signature; one that is not gives the halves away.
+
+| clocks to the refusal | wrong | first half right | second half right |
+|---|---|---|---|
+| idea 68 (one comparison) | 13,049 | 13,049 | 13,049 |
+| **idea 69 as it was** | 13,273 | 13,273 | **13,989** |
+| idea 69 repaired | 13,291 | 13,291 | 13,291 |
+
+**What leaked.** Idea 69 kept half of the signature under a veil and compared the two halves in two different places: the first half decided a branch, the second was checked only after the lesson was unveiled. So a lesson with the right second half ran 716 clocks further before it was refused. That is enough to read off the wire. Idea 68 compares the whole signature in one `or`, so it was already constant.
+
+**Repair.** Both halves are brought together into one `or` before the single branch, so the refusal takes the same 13,291 clocks whatever is right (322 words, three more; still 512 in all). All twelve tests of 69 still pass, the strong lock still lets no single accident in (idea 69's whole sweep again, 0), and a new test pins the three clock counts.
+
+**The two chips that never repeat a protocol (52, 71) do not have this.** They have no deaf period to watch, the slave's next message is timed by the slot clock and set before the tag is ever looked at, and the one branch inside the check that depends on the data is only reached by a message whose 16-bit tag is already right, which needs the key. Measured: a wholly forged message and one whose tag is made to match (with the key, which a stranger has not) leave the slave in the same state at the same slot.
+
+Limits: this reads the clock from inside; a full reconstruction from the wire alone was not run (it is the same measurement seen later and much slower to simulate). Only this one channel, the length of the refusal; power and electromagnetic leaks are not in a logic simulation. One shared key still, as in 68.

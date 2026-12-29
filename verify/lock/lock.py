@@ -37,7 +37,10 @@ CHANGES = ((HELPERS, ""), (LEARN, HELPERS + LEARN)) + tuple((old, new.replace("V
         ld   r3, [r0+SIGN2]
         xor  r2, r3
         ld   r3, [r0+THIRD]
-        sub  r2, r3                     ; and the other half is compared
+        xor  r2, r3
+        ld   r3, [r0+VEIL]
+        xor  r1, r3
+        or   r1, r2                     ; both halves are compared at once, or the time would tell which one is right (`../whisper/`)
         beq  known
 refuse: li   r1, 0xFFFF
         st   r1, [r0+DEAF]

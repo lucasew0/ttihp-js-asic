@@ -141,15 +141,20 @@ class Night:
                 print("FAILED", kind, seed, flush=True)
 
     def planted(self, count, seed, layers):
-        """Mutation testing goes on where it was stopped; it writes after every check. Then the next seed."""
-        while os.path.exists(os.path.join(self.log, f"planted-{seed}.done")):
-            seed += 1
-        p = subprocess.Popen([sys.executable, "-m", "mutate", "--count", str(count), "--seed", str(seed), "--layers", layers, "--jobs", "1",
-                              "--out", os.path.join(self.log, f"planted-{seed}.json")], cwd=VERIFY, env=dict(os.environ, NO_CONTROL="1"),
+        """Mutation testing goes on where it was stopped; it writes after every check. Then the next chip or the next seed."""
+        name, tree, more, env = f"planted-{seed}", VERIFY, [], {}
+        done = lambda: os.path.exists(os.path.join(self.log, name + ".done"))
+        if done() and "twins" in CHIPS:     # the proofs are slow there, so they only see what the random tests let pass
+            name, tree = "twins-planted-1", os.path.join(versions.ROOT, "undotwins", "verify")
+            count, layers, more, env = 1970, "fuzz,first8,proofs", ["--until-caught"], {"FUZZ_SCALE": "0.4"}
+        while done():
+            name, seed = name.rsplit("-", 1)[0] + f"-{seed + 1}", seed + 1
+        p = subprocess.Popen([sys.executable, "-m", "mutate", "--count", str(count), "--seed", name.rsplit("-", 1)[1], "--layers", layers, "--jobs", "1",
+                              *more, "--out", os.path.join(self.log, name + ".json")], cwd=tree, env=dict(os.environ, NO_CONTROL="1", **env),
                              stdout=open(os.path.join("/tmp", "night-planted.txt"), "a"), stderr=subprocess.STDOUT, start_new_session=True)
         try:
             if p.wait(max(1, self.end - time.time())) == 0:
-                open(os.path.join(self.log, f"planted-{seed}.done"), "w").close()
+                open(os.path.join(self.log, name + ".done"), "w").close()
         except subprocess.TimeoutExpired:
             stop(p)
             # each check of a broken chip runs in a process group of its own, inside the copy of that chip
@@ -181,14 +186,15 @@ def summary(log):
         t["examples"] += r["examples"] * (r["result"] == "passed")
     for k, t in total.items():
         print(f"{k:28} {t['passed']:4} batches passed ({t['examples']} cases), {t['FAILED']} failed, {t['cut']} cut")
-    rows = [r for f in sorted(os.listdir(log)) if f.startswith("planted-") and f.endswith(".json") for r in json.load(open(os.path.join(log, f)))]
-    rows = list({(r["file"], r["start"], r["now"]): r for r in rows}.values())       # samples overlap: the newest counts
-    if rows:
-        names = sorted({n for r in rows for n in r["layers"]})
-        print(f"planted   {len(rows)} bugs;", ", ".join(
-            f"{n}: {sum(r['layers'].get(n, [''])[0] == 'killed' for r in rows)}/{sum(n in r['layers'] for r in rows)}" for n in names))
-        slow = sum(r["layers"].get(n, ["", ""])[1].count("still running after") for r in rows for n in names)
-        print(f"          {slow} of these catches: the check did not end in time")
+    for group in ("planted-", "twins-planted-"):
+        rows = [r for f in sorted(os.listdir(log)) if f.startswith(group) and f.endswith(".json") for r in json.load(open(os.path.join(log, f)))]
+        rows = list({(r["file"], r["start"], r["now"]): r for r in rows}.values())       # samples overlap: the newest counts
+        if rows:
+            names = sorted({n for r in rows for n in r["layers"]})
+            print(f"{group[:-1]:14} {len(rows)} bugs;", ", ".join(
+                f"{n}: {sum(r['layers'].get(n, [''])[0] == 'killed' for r in rows)}/{sum(n in r['layers'] for r in rows)}" for n in names))
+            slow = sum(r["layers"].get(n, ["", ""])[1].count("still running after") for r in rows for n in names)
+            print(f"               {slow} of these catches: the check did not end in time")
 
 
 if __name__ == "__main__":

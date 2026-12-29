@@ -13,7 +13,7 @@
 
   "//": "PL_TARGET_DENSITY_PCT - You can increase this if Global Placement fails with error GPL-0302.",
   "//": "Users have reported that values up to 80 worked well for them.",
-  "PL_TARGET_DENSITY_PCT": 60,
+  "PL_TARGET_DENSITY_PCT": 80,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 16.667ns == 60MHz.",
@@ -93,7 +93,7 @@
     "RM_IHPSG13_1P_512x16_c2_bm_bist": {
       "instances": {
         "sram": { "location": [3.36, 3.78], "orientation": "FS" },
-        "sram_b": { "location": [1352.16, 3.78], "orientation": "FS" }
+        "sram_b": { "location": [3.36, 317.52], "orientation": "N" }
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x16_c2_bm_bist.gds"],
       "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x16_c2_bm_bist.lef"],

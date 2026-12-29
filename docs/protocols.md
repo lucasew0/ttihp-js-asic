@@ -114,7 +114,8 @@ that it should have, nothing missing and nothing extra. The bits and bytes are r
 | The Loft bus: [one page of rules](../demos/1-spec-to-wire/SPEC.md), a sensor on it, a peer written from the page | 4,000 exchanges | 4,000 right, 14 of 14 planted mistakes noticed | `python demos/1-spec-to-wire/run.py` |
 | Random protocols of eight families, four at once, pulses of 70 to 700 ns | 640 | 640 right | `python verify/four/run.py` |
 | The same with pulses of 20 to 150 ns | 640 | 583 right; [what failed](../README.md#four-protocols-at-once) | `python verify/four/run.py --fast` |
-| Devices that teach the chip their protocol with their first message | @@formats | | `cd verify && python teach/study.py formats` |
+| Devices that teach the chip their protocol with their first message, pulses of 40 ns to 4 us | 320 | 319 right, the same as when the host loads the program | `cd verify && python teach/study.py formats --count 320 --seed readme1` |
+| The same with pulses of 20 to 150 ns | 320 | 288 right, 287 when the host loads the program | the same command |
 
 The eight families: asynchronous words as in a UART, plain bits with a limit on equal ones in a row, Manchester, pulse width, pulse distance, clock and data on two wires,
 clock and two data wires, and a question that wants its answer on the same wire. Each draws its own speed, word length, polarity, bit order and jitter.

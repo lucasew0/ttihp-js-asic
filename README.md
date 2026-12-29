@@ -7,22 +7,22 @@ A protocol emulator for the Jane Street x Tiny Tapeout contest. IHP SG13CMOS5L, 
 ![One wire: a request, and the answer that the chip gives by itself 10 us later](demos/1-spec-to-wire/wave.svg)
 
 *A bus invented after the chip's logic was finished. [One page of rules](demos/1-spec-to-wire/SPEC.md), 32 + 51 words of program, and a peer written from the same page that measures every
-edge of 4,000 exchanges. Run it: `python demos/1-spec-to-wire/run.py`, 35 seconds.*
+edge of the chip's answers in 4,000 exchanges. Run it: `python demos/1-spec-to-wire/run.py`, 35 seconds.*
 
 ## What we claim, and where to check it
 
-Everything below ran on the Verilog of commit [`c1fb5f1`](https://github.com/lucasew0/ttihp-js-asic/tree/c1fb5f1/src), in simulation. **Nothing has run on hardware yet.**
+Everything below ran on the Verilog of commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), in simulation. **Nothing has run on hardware yet.**
 The commands start from a clean clone ([how to install](#try-it)); the times are from a busy 4-core machine.
 
 | Claim | Result | Evidence and command | Time |
 |---|---|---|---|
 | It speaks protocols it was not designed for | **45 of 45** real protocols, picked by a hash and not by us, read back without a fault by sigrok's decoders | [the list](docs/protocols.md#45-protocols-that-chance-picked), `python verify/heldout/table.py` | 3 min |
 | Four of them at once | **640 of 640** made-up protocols, one on each engine, right to the edge. **583 of 640** when pulses last only 20 to 150 ns | [below](#four-protocols-at-once), `python verify/four/run.py` | 2 min |
-| It also plays the well-known ones | 9 buses in 22 roles, among them a USB mouse, a CAN node and an Ethernet station | [example programs](examples), `cd test && make` | 25 min |
-| It works with circuits that we did not write | 9 public cores: UART, I2C, SPI (two), CAN, a USB host, JTAG, SWD, PS/2 | [`verify/cores`](verify/README.md), `verify/cores/fetch.sh && cd verify && python -m pytest cores` | @@cores |
-| A device can bring its own driver | A device's first message is the program with which the chip then speaks to it: @@formats made-up devices | [`verify/teach`](verify/README.md), `cd verify && python teach/study.py formats` | @@tformats |
-| A damaged message leaves no trace | @@undo links with every third message damaged or refused: none lost, none doubled, without the processor | [`verify/undo`](docs/architecture.md#6-byte-engine), `cd verify && python undo/link.py` | @@tundo |
-| Two engines can watch each other | @@flips flipped bits: @@flipsr | [twins](docs/architecture.md#71-twins), `cd verify && python twin/flips.py` | @@tflips |
+| It also plays the well-known ones | 9 buses in 22 roles, among them a USB mouse, a CAN node and an Ethernet station. **110 of 110** tests | [example programs](examples), `cd test && make` | 20 min |
+| It works with circuits that we did not write | 9 public cores: UART, I2C, SPI (two), CAN, a USB host, JTAG, SWD, PS/2 | [`verify/cores`](verify/README.md), `verify/cores/fetch.sh && cd verify && python -m pytest cores` | 2.5 min |
+| A device can bring its own driver | A device's first message is the program with which the chip then speaks to it: **319 of 320** made-up devices, 288 of 320 fast ones. Without the lesson 1 and 0 | [`verify/teach`](verify/README.md), `cd verify && python teach/study.py formats --count 320 --seed readme1` | 6 min |
+| A damaged message leaves no trace, a refused one goes out again, without the processor | **195 of 200** random links where every third message is damaged or refused. By program, the same chip manages 64 | [`verify/undo`](docs/architecture.md#6-byte-engine), `cd verify && python undo/link.py --seeds 200 --first c1fb5f1_` | 30 s |
+| Two engines can watch each other | 608 stored bits turned over in twins: **all 79 that did harm were noticed**. In engines without a twin, none of 22 | [twins](docs/architecture.md#71-twins), `cd verify && python twin/flips.py --count 1200 --seed 20261229` | 1 min |
 | The Verilog does what the model says | **50 of 50** proofs, for every state and every input | [how](verify/README.md#how-the-proofs-work), `cd verify && python -m prove` | 13 min |
 
 ## The idea
@@ -72,7 +72,7 @@ The [ten-minute write-up](docs/writeup.md) explains each with its numbers and wh
 ## Four protocols at once
 
 Reprogrammable is one thing, sharing is another. So each engine gets an invented protocol of its own, drawn at random (pulse-distance, pulse-width, Manchester with checksum, and so on),
-and all four send and receive at the same moment. The host loads them, starts them and stays away. An independent judge reads the wires.
+and all four send and receive at the same moment. The host loads them, starts them and stays away. A judge that knows only the rules of each protocol reads the wires.
 
 | Shortest pulses | Protocols right | Groups of four with all right | The same edges as when running alone |
 |---|---|---|---|
@@ -138,7 +138,17 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 
 ## State of the layout
 
-@@gds
+![Where the blocks lie: the four bit-engines take most of the room, their program stores the right edge, memory and byte-engine the lower left corner](docs/img/layout.png)
+
+| | Local build | GitHub's build |
+|---|---|---|
+| Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro | same netlist |
+| Speed at the slow corner | 63.8 MHz; the chip needs 60 | [running](https://github.com/lucasew0/ttihp-js-asic/actions/workflows/gds.yaml?query=branch%3Acombined-undo-twins) |
+| Setup and hold, three corners, clock high for 40 to 60 % of its period | no failure, with 20 % of the clock kept for the board | running |
+| Antenna rules, layout against netlist | pass | running |
+| Precheck, tests on the finished gates | not run locally | running |
+
+The speed is close to what is needed, so small changes must be measured again. Commits `d485dad`, `c1fb5f1` and `1773146` hold the same circuit: the netlist after synthesis is the same line for line.
 
 ## Limits
 

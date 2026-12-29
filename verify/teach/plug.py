@@ -10,6 +10,7 @@ from teach import R, start  # noqa: E402  (first: it sets the paths)
 from design import CHIP, TOP  # noqa: E402
 from lesson import Lesson, pulses  # noqa: E402
 from lib.board import CLOCK_NS, Board  # noqa: E402
+from braavos.bitasm import AsmError  # noqa: E402
 
 PAUSE = 40000                           # ns that the chip gets to take in a lesson
 
@@ -181,7 +182,7 @@ def visit(b, p, r, messages=3, teach=True):
     """A device comes, says how it speaks, and speaks. The mistakes, one entry for each message"""
     try:
         lesson = Lesson(p)
-    except ValueError as e:
+    except (ValueError, AsmError) as e:                         # AsmError: longer than 32 instructions
         return [f"no program: {e}"] * messages
     b.allowed = 0xE
     if teach:

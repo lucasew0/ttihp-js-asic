@@ -21,7 +21,7 @@ host SPI port.
 
 ```sh
 pip install -r requirements.txt
-make                                              # everything, about eight minutes
+make                                              # everything: 110 tests, 8 to 20 minutes
 make COCOTB_TEST_MODULES=test_can                 # one protocol
 make COCOTB_TEST_MODULES=test_can COCOTB_TEST_FILTER=arbitration
 python -m pytest test_models.py                   # the models

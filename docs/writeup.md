@@ -1,7 +1,7 @@
 # BRAAVOS in ten minutes
 
 A chip that becomes a protocol when you load one. This is the story: what the problem is, how the chip answers it, what is new in it, how we tried to prove ourselves wrong, and what does
-not work. The numbers are from commit [`c1fb5f1`](https://github.com/lucasew0/ttihp-js-asic/tree/c1fb5f1/src), all in simulation. Nothing has run on hardware.
+not work. The numbers are from commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), all in simulation. Nothing has run on hardware.
 
 Contents: [the problem](#1-the-problem) · [the chip](#2-the-chip) · [one program, line by line](#3-one-program-line-by-line) · [five techniques](#4-five-techniques) ·
 [how we tested](#5-how-we-tested) · [what went wrong](#6-what-went-wrong) · [what it cannot do](#7-what-it-cannot-do)
@@ -78,7 +78,10 @@ the queue is emptied. A damaged message leaves nothing in memory, and a refused 
 The principle is old. AT&T's PROVE chip kept a channel's new state apart until its packet had proved valid (Krishnakumar and others, IEEE Transactions on Communications 42(8), 1994). There it served one protocol.
 Here it is an instruction for any.
 
-**Test:** @@undolong
+**Test:** 200 random links, each with its own speed (4 to 24 clocks to a bit), message length, checksum and moment for the answer. The chip receives on one link and sends on another at the same time, and every third
+message is damaged or refused. **195 of 200** came out right: nothing lost, nothing doubled, every answer in its bit. The five failures are long messages at 6 to 10 clocks to a bit, where rounding to whole clocks moved a late
+bit too far. As a comparison we let the byte-engine do the work, in two ways, and only for receiving: 31 and 64 of 200, because the answer is due before the program knows it. A refused message is on the wire again after
+267 ns (median). `cd verify && python undo/link.py --seeds 200 --first c1fb5f1_`, and `--by after --roles in` or `--by during --roles in` for the comparison.
 
 ### A device that brings its own driver
 
@@ -88,14 +91,16 @@ in a fixed slow format. The chip loads what it hears into a free engine, and fro
 This would be a bad idea if a broken or hostile lesson could take over the chip. A lesson can only choose from a table of pins, and [a proof](../verify/harmless) covers every signal on
 the wire: none leads the listening program out of its own memory.
 
-**Test:** @@formatslong
+**Test:** 640 made-up devices, each with its own protocol, three messages each. With pulses of 40 ns to 4 us, **319 of 320** were understood; with 20 to 150 ns, 288 of 320. When the host loads the same program itself, it is 319
+and 287, so the lesson costs nothing. A chip that was taught another device's lesson understood 1 and 0. `cd verify && python teach/study.py formats --count 320 --seed readme1`
 
 ### Engines that watch each other
 
 Two engines can run the same program on the same pins. On every clock the chip compares what leaves them. At the first difference the pins let go within two clocks and the processor wakes up.
 Lockstep is an old idea from safety chips. What is ours is the choice: four jobs, or two that watch themselves, decided by one register.
 
-**Test:** @@flipslong
+**Test:** We turned over one random stored bit at a random moment, 1,200 times. In a pair, 608 times: 79 of them did harm, **all 79 were noticed**. In 5 of them a wrong level had been on a pin for one clock when the chip noticed. In engines without a copy, 304 times: 22 did harm and
+nobody noticed. In the rest of the chip, 288 times: 45 did harm and nobody noticed, because twins do not cover what they share, such as the memory and the bus. `cd verify && python twin/flips.py --seed 20261229 --count 1200`
 
 ## 5. How we tested
 
@@ -105,7 +110,7 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 |---|---|---|
 | Can it speak protocols that we did not choose? | chance picks them, sigrok reads them | [45 of 45](protocols.md#45-protocols-that-chance-picked) |
 | Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 583 of 640](../README.md#four-protocols-at-once) |
-| Does it work with other people's circuits? | nine public cores, unchanged | @@coreslong |
+| Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [17 tests](../verify/cores/test_cores.py) |
 | Does the Verilog do what the model says? | a solver, for every state and input | 50 of 50 proofs |
 | Can one engine disturb another? | a solver | proved: only through named channels |
 | Do the tests notice a broken chip? | 47 faults planted at random | proofs 46, random programs 36, the first eight tests 19 |

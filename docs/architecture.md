@@ -249,7 +249,7 @@ The flops at the pins stand behind the comparison: one that is turned over is ri
 
 ## 8. Size
 
-8x4 tiles of Tiny Tapeout, about 1.0 mm2. The SRAM macro is 236.8 x 191.3 um, about 4.5 % of it. The four program stores are made of 2,048 latches, which are smaller
+8x4 tiles of Tiny Tapeout, 1.72 x 0.71 mm, about two thirds full. The SRAM macro is 236.8 x 191.3 um, 3.7 % of it. The four program stores are made of 2,048 latches, which are smaller
 than flops. The state of the finished layout is in the [README](../README.md#state-of-the-layout).
 
 ## 9. Verification

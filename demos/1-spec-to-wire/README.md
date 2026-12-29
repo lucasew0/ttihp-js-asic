@@ -36,7 +36,7 @@ see the bit as it passes, and the seven check bits are ready when the word is ou
 
 ## The second judge
 
-[`second-peer/judge.v`](second-peer/README.md) was written from `SPEC.md` by another AI session, which had not opened our peer, the program or this page. It is stricter: it
+[`second-peer/judge.v`](second-peer/NOTES.md) was written from `SPEC.md` by another AI session, which had not opened our peer, the program or this page. It is stricter: it
 asks again as early as the page allows, plays a second sensor on the same wire, sends messages without a mark, and measures an answer in two ways.
 
 | Program | Requests | Right |

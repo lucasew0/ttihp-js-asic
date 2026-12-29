@@ -1,0 +1,14 @@
+; Low-speed USB: a mouse that a host enumerates
+; Tested by test_usb_device_enumerates in test/test_usb_ls.py
+; Engine 2, one tick is 10 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x7 DIV_INT=0xa DIV_FRAC=0x0 SHIFT=0x780 CODE=0x41 LANECFG=0x888 LANEIN0=0x0 LANEIN1=0x1000 SSCFG=0x4
+.wrap_target
+        wait txavail
+        wait high l3                ; bus back in J
+        set l0=1 l1=0 l2=1 [1]      ; transmitter on, drive J
+bit:    out l0 tsr [2]
+        jmp txavail bit
+        set l0=0 l1=0 [7]           ; SE0 for two bit times
+        set l0=1 l1=0 [3]           ; J for one
+        set l2=0
+.wrap

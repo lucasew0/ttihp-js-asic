@@ -1,0 +1,9 @@
+; SPI target
+; Tested by test_spi_target in verify/cores/test_cores.py
+; Engine 0, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x4 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0xc88 CODE=0x0 LANECFG=0x8000 LANEIN0=0x1110 LANEIN1=0x0 SSCFG=0x0
+bit:    out l3 tsr              ; MISO changes while SCK is low
+        wait rise l0
+        in l1
+        wait fall l0
+        jmp bit

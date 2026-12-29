@@ -1,0 +1,7 @@
+# PS/2 host: takes keys, sends commands
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: 0608 0300 a00a 6040 2080 1116 2000 0003 8710 c770 c770 c000 8120 8111 a009 2000 4040 2080 010f 2000 6040 2080 c010 0000
+8001: 0000 0017 012c 0000 030a 0000 0011 0100 0000 0000
+8082: 0010
+8083: 0011
+8080: 0001

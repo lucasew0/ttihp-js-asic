@@ -1,0 +1,21 @@
+; Loft bus, engine 1: the sender. One tick is 15 clocks (0.25 us), 8 ticks are a bit.
+.wrap_target
+        pull block
+        nop [7]                 ; the answer begins 8 to 12 us after the last fall of the request
+        nop [7]
+        nop [3]
+        crcinit tx
+        ld x 15
+        ld y 6
+        out l0 0 [7]            ; mark: 2.5 us low
+        out l0 0 [1]
+        out l0 1 [3]            ; 1 us high
+data:   out l0 0 [1]            ; 0.5 us low
+        out l0 tsr crc [2]      ; 0.75 us with the level of the bit
+        out l0 1 [1]            ; 0.75 us high, with the jmp
+        jmp x-- data
+check:  out l0 0 [1]
+        out l0 sum [2]
+        out l0 1 [1]
+        jmp y-- check
+.wrap

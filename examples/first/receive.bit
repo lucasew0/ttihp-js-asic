@@ -1,0 +1,6 @@
+; The other end of the same wire, on another engine. One tick is 0.5 us.
+.wrap_target
+        wait fall l0 resync     ; the bit begins here, and so does the clock of this engine
+        nop [1]
+        in l0                   ; 1.5 us later, in the middle: high is a 1. Full words go to the queue by themselves
+.wrap

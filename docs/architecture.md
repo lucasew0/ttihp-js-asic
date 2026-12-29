@@ -1,6 +1,7 @@
-# BRAAVOS: dual-plane protocol emulator (architecture spec, v0.1)
+# BRAAVOS: how each part behaves
 
-Status: draft for review. Target: Tiny Tapeout ttihp27a, IHP SG13CMOS5L, 8x4 tiles, 60 MHz.
+The reference. For the idea in ten minutes read the [write-up](writeup.md) first; every bit is in [registers.md](registers.md).
+Tiny Tapeout ttihp27a, IHP SG13CMOS5L, 8x4 tiles, 60 MHz.
 
 ## 1. Idea in one paragraph
 
@@ -43,7 +44,7 @@ uo[5:0]), and every output pin picks which engine/lane drives it. Loopback lets 
 controller and target of a protocol against each other with no external wiring.
 
 External Pmod: series resistors only for push-pull lines; pull-ups (and 3.3 V tolerant
-level shifting) for open-drain buses (I2C, 1-Wire); a CAN transceiver for real CAN; a
+level shifting) for open-drain buses (such as I2C); a CAN transceiver for real CAN; a
 USB LS transceiver or resistor network for USB.
 
 ## 3. Reset and volatility
@@ -77,12 +78,12 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
 | op | name | arg | meaning |
 |---|---|---|---|
 | 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 late (data came for an OUT that had been waiting; asking clears it), 12 a received checksum bit was wrong | branch |
-| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; an edge that came before the WAIT does not count; `resync` restarts the tick: the instruction after it runs a whole tick later, or half a tick in half mode (4.5) |
 | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC; [0] with src 0: the next bit of the checksum instead of TSR | drive one bit time |
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC; [0] compare with the next bit of the checksum instead of storing | sample one bit into RSR, evaluate reflex table |
 | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
 | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
-| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP, 8 KEEP and 9 UNDO the message (a0 tx, a1 rx; section 6) |
+| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx: the bits and the count of a word that has begun), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP, 8 KEEP and 9 UNDO the message (a0 tx, a1 rx; section 6) |
 | 7 | (reserved, NOP) | | |
 
 ### 4.2 Line coding (zero-cycle stream modifiers)
@@ -127,7 +128,7 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 - Whole mode (default): the edge loads a whole tick, for programs with two or more ticks per
   bit. An edge just before a tick postpones that tick, so such programs need divider settings
-  that keep edges away from ticks.
+  that keep edges away from ticks. If you can't tell, use `WAIT ... resync` once in every bit instead; it has no such trap.
 - Half mode (SSCFG bit 3): the edge loads half a tick, for programs with one tick per sample.
   They then sample halfway between edges. An edge on the clock of a tick counts as late: that
   tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
@@ -164,7 +165,7 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 ## 6. Byte-engine
 
-16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle: 5 clocks for a
+16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N (LD and IN set Z and N too), multi-cycle: 5 clocks for a
 plain instruction. With fetch ahead on (GCTRL bit 11) a plain instruction takes about 1.3 clocks, a read 4 to 5, a write 2
 and a taken branch about 5. Two writes to a CRC unit's FEED can then come closer together than the 8 clocks that a byte
 needs, so wait or read its busy bit. An instruction that the host or the feeder overwrites while it
@@ -186,7 +187,7 @@ With HOLD the first two feeder channels treat **a message as something that happ
 ring) remember in KEPT where the last good message ended. After a good message the engine says `keep`, and KEPT moves past it. After a bad or a refused one
 it says `undo`: its queue is emptied and the channel goes back to KEPT, so a damaged message leaves nothing behind and a refused one is sent again,
 without the byte-engine. Words that were fetched ahead for the next message are no obstacle. A message must be shorter than the ring. DONE of
-channel 0 only says that the last word has left the memory; let the program raise IRQ after `keep`. Without HOLD, `undo` just empties the queues. Programs: `verify/undo/`.
+channel 0 only says that the last word has left the memory; let the program raise IRQ after `keep`. Without HOLD, `undo rx` empties the queue of received words and forgets the bits of a word that has begun, and `undo tx` does the same for sending; neither touches the other direction or a checksum. Programs: `verify/undo/`.
 The principle is old: AT&T's PROVE chip kept a channel's new state apart until its packet proved valid (Krishnakumar and others, IEEE
 Transactions on Communications 42(8), 1994).
 
@@ -206,8 +207,8 @@ Feeder, lookups, HOLD, guards, twins and fetch ahead are off after reset.
 | 8 | B cond, off8 | eq ne cs cc mi pl always |
 | 9 | JAL rd, addr9 | |
 | 10 | JR rs | |
-| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer |
-| 12 | CMPI rd, imm8 | flags only |
+| 11 | WAITEV mask8 | sleep until one of these is true, and go on at once if one already is ([bits](registers.md)): RX data (per engine), TX space, mailbox, reflex IRQ, timer |
+| 12 | CMPI rd, imm8 | flags only; imm8 is 0 to 255 |
 | 13 | ANDI rd, imm8 | |
 | 14 | SHI rd, imm | shift by constant |
 | 15 | HALT / NOP | |
@@ -246,35 +247,11 @@ words until the program is loaded. Only pins of the original belong in PINSEL.
 Not covered: what the two share (host port, bus, byte-engine and SRAM, CRC units, input synchronisers, PINSEL), and TWIN itself.
 The flops at the pins stand behind the comparison: one that is turned over is right again after the next edge.
 
-## 8. Area estimate
+## 8. Size
 
-First Yosys + ABC mapping to the sg13cmos5l typical library (Dec 18): about 441K um2
-including the 45K um2 SRAM, so about 44% of the ~1.0 mm2 die (CRC units 15K um2 each
-after making the byte feed bit-serial). Bit-engines
-40K um2 each, bit-program bank and top glue ~110K um2, byte-engine 27K um2. Still to
-check in place and route: clock tree, buffering, routing congestion.
-
-Dec 22, after place and route at 60 MHz with four 32x16 latch stores (2048 latches in place
-of the 64x16 flop bank): 53% utilization including the SRAM.
-
-Original estimate, with the 64x16 shared bank:
-
-| Block | Flops | Cells (rough) |
-|---|---|---|
-| Bit-program bank 64x16 + 4 read ports | 1024 | 4.5K |
-| 4 bit-engines | 4 x 300 | 6K |
-| FIFOs, mailbox | 576 | 1.8K |
-| 2 CRC units | 200 | 0.8K |
-| Byte-engine core | 180 | 2.5K |
-| Host port, CSR bus, crossbar | 200 | 1.5K |
-| **Total** | **~3.4K** | **~17K of ~32K** |
-
-The SRAM macro is 236.8 x 191.3 um (about 4.5 % of the area).
+8x4 tiles of Tiny Tapeout, 1.72 x 0.71 mm, about two thirds full. The SRAM macro is 236.8 x 191.3 um, 3.7 % of it. The four program stores are made of 2,048 latches, which are smaller
+than flops. The state of the finished layout is in the [README](../README.md#state-of-the-layout).
 
 ## 9. Verification
 
-cocotb on Icarus (RTL and gate level), reusing the SPI and I2C wire checkers from the
-`codex/bus-protocol-checker` branch as scoreboards; a Python golden model of both ISAs for
-constrained-random differential testing; SymbiYosys properties (OD never drives 1, FIFOs
-never overflow or reorder, reflex fires within one tick, stuff replay preserves data);
-gate-level simulation with the IHP SRAM model.
+See [`verify/README.md`](../verify/README.md) and [`test/README.md`](../test/README.md).

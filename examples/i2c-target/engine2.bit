@@ -1,0 +1,27 @@
+; I2C target that acknowledges its own address and no other
+; Tested by test_i2c_target_reflex_ack in test/test.py
+; Engine 2, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x16 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0x988 CODE=0x0 LANECFG=0x10 LANEIN0=0x1 LANEIN1=0x0 SSCFG=0x0
+idle:   wait fall l1
+        jmp !pin l0 idle        ; START only if SCL is high: other targets' data falls while it is low
+        clr reflex rx
+        ld x 7
+abit:   wait rise l0            ; sample on SCL rising
+        in l1
+        wait fall l0
+        jmp x-- abit
+        out l1 reflex           ; ACK only if the reflex table matched our address
+        wait rise l0
+        wait fall l0
+        out l1 1                ; release SDA
+        jmp !reflex idle        ; not for us
+        ld x 7
+dbit:   wait rise l0
+        in l1
+        wait fall l0
+        jmp x-- dbit
+        out l1 0                ; ACK the data byte
+        wait rise l0
+        wait fall l0
+        out l1 1
+        jmp idle

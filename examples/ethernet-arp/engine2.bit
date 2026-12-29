@@ -1,0 +1,10 @@
+; 10BASE-T: a station that answers ARP requests for its address
+; Tested by test_eth_arp_station in test/test_eth10.py
+; Engine 2, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x3 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0x780 CODE=0x0 LANECFG=0x8 LANEIN0=0x0 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+        wait txavail
+half:   out l0 tsr [1]
+        jmp txavail half
+        set l0=0
+.wrap

@@ -1,0 +1,18 @@
+; CAN 2.0: writes down every bit of every frame
+; Tested by test_can_listen in test/test_can.py
+; Engine 0, one tick is 29.0117 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x205 DIV_INT=0x1d DIV_FRAC=0x3 SHIFT=0x908 CODE=0x840 LANECFG=0x0 LANEIN0=0x10 LANEIN1=0x0 SSCFG=0x0
+        ld x 6
+start:  wait fall l0 resync         ; SOF
+.wrap_target
+bit:    nop
+        in l0
+        jmp pin l0 one
+        ld x 6                      ; dominant: start counting again
+.wrap
+one:    jmp x-- bit
+        ld y rxcnt                  ; end of frame: how many bits are in the last word
+        push block
+        irq
+        ld x 6
+        jmp start

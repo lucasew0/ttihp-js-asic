@@ -1,0 +1,10 @@
+; JTAG: writes down every clock
+; Tested by test_jtag_listen in test/test_jtag.py
+; Engine 0, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x3 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0xbf8 CODE=0x0 LANECFG=0x0 LANEIN0=0x1110 LANEIN1=0x1312 SSCFG=0x0
+.wrap_target
+        wait rise l0
+        in l1
+        in l2
+        in l3
+.wrap

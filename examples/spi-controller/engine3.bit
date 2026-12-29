@@ -1,0 +1,15 @@
+; SPI controller
+; Tested by test_spi_controller_mode0 in test/test.py
+; Engine 3, one tick is 4 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x108 DIV_INT=0x4 DIV_FRAC=0x0 SHIFT=0x888 CODE=0x0 LANECFG=0x8088 LANEIN0=0x0 LANEIN1=0x10 SSCFG=0x0
+        set l0=0 l3=1           ; SCK idles low (mode 0), CS high
+.wrap_target
+        pull block
+        set l3=0                ; CS low
+        ld x 7
+bit:    out l1 tsr side 0 [1]   ; SCK low, shift MOSI out
+        in l2 side 1            ; SCK high, sample MISO
+        jmp x-- bit
+        set l0=0 [1]
+        set l3=1                ; CS high
+.wrap

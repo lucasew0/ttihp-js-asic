@@ -1,0 +1,171 @@
+; CAN 2.0: a car's engine controller that acknowledges and answers
+; Tested by test_can_node_emulates_an_ecu in test/test_can.py
+S11 = 0x1
+S8 = 0x2
+S4 = 0x3
+S16 = 0x4
+S15 = 0x5
+S1 = 0x6
+LOGEND = 0x7
+PENDING = 0x8
+FIRST = 0x9
+LOG = 0x100
+REQUEST = 0x98
+ANSWER1 = 0xa4
+ANSWER4 = 0xa7
+LEFT = 0x3
+RX_CTRL  = 0x00
+RX_SHIFT = 0x05
+RX_STAT  = 0x0B
+RX_FIFO  = 0x0D
+RX_FLAG  = 0x0E
+IDL_FLAG = 0x2E
+ACK_FLAG = 0x4E
+TX_CTRL  = 0x60
+TX_STAT  = 0x6B
+TX_FIFO  = 0x6C
+TX_FLAG  = 0x6E
+CRC      = 0x95
+        li   r4, LOG
+; ---- between frames: get the receiver ready
+arm:    ldi  r1, 0
+        out  r1, RX_CTRL
+        in   r2, RX_FIFO
+        in   r2, RX_FIFO
+        in   r2, RX_FIFO
+        in   r2, RX_FIFO
+        out  r1, CRC
+        ld   r1, [r0+S11]
+        out  r1, RX_SHIFT
+        ldi  r1, 15
+        out  r1, RX_FLAG
+        out  r1, IDL_FLAG
+        out  r1, TX_FLAG
+        ldi  r1, 3
+        out  r1, RX_CTRL
+        ld   r5, [r0+S1]
+        ldi  r6, 0
+        lui  r6, 1                  ; doorbell on
+        mov  r7, r4                 ; start of this record
+        ld   r1, [r0+PENDING]
+        beq  hear
+        li   r5, ANSWER1            ; our own frame is about to begin: three more words for it
+        ldi  r3, 3
+s0:     ld   r1, [r5]
+        out  r1, TX_FIFO
+        addi r5, r5, 1
+        addi r3, r3, -1
+        bne  s0
+        ld   r5, [r0+S1]
+; ---- header: SOF and 10 identifier bits; then the last one, RTR, IDE, r0, DLC
+hear:   waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        ld   r2, [r0+S8]
+        out  r2, RX_SHIFT
+        waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4+1]
+        addi r4, r4, 2
+        mov  r2, r1
+        andi r2, 0x20
+        beq  std
+        ld   r2, [r0+S4]            ; extended: 20 more bits, the last 7 again RTR, r1, r0, DLC
+        out  r2, RX_SHIFT
+        waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        ld   r2, [r0+S16]
+        out  r2, RX_SHIFT
+        waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4+1]
+        addi r4, r4, 2
+        ld   r2, [r0+S8]
+        out  r2, RX_SHIFT
+std:    ld   r2, [r0+PENDING]
+        beq  theirs
+        in   r2, TX_STAT            ; by now it is decided whose frame this is
+        andi r2, 0x02
+        beq  ours
+theirs: mov  r3, r1                 ; also if it has beaten ours: then we are a receiver like any other
+        andi r3, 15
+        cmpi r3, 8
+        bmi  len
+        ldi  r3, 8
+len:    andi r1, 0x40
+        bne  crc                    ; remote frame: no data
+        cmpi r3, 0
+        beq  crc
+data:   waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        addi r4, r4, 1
+        addi r3, r3, -1
+        bne  data
+; ---- the CRC in one word, then the delimiter in a word of its own
+crc:    ld   r2, [r0+S15]
+        out  r2, RX_SHIFT
+        waitev 0x01
+        out  r5, RX_SHIFT
+        in   r1, CRC                ; 0 if all is well
+        bne  bad
+        in   r1, RX_STAT
+        andi r1, 0x04               ; stuff error
+        bne  bad
+        in   r1, RX_FIFO
+        waitev 0x01
+        out  r6, ACK_FLAG
+        shli r6, 1                  ; doorbell off
+        st   r4, [r0+LOGEND]
+        out  r6, ACK_FLAG
+; ---- is it the request we answer?
+        li   r5, REQUEST
+m1:     ld   r1, [r5]
+        beq  match
+        ld   r2, [r7]
+        sub  r1, r2
+        bne  idle
+        addi r5, r5, 1
+        addi r7, r7, 1
+        b    m1
+match:  ldi  r1, 1
+        st   r1, [r0+PENDING]
+        b    idle
+bad:    mov  r4, r7                 ; forget it, and stay silent in the ACK slot
+idle:   waitev 0x40                 ; end of frame: seven recessive bits. Ours begins with at least five more
+        ldi  r1, 15
+        out  r1, IDL_FLAG
+        out  r1, TX_FLAG
+        ld   r1, [r0+PENDING]
+        beq  arm
+; ---- send the answer; if it does not get through, try again after the next frame. The receiver listens to it too
+        ldi  r1, 3
+        out  r1, TX_CTRL
+        ld   r1, [r0+FIRST]
+        out  r1, TX_FIFO
+        b    arm
+ours:   mov  r4, r7                 ; our own frame does not go into the log
+        li   r5, ANSWER4
+        ldi  r3, LEFT
+        cmpi r3, 0
+        beq  s3
+s2:     in   r1, TX_STAT
+        andi r1, 0x40
+        bne  s2
+        ld   r1, [r5]
+        out  r1, TX_FIFO
+        addi r5, r5, 1
+        addi r3, r3, -1
+        bne  s2
+s3:     in   r1, TX_STAT
+        andi r1, 0x10
+        bne  s3
+        in   r1, TX_STAT
+        ldi  r2, 15                 ; the sender's interrupt wakes us like the one at the end of the frame, for which we still have to wait
+        out  r2, TX_FLAG
+        andi r1, 0x0A
+        cmpi r1, 0x0A               ; sent and acknowledged
+        bne  idle
+        st   r0, [r0+PENDING]
+        b    idle

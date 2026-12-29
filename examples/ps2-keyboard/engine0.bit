@@ -1,0 +1,37 @@
+; PS/2 keyboard with its commands
+; Tested by test_ps2_keyboard in test/test_ps2.py
+; Engine 0, one tick is 240 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x1e DIV_INT=0xf0 DIV_FRAC=0x0 SHIFT=0x30b CODE=0x0 LANECFG=0x11 LANEIN0=0x100 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+idle:   clr rx
+        ld x 4
+free:   jmp !pin l0 idle            ; the host stops the clock
+        jmp !pin l1 recv            ; clock free, data low: the host wants to send
+        jmp x-- free
+        jmp !txavail idle
+        pull
+        ld x 10
+sbit:   out l1 tsr [1]
+        jmp !pin l0 abort
+        set l0=0 [7]
+        set l0=1 [3]
+        jmp x-- sbit
+sent:   push
+        jmp idle
+abort:  set l1=1
+        irq
+        jmp sent
+recv:   ld x 9
+rbit:   set l0=0 [7]
+        set l0=1 [3]
+        in l1 [1]
+        jmp !pin l0 idle            ; the host has given up
+        jmp x-- rbit
+        in l0                       ; a one, so that the word is never zero
+        set l1=0 [1]                ; acknowledge
+        set l0=0 [7]
+        set l0=1 [1]
+        set l1=1
+        pull
+        push
+.wrap

@@ -1,0 +1,11 @@
+; JTAG probe
+; Tested by test_jtag_probe in test/test_jtag.py
+; Engine 0, one tick is 5 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x6 DIV_INT=0x5 DIV_FRAC=0x0 SHIFT=0xf80 CODE=0x0 LANECFG=0x888 LANEIN0=0x0 LANEIN1=0x1300 SSCFG=0x0
+        wait txavail
+bit:    out l1 tsr side 0           ; TCK low
+        out l2 tsr
+        in l3 side 1                ; TCK high; TDO is read as it was before the edge
+        jmp txavail bit
+        set l0=0
+        halt

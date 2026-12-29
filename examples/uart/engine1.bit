@@ -1,0 +1,11 @@
+; UART, sending on one engine and receiving on another
+; Tested by test_uart_loopback in test/test.py
+; Engine 1, one tick is 8 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x4 DIV_INT=0x8 DIV_FRAC=0x0 SHIFT=0xb88 CODE=0x0 LANECFG=0x0 LANEIN0=0x8 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+start:  wait fall l0 resync  ; next tick is the middle of the start bit
+        jmp pin l0 start     ; glitch: line is high again
+        ld x 7
+bit:    in l0                ; middle of each data bit
+        jmp x-- bit
+.wrap

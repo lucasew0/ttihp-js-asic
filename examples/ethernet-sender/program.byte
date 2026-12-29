@@ -1,0 +1,21 @@
+; 10BASE-T: sends frames from its memory
+; Tested by test_eth_send in test/test_eth10.py
+DATA = 0x20
+PAIRS = 0x25
+TX_STAT = 0x4B
+TX_FIFO = 0x4C
+        li   r4, DATA
+        li   r2, PAIRS
+pair:   in   r1, TX_STAT            ; room for two words?
+        shri r1, 8
+        andi r1, 7
+        cmpi r1, 3
+        bpl  pair
+        ld   r1, [r4]
+        out  r1, TX_FIFO
+        ld   r1, [r4+1]
+        out  r1, TX_FIFO
+        addi r4, r4, 2
+        addi r2, r2, -1
+        bne  pair
+        halt

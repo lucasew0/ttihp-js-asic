@@ -1,0 +1,23 @@
+; Low-speed USB: writes down every packet
+; Tested by test_usb_listen in test/test_usb_ls.py
+LOG = 0x40
+RX_FIFO = 0x0D
+RX_CTRL = 0x00
+RX_STAT = 0x0B
+EOP_FIFO = 0x2D
+        li   r1, LOG
+        ldi  r6, 3
+        li   r5, 0x8000             ; end-of-packet mark
+loop:   waitev 0x03
+        in   r2, RX_STAT
+        andi r2, 0x20
+        beq  eop
+        in   r3, RX_FIFO
+        st   r3, [r1]
+        addi r1, r1, 1
+        b    loop
+eop:    in   r3, EOP_FIFO
+        out  r6, RX_CTRL            ; restart the receiver for the next packet
+        st   r5, [r1]
+        addi r1, r1, 1
+        b    loop

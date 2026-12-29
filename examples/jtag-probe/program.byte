@@ -1,0 +1,29 @@
+; JTAG probe
+; Tested by test_jtag_probe in test/test_jtag.py
+DATA = 0x40
+RESULT = 0x50
+COUNT = 0x10
+STAT = 0x0B
+        li   r4, DATA
+        li   r5, RESULT
+        ldi  r2, COUNT
+        ldi  r3, COUNT
+loop:   in   r1, STAT
+        mov  r6, r1
+        andi r1, 0x20
+        beq  put
+        in   r1, 0x0D
+        st   r1, [r5]
+        addi r5, r5, 1
+        addi r3, r3, -1
+        beq  done
+put:    cmpi r2, 0
+        beq  loop
+        andi r6, 0x40
+        bne  loop
+        ld   r1, [r4]
+        out  r1, 0x0C
+        addi r4, r4, 1
+        addi r2, r2, -1
+        b    loop
+done:   halt

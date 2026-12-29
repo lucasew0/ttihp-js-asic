@@ -1,0 +1,58 @@
+; The sensor behind the wire: address, eight registers, and when to keep quiet.
+
+STAT = 0x0B
+TX   = 0x0C
+RX   = 0x0D
+FLAG = 0x0E
+SUM  = 0x95                         ; remainder of the message that came in
+        b    top
+regs:   .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+new:    out  r1, FLAG               ; a mark: forget what came before it
+drain:  in   r1, STAT
+        andi r1, 0x20
+        beq  top
+        in   r1, RX
+        b    drain
+top:    waitev 0x41                 ; a mark, or received words
+        in   r2, STAT
+        mov  r1, r2
+        andi r1, 8
+        bne  new
+        shri r2, 12
+        andi r2, 3
+        beq  top                    ; not both words yet
+        in   r1, RX                 ; the request
+        in   r2, RX                 ; its check bits, already in SUM
+        in   r2, SUM
+        cmpi r2, 0
+        bne  quiet                  ; damaged
+        mov  r2, r1
+        shri r2, 12
+        cmpi r2, ADDRESS
+        bne  quiet                  ; for somebody else
+        mov  r3, r1
+        shri r3, 8
+        mov  r4, r3
+        andi r3, 7
+        addi r3, r3, regs
+        ld   r2, [r3]
+        andi r4, 8
+        beq  answer                 ; only a read
+        shri r2, 8
+        addi r2, r2, 1
+        shli r2, 8
+        andi r1, 0xFF
+        or   r2, r1
+        st   r2, [r3]
+answer: ldi  r1, 25                 ; the page wants 8 to 12 us of silence first
+rest:   addi r1, r1, -1
+        bne  rest
+        out  r2, TX
+quiet:  b    top

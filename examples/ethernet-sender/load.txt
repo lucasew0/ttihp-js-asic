@@ -1,0 +1,9 @@
+# 10BASE-T: sends frames from its memory
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4040: 2082 4100 0601 8010
+8041: 0000 0003 0001 0000 0780 0000 0008 0000 0000 0000
+804f: 0000
+808a: 0018
+0000: 2820 3800 2425 3400 624b e218 d207 c203 86fb 4300 724c 4301 724c 1902 14bf 82f4 f001
+0020: 0000 cc00 cccc cccc cccc cccc cccc cccc cccc 2b4c cab5 d334 b352 d4cc b332 d554 4cb4 52ab d32d b4b2 ccac 2ad2 aaab aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa b4aa 2b2a 2d53 ab2b 7eac
+8080: 0104

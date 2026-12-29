@@ -1,0 +1,9 @@
+# Low-speed USB: writes down every packet
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: 2041 6030
+8001: 0000 0101 0028 0000 0b88 0ad4 0000 1110 0000 0008
+4020: 2000 0340 0300 c370 0340 0300 c010 a01e 0300 0108 c020 c010 2080
+8021: 0000 000c 0003 0000 0388 0000 0000 1110 0000 0000
+0040: dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead dead
+0000: 2240 3200 2c03 2a00 3a80 b003 640b d420 8104 660d 5640 1241 80f8 662d 7c00 5a40 1241 80f3
+8080: 0103

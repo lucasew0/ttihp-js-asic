@@ -1,6 +1,9 @@
-"""The DE10-Lite design as a whole: the sensor is found, tilt moves the dot, sigrok reads the bus."""
+"""The DE10-Lite design as a whole: the sensor is found, tilt moves the dot, sigrok reads the bus; and the counting demo counts."""
 
+import importlib.util
 import os
+
+import pytest
 
 from design import SRC
 from lib.board import ROOT  # noqa: F401
@@ -12,21 +15,32 @@ FPGA = os.path.join(HERE, "..", "..", "fpga", "de10_lite")
 DIGITS = {0x3F: 0, 0x06: 1, 0x5B: 2, 0x4F: 3, 0x66: 4, 0x6D: 5, 0x7D: 6, 0x07: 7, 0x7F: 8, 0x6F: 9, 0x77: 10, 0x7C: 11, 0x39: 12, 0x5E: 13, 0x79: 14, 0x71: 15}
 
 
+spec = importlib.util.spec_from_file_location("board_build", os.path.join(FPGA, "build.py"))
+build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build)
+FIRST = len(build.bytes_of(build.transfers()))
+
+
+def board(folder):
+    """The design with the boot.hex of this folder"""
+    files = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_fifo.v", "braavos_byte_engine.v",
+                                            "braavos_crc.v", "braavos_host_spi.v", "braavos_feeder.v")]
+    files += [os.path.join(FPGA, f) for f in ("de10_lite.v", "loader.v", "loft_judge.v", "fpga_cells.v")] + [os.path.join(HERE, "board.v")]
+    n = len(open(os.path.join(folder, "boot.hex")).read().split())
+    here = os.getcwd()
+    os.chdir(folder)                                            # boot.hex is read when the model starts
+    try:
+        return Sim(files, "bench_board", (f"BOOT_LENGTH={n}", f"BOOT_SECOND={FIRST}"))
+    finally:
+        os.chdir(here)
+
+
 class Wires:
     waves = {}
 
 
 def test_tilt():
-    files = [os.path.join(SRC, f) for f in ("project.v", "braavos_bit_engine.v", "braavos_halfedge.v", "braavos_fifo.v", "braavos_byte_engine.v",
-                                            "braavos_crc.v", "braavos_host_spi.v")]
-    files += [os.path.join(FPGA, f) for f in ("de10_lite.v", "loader.v", "fpga_cells.v")] + [os.path.join(HERE, "board.v")]
-    n = len(open(os.path.join(FPGA, "boot.hex")).read().split())
-    here = os.getcwd()
-    os.chdir(FPGA)                                              # boot.hex is read when the model starts
-    try:
-        s = Sim(files, "bench_board", (f"BOOT_LENGTH={n}",))
-    finally:
-        os.chdir(here)
+    s = board(FPGA)
     s.key, s.sw = 3, 0
     names, last = ("clk", "mosi", "miso", "cs"), None
     b, t = Wires(), 0
@@ -67,3 +81,49 @@ def test_tilt():
     assert 0xE5 in seen and 0x31 in seen and 0x2D in seen, seen
     rises = [a[0] for a in b.waves["clk"] if a[1]]
     assert min(q - p for p, q in zip(rises, rises[1:])) >= 200, "faster than the sensor's 5 MHz"
+
+
+def shown(s, wrong):
+    """What the six digits say: thousands of right exchanges, or the wrong ones"""
+    s.sw = 0x100 | wrong
+    s.settle()
+    return int("".join(str(DIGITS[~h & 0x7F]) for h in (s.hex5, s.hex4, s.hex3, s.hex2, s.hex1, s.hex0)))
+
+
+def test_counting():
+    s = board(FPGA)
+    s.key, s.sw, s.ax, s.ay = 3, 0x100, 0, 0
+    clocks = 100
+    s.clocks(clocks)                                            # until the switch is seen
+    while shown(s, 0) < 1 and clocks < 12_000_000:              # 50 clocks are 1 us
+        s.clocks(100_000)
+        clocks += 100_000
+        assert shown(s, 1) == 0, f"a wrong exchange in the first {clocks} clocks"
+    assert shown(s, 0) == 1 and s.led >> 9 == 1                 # a thousand, all of them right
+    s.key = 1                                                   # KEY1 cuts the wire
+    s.clocks(200_000)
+    assert shown(s, 1) > 5 and s.led >> 9 == 0
+    s.key = 3
+    s.clocks(20_000)
+    before = shown(s, 1)
+    s.sw = 0                                                    # moving SW8 starts everything anew
+    s.clocks(100)
+    s.sw = 0x100
+    s.clocks(1_000_000)
+    assert before and shown(s, 1) == 0 and s.led >> 9 == 1
+
+
+def mistakes():
+    loft = importlib.util.spec_from_file_location("loft_demo", os.path.join(FPGA, "../../demos/1-spec-to-wire/run.py"))
+    module = importlib.util.module_from_spec(loft)
+    loft.loader.exec_module(module)
+    return {k: v for k, v in module.MISTAKES.items() if "ldi  r1, 25" in v.get("code", "ldi  r1, 25") and not {"tick", "lane"} & set(v)}
+
+
+@pytest.mark.parametrize("name", mistakes())
+def test_counting_notices(name, tmp_path):
+    (tmp_path / "boot.hex").write_text("".join(f"{b:03x}\n" for b in build.bytes_of(build.transfers()) + build.bytes_of(build.counting(**mistakes()[name]))))
+    s = board(tmp_path)
+    s.key, s.sw, s.ax, s.ay = 3, 0x100, 0, 0
+    s.clocks(2_000_000)
+    assert shown(s, 1) > 0, "nothing noticed"

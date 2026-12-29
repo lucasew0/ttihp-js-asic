@@ -1,0 +1,41 @@
+; Loft bus: the sensor. Eight registers of 16 bits.
+ADDRESS = 5
+E0_RXFIFO = 0x0D
+E0_FLAGS  = 0x0E
+E1_TXFIFO = 0x2C
+CRC0      = 0x95
+        li   r6, regs
+        ldi  r7, 8
+loop:   waitev 0x40             ; engine 0 has heard 23 bits after a mark
+        out  r7, E0_FLAGS       ; clear its IRQ flag
+        in   r1, E0_RXFIFO
+        in   r2, CRC0
+        bne  loop               ; damaged, or an answer
+        mov  r3, r1
+        shri r3, 12
+        cmpi r3, ADDRESS
+        bne  loop
+        mov  r3, r1
+        shri r3, 8
+        mov  r5, r3
+        andi r3, 7
+        add  r3, r6             ; where the register is
+        ld   r4, [r3]
+        andi r5, 8
+        beq  answer
+        shri r4, 8              ; a write: count in the high byte, value in the low one
+        addi r4, r4, 1
+        shli r4, 8
+        andi r1, 0xFF
+        or   r4, r1
+        st   r4, [r3]
+answer: out  r4, E1_TXFIFO
+        b    loop
+regs:   .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0

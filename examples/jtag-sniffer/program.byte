@@ -1,0 +1,9 @@
+; JTAG: writes down every clock
+; Tested by test_jtag_listen in test/test_jtag.py
+LOG = 0x20
+        li   r4, LOG
+loop:   waitev 0x01
+        in   r1, 0x0D
+        st   r1, [r4]
+        addi r4, r4, 1
+        b    loop

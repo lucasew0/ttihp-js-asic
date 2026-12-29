@@ -1,0 +1,5 @@
+# PS/2: writes down both directions
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: c038 2001 0340 6040 a009 b020 0309 0206 0000 b020 130d 020a 0000 6040 0105
+8001: 0000 000e 003c 0000 0bbb 0000 0011 0100 0000 0000
+8080: 0001

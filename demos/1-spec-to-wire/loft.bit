@@ -1,0 +1,40 @@
+; The Loft bus on one bit-engine. The numbers in brackets are the rules of SPEC.md.
+;
+; Settings that go with it, written once by transfers() in run.py:
+;   tick        15 clocks of 60 MHz = 0.25 us: all times of a bit (2) and of a mark (3) are whole ticks
+;   lane 0      the wire, on pin uio0, open drain: it pulls low or lets go, and never drives high (1)
+;   shift       16 bits a word, highest first (3), filled and emptied by itself; `push` hands over the 7 check bits
+;   checksum    7 bits, x^7 + x^3 + 1. Unit 0 checks requests and starts at 1111111, unit 1 makes answers and starts at 0101010 (4)
+
+.wrap_target
+idle:   jmp txavail speak           ; the byte-engine has an answer
+        jmp pin l0 idle
+        nop [5]                     ; the wire fell: a mark is still low after 1.6 us
+        jmp pin l0 idle
+start:  irq                         ; tell the byte-engine that a message begins
+        clr rx
+        crcinit rx tx
+        ld x 22                     ; 16 bits and 7 check bits
+bit:    wait fall l0 resync
+        nop [1]
+        in l0 crc                   ; 0.75 us after the fall: high is a 1
+        nop [1]
+        jmp !pin l0 start           ; 1.5 us after it: still low, so this is a new mark
+        jmp x-- bit
+        push
+        jmp idle                    ; listen on, whatever the byte-engine makes of it
+
+speak:  out l0 0 [7]                ; mark: 2.5 us low, 1 us high
+        nop [1]
+        out l0 1 [1]
+        ld x 15
+        ld y 6
+word:   out l0 0 [1]                ; every bit begins with 0.5 us low
+        out l0 tsr crc [2]          ; the bit itself for 0.75 us
+        out l0 1 [1]                ; and high for the rest
+        jmp x-- word
+check:  out l0 0 [1]
+        out l0 sum [2]              ; the same with the check bits, which the CRC unit has ready
+        out l0 1 [1]
+        jmp y-- check
+.wrap

@@ -1,0 +1,8 @@
+# SPI controller
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4060: 8098 c001 8080 a007 4940 7080 0104 8110 8088
+8061: 0000 0108 0004 0000 0888 0000 8088 0000 0010 0000
+808b: 001c
+808c: 001d
+808d: 001f
+8080: 0008

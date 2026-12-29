@@ -1,0 +1,167 @@
+; PS/2 keyboard with its commands
+; Tested by test_ps2_keyboard in test/test_ps2.py
+TEMP = 0x1
+SAVE = 0x2
+KEY = 0x3
+LAST = 0x4
+FIRST = 0x5
+OFF = 0x6
+BYTE = 0x7
+STATUS = 0x0B
+TX    = 0x0C
+RX    = 0x0D
+FLAGS = 0x0E
+MBOX  = 0xB0
+MSTAT = 0xB1
+begin:  st   r0, [r0+FIRST]
+        st   r0, [r0+OFF]
+        st   r0, [r0+KEY]
+        ldi  r1, 0xAA               ; self test passed
+        call send
+main:   waitev 0x21                 ; a command from the computer, or a key from our own host port
+        in   r1, STATUS
+        andi r1, 0x20
+        bne  cmd
+        in   r1, MSTAT
+        andi r1, 0x40
+        beq  main
+        in   r1, MBOX
+        ld   r2, [r0+OFF]
+        cmpi r2, 0
+        bne  main
+        ldi  r2, 1
+        shli r2, 8
+        or   r1, r2
+        st   r1, [r0+KEY]
+keys:   ld   r1, [r0+KEY]           ; a key that a command has held up goes after the answer
+        cmpi r1, 0
+        beq  main
+        andi r1, 0xFF
+        call send
+        st   r0, [r0+KEY]
+        b    main
+cmd:    in   r1, RX                 ; bits 0-7 data, 8 parity, 9 stop, 10 always 1
+work:   cmpi r1, 0
+        beq  keys
+        mov  r3, r1
+        shri r3, 8
+        andi r1, 0xFF
+        jal  r6, parity
+        ldi  r6, 6
+        or   r2, r6
+        sub  r3, r2                 ; stop bit 1 and the right parity?
+        bne  again
+        cmpi r1, 0xFE
+        beq  resend
+        ld   r5, [r0+FIRST]         ; set while a two-byte command waits for its second byte
+        st   r0, [r0+FIRST]
+        cmpi r5, 0
+        beq  fresh
+        mov  r2, r1
+        andi r2, 0x80
+        beq  second                 ; else the computer has changed its mind
+fresh:  cmpi r1, 0xEE
+        beq  answer                 ; echo
+        cmpi r1, 0xF2
+        beq  ident
+        cmpi r1, 0xFF
+        beq  restart
+        cmpi r1, 0xED               ; lamps, code set and repeat rate take a second byte
+        beq  first
+        cmpi r1, 0xF0
+        beq  first
+        cmpi r1, 0xF3
+        beq  first
+        bmi  again                  ; there is no such command
+        cmpi r1, 0xF4
+        beq  on
+        cmpi r1, 0xF5
+        bne  ok
+        st   r1, [r0+OFF]           ; no keys until the computer allows them again
+        st   r0, [r0+KEY]
+        b    ok
+on:     st   r0, [r0+OFF]
+        b    ok
+first:  st   r1, [r0+FIRST]
+        b    ok
+second: mov  r2, r5
+        shli r2, 8
+        or   r2, r1
+        out  r2, MBOX               ; tell our host port what the computer set
+        cmpi r5, 0xF0
+        bne  ok
+        cmpi r1, 0
+        bne  ok
+        ldi  r1, 0xFA               ; which code set?
+        call send
+        ldi  r1, 2
+        b    answer
+ok:     ldi  r1, 0xFA
+answer: call send
+        b    keys
+again:  ldi  r1, 0xFE               ; damaged or unknown: ask for it again
+        b    answer
+resend: ld   r1, [r0+LAST]
+        b    answer
+ident:  ldi  r1, 0xFA
+        call send
+        ldi  r1, 0xAB
+        call send
+        ldi  r1, 0x83
+        b    answer
+restart: ldi r1, 0xFA
+        call send
+        b    begin
+
+; send r1; again if the computer stopped the clock in the middle. A command that comes first is done instead
+send:   st   r1, [r0+BYTE]
+        jal  r6, parity
+        shli r2, 9
+        shli r1, 1
+        or   r1, r2
+        li   r2, 0x0400             ; stop bit
+        or   r1, r2
+        mov  r3, r1
+s1:     ldi  r2, 8
+        out  r2, FLAGS
+        in   r1, STATUS
+        andi r1, 0x20
+        bne  cmd
+        out  r3, TX
+        waitev 0x01
+        in   r1, RX
+        cmpi r1, 0
+        bne  s2                     ; not an empty word: a command came first
+        in   r2, FLAGS
+        andi r2, 8
+        bne  s1
+        ld   r1, [r0+BYTE]
+        cmpi r1, 0xFE               ; the computer never wants to hear our own "again" once more
+        beq  s3
+        st   r1, [r0+LAST]
+s3:     ret
+s2:     in   r2, STATUS             ; the engine has thrown our byte away
+        shri r2, 8
+        andi r2, 7
+        beq  work
+        waitev 0x01                 ; unless we queued it at the very end of the command: let it go out first
+        in   r2, RX
+        b    work
+
+; odd parity of the byte r1 in r2
+parity: mov  r2, r1
+        shri r2, 4
+        xor  r2, r1
+        st   r2, [r0+TEMP]
+        shri r2, 2
+        st   r3, [r0+SAVE]
+        ld   r3, [r0+TEMP]
+        xor  r2, r3
+        mov  r3, r2
+        shri r3, 1
+        xor  r2, r3
+        ldi  r3, 1
+        xor  r2, r3
+        andi r2, 1
+        ld   r3, [r0+SAVE]
+        jr   r6

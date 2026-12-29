@@ -1,0 +1,6 @@
+# Serial Wire Debug: writes down every clock
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: 2000 0345 0309 1342 0309 0308 0345 1302 60c0 6080 0000
+8001: 0000 0008 0001 0000 0b08 0000 4000 0010 1f1f 0000
+0000: 2820 3800 b001 620d 5300 1901 80fb
+8080: 0101

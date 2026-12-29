@@ -5,9 +5,9 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | Directory | What it does | Run (from `verify/`) | Time |
 |---|---|---|---|
 | `model/` | The whole chip as plain Python, block by block: a readable, executable specification | | |
-| `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 2 min |
+| `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 8 min |
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 6 min |
-| `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
+| `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 3 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `unseen/` | Finds pairs of situations in an engine that no test has met, lets a solver reach each one, and compares chip and model there | `python -m pytest unseen` | 1 min |
 | `fetchahead/` | Proves that the byte-engine that fetches ahead runs the instruction that stands in memory, with the effect the model says, whatever the clocks do | `python -m fetchahead` | 10 s |
@@ -19,8 +19,10 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `crowd/` | Many I2C devices played by one program, against a bus master that keeps and tests every time of the standard. With fetch ahead | `python -m pytest crowd`, `python crowd/study.py` | 1.5 min, 3 min |
 | `harmless/` | A proof that no signal on the wires can lead the programs of `crowd/` and `teach/` out of their own places | `python -m pytest harmless` | 0.5 min |
 | `radio/` | LoRa messages from an ordinary output pin, read by an independent LoRa receiver (gr-lora_sdr, see `radio/judge.py`). With fetch ahead; `RADIO_SLOW=1` without | `python -m pytest radio`, `python radio/study.py` | 3 min, 1 min |
+| `four/` | Four random made-up protocols at once, one on each engine, fed from memory while the host stays away; every edge judged, and compared with the same protocol alone | `python -m pytest four`, `python four/run.py` | 10 s, 2 min |
 | `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |
-| `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
+| `heldout/` | Protocols the chip was not designed for, all 45 of sigrok's list that read pins and were new to it, in the order of a hash; sigrok judges | `python -m pytest heldout`, `python heldout/table.py` | 2 min, 3 min |
+| `nottoday/` | A sensor that dies while it is read and that the chip brings back; the computer beside a sensor that never fails. Main program of demo 5 | `python nottoday/campaign.py` | see [the demo](../demos/5-not-today/README.md) |
 | `bet/` | Register devices whose answer begins at once, done by the byte-engine alone, to compare with `lookup/` (which uses its device) | | |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |
@@ -94,13 +96,13 @@ On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`, 1
 | Every pair of situations in an engine | 13 of 47 | 28 % |
 | `undo/` | 30 of 47 | 64 % |
 | `lookup/`, `twin/`, `feeder/` | 21, 21 and 23 of 47 | 45, 45 and 49 % |
-| Proofs | 46 of 47 | 98 % |
+| Proofs | 45 of 47 | 96 % |
 
 - **The one that everything let pass was a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
   model and proofs had left the half-clock pins out. The chip was right. `test/test_half_in.py` now tries it, and the model and the proofs
   now cover the half-clock inputs, from the pins to the engine. Of 60 further breaks in and around the half-clock logic they and `half/` refuse all;
   the two half-clock test files alone let 27 pass.
-- In the run the proofs caught 45. One break in a copied flop is refused by a proof that the run had not been told to use for that file
+- One of the two breaks that got past the proofs in this run, in a copied flop, is refused by a proof that the run had not been told to use for that file
   ("an engine's copies of its pins agree"); the list in `mutate/braavos.toml` now names it.
 
 ## Using this for another chip

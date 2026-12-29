@@ -1,0 +1,13 @@
+; SWD target: a debug port that a probe identifies and powers up
+; Tested by test_swd_target in test/test_swd.py
+; Engine 1, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x6 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0x788 CODE=0x0 LANECFG=0x0 LANEIN0=0x10 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+top:    ld x 49
+one:    wait rise l0
+        jmp !pin l1 top
+        jmp x-- one
+more:   wait rise l0
+        jmp pin l1 more
+        push
+.wrap

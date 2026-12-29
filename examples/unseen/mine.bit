@@ -1,0 +1,26 @@
+; Loft bus, engine 0: the receiver. One tick is 5 clocks (1/12 us). Lane 0 is the wire, lane 1 the wire upside down.
+; A bit is read 50 clocks after the fall: high is a 1. If it is low, it is a 0 or a mark: 90 clocks after the fall a 0 is high again.
+.wrap_target
+hunt:   wait fall l0 resync
+        nop [7]
+        nop [7]
+        nop
+        jmp pin l0 hunt         ; tick 18: high, so an ordinary bit of a message that is not for reading
+mark:   undo rx                 ; a mark: whatever came before is void
+        clr rx
+        crcinit rx
+        ld x 22                 ; 23 bits
+bit:    wait fall l0 resync
+        nop [7]
+        nop
+        jmp pin l0 one          ; tick 10
+        nop [6]
+        jmp pin l0 zero         ; tick 18
+        jmp mark
+one:    in l0 crc
+next:   jmp x-- bit
+        irq                     ; 16 bits are in the queue, the checksum is 0 if all is well
+        jmp hunt
+zero:   in l1 crc               ; the wire is high again, so this lane reads 0
+        jmp next
+.wrap

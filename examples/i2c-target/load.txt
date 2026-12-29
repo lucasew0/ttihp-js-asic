@@ -1,0 +1,7 @@
+# I2C target that acknowledges its own address and no other
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4040: 2011 1300 c039 a007 2081 6040 2001 0104 4070 2081 2001 4060 1400 a007 2081 6040 2001 010e 4050 2081 2001 4060 0000
+8041: 0000 0016 0001 0000 0988 0000 0010 0001 0000 0000
+8050: fea0 0088
+8082: 0019
+8080: 0004

@@ -1,0 +1,268 @@
+; Low-speed USB: a mouse that a host enumerates
+; Tested by test_usb_device_enumerates in test/test_usb_ls.py
+ONES = 0x1
+SHIFT16 = 0x2
+CRC16_OK = 0x3
+ADDR = 0x4
+LIST = 0x5
+NEWADDR = 0x6
+REPORT = 0x7
+TOGGLE = 0x8
+CRC5_OK = 0x6
+BUF = 0x1cf
+BUF_LAST = 0x1da
+TABLE = 0x1ae
+NAK = 0xf3
+ACK = 0xf6
+EMPTY = 0x1db
+CONFIG = 0x108
+CONFIG0 = 0xfe
+CONFIG1 = 0x103
+RX_FIFO  = 0x0D
+RX_CTRL  = 0x00
+RX_STAT  = 0x0B
+EOP_FIFO = 0x2D
+EOP_FLAG = 0x2E
+TX_SHIFT = 0x45
+TX_STAT  = 0x4B
+TX_FIFO  = 0x4C
+CRC16    = 0x95                     ; CRC unit 0: data packets
+CRC5     = 0xA5                     ; CRC unit 1: tokens
+; r3 = what the last token to us was: 0 none, 1 IN, 2 OUT, 3 SETUP, -1 IN for endpoint 1    r4 = receive buffer pointer
+        ldi  r3, 0
+packet: call getb                   ; SYNC
+        cmpi r2, 0
+        beq  quiet
+        ld   r6, [r0+ONES]
+        ldi  r5, 0x1F
+        waitev 0x01                 ; PID
+        out  r6, CRC16              ; both CRCs start after the PID, before the next bit
+        out  r5, CRC5
+        in   r1, RX_FIFO
+        cmpi r1, 0x69
+        beq  t_in
+        cmpi r1, 0xE1
+        beq  t_out
+        cmpi r1, 0x2D
+        beq  t_setup
+        cmpi r1, 0xC3
+        beq  data
+        cmpi r1, 0x4B
+        beq  data
+        cmpi r1, 0xD2
+        beq  acked
+skip:   call getb                   ; ignore the rest, up to EOP
+        cmpi r2, 0
+        bne  skip
+        b    packet
+
+; ---- tokens: check CRC5, address and endpoint 0
+t_in:   ldi  r3, 1
+        b    token
+t_out:  ldi  r3, 2
+        b    token
+t_setup: ldi r3, 3
+token:  call getb
+        cmpi r2, 0
+        beq  other
+        mov  r5, r1
+        waitev 0x03                 ; second byte: take the CRC before a bit of the EOP spoils it
+        in   r4, CRC5
+        in   r2, RX_STAT
+        andi r2, 0x20
+        beq  other
+        in   r1, RX_FIFO
+        andi r1, 0x07
+        shli r1, 8
+        or   r5, r1
+        call getb                   ; must be EOP
+        cmpi r2, 0
+        bne  long
+        cmpi r4, CRC5_OK
+        bne  other
+        ld   r2, [r0+ADDR]
+        sub  r2, r5
+        bne  first
+        cmpi r3, 1
+        bne  packet                 ; OUT and SETUP: data follows
+        ld   r5, [r0+LIST]          ; IN: send the packet the list points to
+        ld   r5, [r5]
+        cmpi r5, 0
+        bne  answer
+        li   r5, NAK
+answer: jal  r6, send
+        b    skip                   ; our own packet comes back through the receiver: ignore it
+other:  ldi  r3, 0                  ; damaged or for another device
+        b    packet
+first:  ldi  r5, 0x80               ; endpoint 1: a report, if our host port has left one
+        add  r2, r5
+        bne  other
+        cmpi r3, 1
+        bne  other
+        ldi  r3, 0
+        addi r3, r3, -1
+        ld   r5, [r0+REPORT]
+        cmpi r5, 0
+        bne  answer
+        li   r5, NAK
+        b    answer
+
+; ---- the end of a packet that was not for us, or a bus reset: everything as after power-up
+quiet:  in   r1, EOP_FLAG
+        andi r1, 8
+        beq  packet
+        ldi  r1, 15
+        out  r1, EOP_FLAG
+        st   r0, [r0+ADDR]
+        st   r0, [r0+NEWADDR]
+        st   r0, [r0+TOGGLE]
+        ldi  r3, 0
+        ldi  r2, 0
+        jal  r6, configure
+        li   r1, EMPTY
+        st   r1, [r0+LIST]
+        b    packet
+
+; r2 = the configuration: what GET_CONFIGURATION answers from now on
+configure: li r1, CONFIG0
+        cmpi r2, 0
+        beq  c1
+        li   r1, CONFIG1
+c1:     li   r2, CONFIG
+        st   r1, [r2]
+        st   r0, [r0+TOGGLE]
+        jr   r6
+long:   ldi  r3, 0
+        b    skip
+
+; ---- the host has our data: move on
+acked:  cmpi r3, 0
+        bmi  taken
+        cmpi r3, 1
+        bne  skip
+        call getb                   ; make the receiver ready first: the next packet may follow at once
+        ldi  r3, 0
+        ld   r5, [r0+LIST]
+        ld   r2, [r5]
+        cmpi r2, 0
+        beq  packet
+        addi r5, r5, 1
+        st   r5, [r0+LIST]
+        ld   r2, [r0+NEWADDR]       ; SET_ADDRESS takes effect after its status stage
+        cmpi r2, 0
+        beq  packet
+        st   r2, [r0+ADDR]
+        st   r0, [r0+NEWADDR]
+        b    packet
+taken:  call getb                   ; the report has arrived; the next one goes with the other toggle
+        ldi  r3, 0
+        st   r0, [r0+REPORT]
+        ld   r2, [r0+TOGGLE]
+        ldi  r1, 1
+        xor  r2, r1
+        st   r2, [r0+TOGGLE]
+gone:   jal  r1, packet             ; too far for a branch
+
+; ---- data packets
+data:   cmpi r3, 2
+        bmi  skip                   ; no OUT or SETUP to us before it
+        li   r4, BUF
+d1:     call getb
+        cmpi r2, 0
+        beq  d2
+        mov  r5, r6                 ; CRC up to this byte
+        st   r1, [r4]
+        li   r2, BUF_LAST
+        sub  r2, r4
+        beq  d1                     ; full: keep overwriting the last word
+        addi r4, r4, 1
+        b    d1
+d2:     ld   r2, [r0+CRC16_OK]
+        sub  r5, r2
+        bne  gone                   ; damaged: no answer
+        li   r5, ACK
+        jal  r6, send
+
+request: li  r5, EMPTY              ; whatever was left of the transfer before is over
+        st   r5, [r0+LIST]
+        cmpi r3, 3
+        ldi  r3, 0
+        bne  over                   ; OUT data is acknowledged and dropped
+        li   r4, BUF                ; look the request up: direction and type with bRequest, wValue high, wLength
+        ld   r1, [r4]
+        andi r1, 0xE0
+        ld   r2, [r4+1]
+        xor  r1, r2
+        ld   r2, [r4+3]
+        shli r2, 8
+        or   r1, r2
+        ld   r2, [r4+7]
+        cmpi r2, 0
+        beq  small
+        ldi  r2, 0xFF               ; longer than anything we have
+        b    large
+small:  ld   r2, [r4+6]
+large:  li   r5, TABLE              ; for each request the longest answer comes first
+find:   ld   r6, [r5]
+        cmpi r6, 0
+        beq  found                  ; end of the table: its last list is STALL
+        sub  r6, r1
+        bne  next
+        ld   r6, [r5+1]
+        sub  r6, r2
+        beq  found
+        bmi  found                  ; the host asks for more than there is
+next:   addi r5, r5, 3
+        b    find
+found:  ld   r6, [r5+2]
+        st   r6, [r0+LIST]
+        ld   r2, [r4+2]
+        cmpi r1, 9                  ; SET_CONFIGURATION
+        bne  f1
+        jal  r6, configure
+        b    over
+f1:     cmpi r1, 5                  ; SET_ADDRESS
+        bne  over
+        st   r2, [r0+NEWADDR]
+over:   jal  r1, skip               ; too far for a branch
+
+; ---- send the packet at r5 (word count, first SHIFT value, words), then jump to r6
+send:   ld   r2, [r5]
+        ld   r1, [r5+1]
+        out  r1, TX_SHIFT
+        ld   r1, [r5+2]
+        out  r1, TX_FIFO
+        addi r2, r2, -1
+        beq  s4
+        ld   r1, [r5+3]             ; the second word waits in the queue already: the first may last only two bits
+        out  r1, TX_FIFO
+        addi r5, r5, 4
+        ld   r4, [r0+SHIFT16]
+s1:     in   r1, TX_STAT            ; wait until the first word is loaded, then the others are 16 bits long
+        shri r1, 8
+        andi r1, 6
+        bne  s1
+        out  r4, TX_SHIFT
+s2:     addi r2, r2, -1
+        beq  s4
+        ld   r1, [r5]
+        out  r1, TX_FIFO
+        addi r5, r5, 1
+s3:     in   r1, TX_STAT            ; room for another word?
+        andi r1, 0x40
+        bne  s3
+        b    s2
+s4:     jr   r6
+
+; ---- next byte in r1, CRC16 up to it in r6 and r2 != 0; or r2 = 0 at the end of the packet
+getb:   waitev 0x03
+        in   r6, CRC16
+        in   r2, RX_STAT
+        andi r2, 0x20
+        beq  g1
+        in   r1, RX_FIFO
+        ret
+g1:     in   r1, EOP_FIFO
+        ldi  r1, 3
+        out  r1, RX_CTRL            ; receiver ready for the next packet
+        ret

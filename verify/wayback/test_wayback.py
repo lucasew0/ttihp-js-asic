@@ -71,15 +71,16 @@ def test_two_accidents_at_once_still_find_their_way_back():
         assert b.learned() > ab
 
 
-def test_a_chip_that_does_not_resync_cannot_find_its_way_back():
-    """The control: without the mark re-sync the chip wedges, so the test can fail."""
-    recovered = 0
+def test_a_chip_that_looks_for_the_mark_only_once_cannot_find_its_way_back():
+    """The control: it learns a clean lesson, but after a damaged one it never learns again. So the tests above can fail."""
     for seed in (0, 1, 2, 3):
         p, les, edges, end = a_driver(seed)
-        k = len(edges) // 2
-        b = W.board(deaf=True)
-        W.put(b, W.drop(edges, k), end, p.rest)
-        ab = b.learned()
+        b = W.board(once=True)
         W.put(b, edges, end, p.rest)
-        recovered += b.learned() > ab
-    assert recovered == 0
+        assert b.learned() > 0, seed                      # without this the control would prove nothing
+        for k in (len(edges) // 3, len(edges) // 2):
+            b = W.board(once=True)
+            W.put(b, W.drop(edges, k), end, p.rest)
+            before = b.learned()
+            W.put(b, edges, end, p.rest)
+            assert b.learned() == before, (seed, k)

@@ -5,7 +5,7 @@ first message is the program the chip then runs, read bit by bit by engine 0 (th
 
 Two things must hold. The chip must find its way back: whatever the accident, a clean lesson sent right afterwards is learned. And a damaged lesson must never
 be taken for a different driver: it is either refused (the CRC does not match) or, if the damage was harmless, it gives the very same program. The control is a
-chip whose EAR does not re-sync on the opening mark; it cannot find its way back. See teach/ for the chip, teach/lesson.py for the lesson."""
+chip whose EAR looks for the opening mark only once; it learns a clean lesson, but cannot find its way back after a damaged one. See teach/ for the chip, teach/lesson.py for the lesson."""
 
 import os
 import sys
@@ -20,24 +20,29 @@ from braavos.bitasm import assemble  # noqa: E402
 
 PAUSE = 40000                           # ns a chip gets to take a lesson in
 
-# The control: the opening mark is still waited for, but the receiver is never cleared, so it cannot start a fresh frame after a bad one.
-DEAF_EAR = """
-top:    wait rise l0 resync
+# The control: it takes the first mark as the start of a lesson and never looks for another one. It learns a clean lesson like the real EAR does.
+ONCE_EAR = """
+first:  wait rise l0 resync
         nop [1]
         in   l0 crc
         nop
-        jmp  !pin l0 top
-        nop
-        nop
-        nop
+        jmp  !pin l0 first
+        clr  rx
+        crcinit rx
+        irq
+.wrap_target
+        wait rise l0 resync
+        nop [1]
+        in   l0 crc
+.wrap
 """
 
 
-def board(deaf=False):
+def board(once=False):
     b = Socket()
     b.allowed = 0xE
-    if deaf:
-        b.setup_engine(0, assemble(DEAF_EAR), div=UNIT // 2,
+    if once:
+        b.setup_engine(0, assemble(ONCE_EAR), div=UNIT // 2,
                        shift=R.shift_cfg(tx_bits=16, rx_bits=16, tx_lsb=False, rx_lsb=False), lanein0=R.lane_in(R.uio(0)))
         b.write(R.glob(R.G_CTRL), 0x501)
     return b
@@ -50,8 +55,8 @@ def put(b, edges, end, rest):
 
 
 def program(b):
-    """A snapshot of engine 1's program store, to tell one learned driver from another."""
-    return tuple(b.read(0x4020, 24))
+    """Engine 1's whole program store and its settings, to tell one learned driver from another."""
+    return tuple(b.read(0x4020, 32)), tuple(b.read(R.eng(1, 2), 9))
 
 
 def drop(edges, k):

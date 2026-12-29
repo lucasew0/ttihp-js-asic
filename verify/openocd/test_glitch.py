@@ -15,8 +15,8 @@ Findings, stated honestly:
     clock. So the chip neither invents nor hides anything the SWD rules do not.
   * A FRAME SHIFT CAN PASS THE SINGLE PARITY BIT. A one-edge shift of a fixed register read can leave a
     wrong value whose one parity bit still matches, so the probe would take it as good. This is a property
-    of SWD's framing (the golden model does the very same), not of this chip; the guard against it is the
-    DP's sticky error and the line reset, which the port keeps. A debugger must re-sync and re-read."""
+    of SWD's framing (the golden model does the very same), not of this chip. On a read the probe checks the
+    parity, so the target can't notice it: a debugger must re-sync and re-read."""
 
 import os
 import sys

@@ -36,6 +36,16 @@ def test_a_blank_chip_learns_from_the_teacher_and_speaks(seed):
     assert [talk(b, p, les, random.Random(seed * 7 + i)) for i in range(3)] == [None] * 3
 
 
+def test_a_row_of_five_chips():
+    """Each chip learns from the one before it and teaches the next; the fifth speaks the device."""
+    p, les, wave = relay.teacher_wave(50)
+    for _ in range(3):
+        wave = relay.next_in_row(p, wave)
+        assert relay.matches_lesson(les, wave)
+    b = relay.blank_learns(p, wave)
+    assert [talk(b, p, les, random.Random(i)) for i in range(3)] == [None] * 3
+
+
 def test_without_the_wire_a_blank_chip_stays_deaf():
     """The control: a chip that is handed nothing learns nothing and speaks nothing."""
     p = Protocol("hand", 3, (100, 1000))

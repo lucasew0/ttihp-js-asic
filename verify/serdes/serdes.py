@@ -1,7 +1,8 @@
 """The chip SENDS 8b/10b by program alone (idea 77). A byte-engine program encodes a byte stream into
 10-bit 8b/10b symbols with running disparity, from the compact sub-block tables in SRAM; a bit-engine
-streams the symbols onto a pin. reference.py is the independent golden codec that judges it. Tables and
-the encode algorithm were checked against reference.enc_byte for all 256 bytes and both disparities."""
+streams the symbols onto a pin. codec.py is the Python codec that judges it. The chip's tables
+are made from the ones in codec.py, so a wrong table entry would show only as a broken rule of the code (balance,
+run length, two bytes with one symbol), not as a difference between the two."""
 
 import os
 import sys
@@ -10,25 +11,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE] + [os.path.join(HERE, "..", x) for x in ("", "fuzz", "cores")] \
     + [os.path.join(HERE, "..", "..", "sw")]
 
-import reference as ref  # noqa: E402
+import codec as ref  # noqa: E402
 
 # SRAM layout (word addresses)
 T6, T4, A7, CNT, SCR, IN, OUT = 128, 160, 168, 169, 176, 192, 320
 RD, C6, RD6, E6 = 0, 1, 2, 3                      # scratch offsets from SCR
 
 
-def tables():
-    """Both-column sub-block tables: word = minus | plus<<w | flip<<2w | a7m | a7p (6b only)."""
+def tables(track=True):
+    """Both-column sub-block tables: word = minus | plus<<w | flip<<2w | a7m | a7p (6b only).
+    track=False leaves the flip bits out, so the chip never follows the running disparity (the control)."""
     def d(s):
         return s.count("1") - s.count("0")
     t6 = []
     for low in range(32):
         m, p = ref.SIX[low]
-        t6.append(int(m, 2) | int(p, 2) << 6 | (d(m) != 0) << 12
+        t6.append(int(m, 2) | int(p, 2) << 6 | (track and d(m) != 0) << 12
                   | (low in (17, 18, 20)) << 13 | (low in (11, 13, 14)) << 14)
-    t4 = [int(ref.FOUR[h][0], 2) | int(ref.FOUR[h][1], 2) << 4 | (d(ref.FOUR[h][0]) != 0) << 8
+    t4 = [int(ref.FOUR[h][0], 2) | int(ref.FOUR[h][1], 2) << 4 | (track and d(ref.FOUR[h][0]) != 0) << 8
           for h in range(8)]
-    a7 = int(ref.A7[0], 2) | int(ref.A7[1], 2) << 4 | 1 << 8
+    a7 = int(ref.A7[0], 2) | int(ref.A7[1], 2) << 4 | track << 8
     return t6, t4, a7
 
 
@@ -149,7 +151,7 @@ feed:   in   r2, 0x2B               ; engine 1 STATUS
 """
 
 
-def stream_wire(byte_list, div=UNIT):
+def stream_wire(byte_list, div=UNIT, track=True):
     """Encode then stream the symbols out of uio5 via a bit-engine; return the wire bit string (MSB/a first)."""
     import test_cores as cores
     from braavos.bitasm import assemble as basm
@@ -158,7 +160,7 @@ def stream_wire(byte_list, div=UNIT):
     PIN = R.uio(5)
     b = cores.bench_chip()
     code, _ = assemble(ENC.replace("done:   halt", FEED.strip("\n")))
-    t6, t4, a7 = tables()
+    t6, t4, a7 = tables(track)
     b.write(R.SRAM_BASE, code)
     b.write(R.SRAM_BASE + T6, t6)
     b.write(R.SRAM_BASE + T4, t4)
@@ -215,7 +217,7 @@ def encode_to_sram(byte_list):
 if __name__ == "__main__":
     data = [0x00, 0xA5, 0xFF, 0x60, 0xBC, 0x3C, 0x7C, 0x01, 0xE0, 0x55]
     got = encode_to_sram(data)
-    rd = -1
+    rd = 1                                       # the comma in front left it positive
     ok = True
     for b_, sym in zip(data, got):
         want, rd = ref.enc_byte(b_, rd)

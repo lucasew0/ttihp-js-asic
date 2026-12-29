@@ -1,13 +1,13 @@
 """The chip SENDS 8b/10b by program alone (idea 77). A byte-engine encodes a byte stream to 8b/10b
 symbols with running disparity, from compact sub-block tables; a bit-engine streams them, comma-framed,
-onto uio5. reference.py is an independent golden codec (built from the published tables) that judges it.
-The receiver, comma word-alignment and bit-slip recovery are idea 78."""
+onto uio5. codec.py, a Python codec written from the published tables, judges it. The chip's tables come
+from the same file, so the judge is not independent of them. No receiver yet."""
 
 import random
 
 import pytest
 
-import reference as ref
+import codec as ref
 import serdes
 
 
@@ -60,14 +60,16 @@ def test_chip_streams_8b10b_on_the_wire(seed):
     assert max(len(r) for r in bits.replace("01", "0 1").replace("10", "1 0").split()) <= 5
 
 
-def test_control_without_disparity_tracking_the_line_is_not_balanced():
-    """The balance is not free: if the sender ignored running disparity and always used the RD- column,
-    the digital sum runs away. So the test above can fail, and the disparity logic is what passes it."""
-    static = "".join(ref.SIX[b & 0x1F][0] + (ref.A7[0] if False else ref.FOUR[(b >> 5) & 7][0])
-                      for b in range(256))
+def test_control_a_chip_that_does_not_track_disparity_is_caught():
+    """The control, on the chip: with the flip bits left out of its tables the same program sends a wrong,
+    unbalanced line. So the tests above can fail, and the disparity logic is what passes them."""
+    rng = random.Random(11)
+    data = [rng.randrange(256) for _ in range(40)]
+    bits = serdes.stream_wire(data, track=False)
+    assert bits != serdes.golden_stream(data)
     cum = 0
     window = []
-    for c in static:
+    for c in bits:
         cum += 1 if c == "1" else -1
         window.append(cum)
     assert max(window) - min(window) > 20                  # badly unbalanced

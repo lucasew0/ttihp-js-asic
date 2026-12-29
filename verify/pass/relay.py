@@ -62,13 +62,9 @@ def trim(cells):
     return cells[lo:hi + 1]
 
 
-def teacher_wave(seed, kind="hand", span=(100, 1000), cap=240000):
-    """Teach chip A a made-up device, press its pass pin, and return (protocol, lesson, the edge list A drove on uio5), cut at the lesson's end."""
-    from made_up import Protocol
-    t = Teacher()
-    p = Protocol(kind, seed, span)
-    les = Lesson(p)
-    t.teach(les.words, p.rest)
+def hand_on(t, cap=240000):
+    """Press the pass pin of chip t and return the edge list it drives on uio5, cut at the lesson's end."""
+    t.emit = []
     t.go = True
     t.clock(4)
     n, prev = 0, -1
@@ -88,12 +84,27 @@ def teacher_wave(seed, kind="hand", span=(100, 1000), cap=240000):
         if raw[i - 1][1] == 0 and raw[i][0] - raw[i - 1][0] > 8 * u:
             end = i - 1
             break
-    return p, les, raw[:end + 1]
+    return raw[:end + 1]
 
 
-def blank_learns(p, wave):
+def teacher_wave(seed, kind="hand", span=(100, 1000), cap=240000):
+    """Teach chip A a made-up device, press its pass pin, and return (protocol, lesson, the edge list A drove on uio5)."""
+    from made_up import Protocol
+    t = Teacher()
+    p = Protocol(kind, seed, span)
+    les = Lesson(p)
+    t.teach(les.words, p.rest)
+    return p, les, hand_on(t, cap)
+
+
+def next_in_row(p, wave):
+    """A chip that learns from that waveform and then teaches: the waveform it drives in turn."""
+    return hand_on(blank_learns(p, wave, Teacher()))
+
+
+def blank_learns(p, wave, b=None):
     """A fresh chip taught only by that waveform on W0, exactly as a device would teach it (idea 58)."""
-    b = Socket()
+    b = b or Socket()
     b.allowed = 0xE
     b.play([(t, (v, 0, 0)) for t, v in wave], 3 * p.period)   # the lesson rides on W0, as from a device
     b.clock(int(40000 / CLOCK_NS))

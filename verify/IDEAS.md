@@ -1441,7 +1441,7 @@ Limits: a model of the sender, not a real one: no spikes, no slow edges, no doub
 
 **Not new in parts, no first claimed:** ggwave runs on small processors with a library (ggwave-arduino). Sound from one pin is old. Among the contest entries, thomasgilbert481/tt_um_loom sends telephone tones, slow-scan pictures and packet radio as sound from a pin. We found none of about 380 entries that mentions ggwave or data over sound to a phone, and no chip that listens to an unknown protocol and says by sound what it heard.
 
-Limits: simulation only, no real speaker, room or phone: how far it carries depends on the speaker. Echoes only as calculated by a second session (12 messages a case, so a trend): at the slowest speed 12 of 12 with echoes that last 0.6 s and 10 of 12 with 1.2 s; at the fastest 11 of 12 with 0.6 s, and 3 of 12 when the echoes are 6 dB louder than the direct sound. A perfect sender does no better than one message more or less. One direction, the phone cannot answer. At most 16 words wait while the chip sings, more overwrite the oldest. The text is hexadecimal words, not their meaning.
+Limits: simulation only, no real speaker, room or phone: how far it carries depends on the speaker. Echoes only as calculated by a second session (12 messages a case, so a trend): at the slowest speed 12 of 12 with echoes that last 0.6 s and 10 of 12 with 1.2 s; at the fastest 11 of 12 with 0.6 s, and 3 of 12 when the echoes are 6 dB louder than the direct sound. A perfect sender does no better in the same echoes. One direction, the phone cannot answer. At most 16 words wait while the chip sings, more overwrite the oldest. The text is hexadecimal words, not their meaning.
 
 ### An exam whose questions nobody could know (Dec 29 2026) kept, tests: 63-exam-plan.patch and 63b-exam-results.patch (after 62)
 
@@ -1456,3 +1456,38 @@ Limits: simulation only, no real speaker, room or phone: how far it carries depe
 **Not new:** the idea is from the contest entry MarcosAsh/protocol-emulator, which drew protocols by a public beacon, and from the registration of trials in medicine. Ours are the published predictions, the subjects that must fail in part, and the weather.
 
 Limits: simulation, against judges that we wrote ourselves; the kinds of questions are our choice.
+
+### Your phone answers (Dec 29 2026) works, firmware only: 64-phone.patch (after 63)
+
+**Idea.** The other half of idea 62. There the chip told a phone by sound what a device had said. Here somebody types on the phone, the phone sings, and the chip says it to the device, in whatever protocol the device speaks. Again nothing of ours runs on the phone: the free app Waver can do it (settings: fixed length, protocol "[MT]").
+
+**One bit is enough.** The chip has no analog input. A small microphone with a comparator only tells it whether the air is pressed or not. Engine 0 looks at that pin 24,000 times a second. The byte-engine compares every look with 32 square waves, the 16 tones of ggwave's one-tone kind (1125 to 1828 Hz) and the same a quarter of a turn later, and adds up over a window; the tone that fits best is half a byte. There is no mark for the beginning of a message. So after every window, up to 47 times a second, the chip asks whether the last tones, every third one, are a word of the Reed-Solomon code. If they are, that was the message. One wrong byte is repaired, and only hexadecimal digits count. Engine 1 then says the words to the device. 344 to 444 of 512 words, engines 2 and 3 are free. Files: `verify/phone/`.
+
+**The phone is ggwave 0.4.3 itself,** unchanged: it sings, and its own decoder, which gets the full sound and not one bit, is the yardstick. 40 new messages of 4 to 16 characters in each case, slowest speed / fastest speed:
+
+| | the chip, from one bit | ggwave's own decoder |
+|---|---|---|
+| noise up to 15 dB louder than the phone | 40 / 40 | 40 / 40 |
+| noise 18 dB louder | 40 / 7 | 40 / 38 |
+| a room whose echoes last 0.3 s, as loud as the direct sound | 40 / 34 | 40 / 38 |
+| the same, 0.6 s | 38 / 28 | 38 / 31 |
+| 0.6 s and 6 dB louder than the direct sound | 39 / 8 | 38 / 9 |
+| 1.2 s, as loud | 33 / 21 | 36 / 26 |
+
+(White noise over 24 kHz; a resistor and a capacitor in front of the comparator, 4 kHz. Without them the chip stands about 3 dB less noise.) So the slowest speed is the one to use: 3.1 seconds for one word of 16 bits, 8.4 for four.
+
+**From the phone to a made-up device, on the Verilog,** seven kinds of protocol, pulses of 40 to 4,000 ns, judged by the strict judge:
+
+| | |
+|---|---|
+| phone, noise as loud as the phone, chip, device; fastest speed | 21 of 21 right |
+| the same at the slowest speed with noise 12 dB louder than the phone | 4 of 4 right |
+| only from the received bytes on | 158 of 160 right; the other two are 42 and 48 ns, too fast also when a host loads and feeds the same program |
+
+**A fault found on the way:** a message of five words lost its last one, because the queue holds four and the engine was started only after all of them. Now it begins when the queue is full.
+
+**Controls:** noise, melodies among the chip's own tones, and random half bytes at the right speed: no message heard in 18 minutes of such sound, for each of three lengths. Two wrong bytes are refused. A letter's value or a step of the repair off by one: noticed. The chip's tones are the same as those worked out in numbers, window by window.
+
+**Not new in parts, no first claimed:** ggwave's authors receive on ESP32, RP2040 and Arduino boards, with a microphone module and an analog-to-digital converter, and offer these one-tone kinds for small processors. Listening to tones through one bit is old (telephone tone decoders do it). What we have not seen: that a protocol chip without any analog part takes its orders this way for a device whose protocol it was told a moment ago.
+
+Limits: simulation only, no real microphone, loudspeaker or room, and the echoes are only decaying noise. What one types are the words that the engine sends, in hexadecimal, and their number is fixed when the program is loaded. The answer of the device can't be sung by the same program, 62 and 64 don't fit together. In Waver the fixed length has to be switched off again to read the songs of 62.

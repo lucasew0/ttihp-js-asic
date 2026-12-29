@@ -28,6 +28,7 @@ KINDS = {
     "lines": ("cores/test_hostile.py", 6, 1500, 100),
     "memories": ("fuzz -k test_memories", 4, 240, 100),
     "writers": ("fuzz -k test_two_writers", 10, 300, 100),
+    "mailboxes": ("fuzz -k test_mailboxes", 2, 60, 60),
     "gates": ("fuzz -k test_chip", 0.25, 37, 230),
     "dirty": ("fuzz -k test_dirty_start", 1, 6, 270),
 }
@@ -36,12 +37,13 @@ KINDS = {
 # combined-undo-twins before it got flops at the pins.
 CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "flgtmodel")}
 CHIPS = {c: v for c, v in CHIPS.items() if all(os.path.isdir(os.path.join(versions.ROOT, d)) for d in v if d)}
-SAME = ("chip", "engine", "lines", "memories", "writers")
+SAME = ("chip", "engine", "lines", "memories", "writers", "mailboxes")
 KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}
 for c in ("twins", "flgt"):                              # these chips and their model are slower
     if c in CHIPS:
         KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130),
-                  f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130)}
+                  f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130),
+                  f"{c}-mailboxes": ("fuzz -k test_mailboxes", 1, 30, 80)}
 KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
 KINDS |= {f"{c}-programs": ("fuzz -k test_calculations", 2, 800, 110) for c in ("twins", "flgt") if c in CHIPS}
 KINDS |= {f"{c}-restart": ("fuzz -k test_restart", 2, 400, 60) for c in ("twins", "flgt") if c in CHIPS}

@@ -316,5 +316,43 @@ again:  st   r2, [r1+0]
     p.read(base, 4)                                                     # the model knows what the byte-engine wrote
 
 
+@given(st.lists(word, min_size=1, max_size=4), word, st.integers(2, 4),
+       st.lists(st.tuples(st.lists(word, max_size=6), st.integers(0, 6), st.integers(0, 120)), min_size=2, max_size=6))
+@settings(max_examples=examples(30))
+def test_mailboxes(first, key, half, steps):
+    """The byte-engine takes each word out of its mailbox, changes it and sends it back, while the host writes and reads in
+    bursts of any length, also into a full mailbox and from an empty one."""
+    p = Pair(half)
+    p.write(R.SRAM_BASE, basm(f"""
+        li   r4, {key}
+again:  in   r1, {R.MBOX_STAT}
+        andi r1, 0x40
+        beq  again
+        in   r2, {R.MBOX}
+        xor  r2, r4
+room:   in   r3, {R.MBOX_STAT}
+        andi r3, 0x20
+        bne  room
+        out  r2, {R.MBOX}
+        b    again
+""")[0])
+    p.write(R.glob(R.G_CTRL), [0x100])
+    for w in first:
+        p.write(R.glob(R.MBOX), [w])
+    p.clock(n=400)
+    p.half = 4
+    assert p.read(R.glob(R.MBOX_STAT), 1) == [len(first) << 3 | 0x80]
+    assert [p.read(R.glob(R.MBOX), 1)[0] for _ in first] == [w ^ key for w in first]
+    for words, take, wait in steps:
+        p.half = half
+        for w in words:
+            p.write(R.glob(R.MBOX), [w])
+        p.clock(n=1 + wait)
+        p.half = 4
+        for _ in range(take):
+            p.read(R.glob(R.MBOX), 1)
+        p.read(R.glob(R.MBOX_STAT), 1)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-x", "-q"])

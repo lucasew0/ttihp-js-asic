@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Try the BRAAVOS chip</title>
+<meta name="claude:search" content="An interactive page that runs a chip's own Verilog in the browser. You invent a wire protocol and watch the chip learn it, change the chip's program and talk to it, and cut the wires between two chips. Drawn like a datasheet with live logic waveforms. Also: chip simulator, logic analyzer, protocol emulator demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#eef1fb);--soft:light-dark(#525a6b,#a3acc2);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#c9d2ee,#2c3658);--chip:light-dark(#1240e0,#7f9dff);--strip:light-dark(#1240e0,#1a37a8);--bad:light-dark(#c81226,#ff7a85);--code:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html{scroll-padding-top:12px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.6vw,50px)}h2{font-size:clamp(26px,3vw,36px)}h3{font-size:18px}
+p{margin:0;max-width:70ch;text-wrap:pretty}
+a{color:inherit}
+.band{padding:clamp(28px,4vw,56px) max(16px,calc(50vw - 620px))}
+.strip{background:var(--strip);color:#fff;display:grid;gap:14px;padding-block:clamp(22px,3vw,40px)}
+.strip nav{display:flex;flex-wrap:wrap;gap:6px 22px}.strip nav a{padding-block:8px}
+section{display:grid;gap:20px;border-bottom:1px solid var(--line)}
+.controls{display:flex;flex-wrap:wrap;gap:14px 16px;align-items:end;background:var(--zone);padding:16px}
+label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+label.wide{flex:1 1 210px}
+select,input,button,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:3px;min-height:44px;padding:8px 10px}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--chip);width:100%}
+input.short{width:5.5em}
+button{cursor:pointer;font-weight:600}
+button.main{background:var(--strip);border-color:var(--strip);color:#fff}
+button:hover{border-color:var(--ink)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--chip);outline-offset:2px}
+.verdict{font:600 clamp(20px,2.4vw,28px)/1.2 "Space Grotesk",Inter,sans-serif}.bad{color:var(--bad)}
+.scope{border:1px solid var(--line);padding:14px 14px 6px;display:grid;gap:14px}
+.scope svg,.scope canvas{display:block;width:100%}
+.scope svg text{font:13px Inter,system-ui,sans-serif;fill:var(--soft)}.scope svg .v{font-family:var(--code);fill:var(--ink)}
+.dev{color:var(--ink)}.chip{color:var(--chip)}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start}
+.stack{display:grid;gap:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+pre,textarea{font:14px/1.5 var(--code);margin:0;tab-size:8}
+textarea{width:100%;height:430px;resize:vertical;white-space:pre;overflow:auto;font-size:16px}
+@media(min-width:700px){textarea{font-size:14px}}
+pre{overflow-x:auto;background:var(--zone);padding:14px}
+.bits{font:15px/1.6 var(--code);overflow-wrap:anywhere}.bits b{color:var(--bad)}
+.note{font-size:14px;color:var(--soft)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px;margin:0}
+dt{font-size:14px;color:var(--soft)}dd{margin:0;font:600 28px/1.15 "Space Grotesk",Inter,sans-serif}
+.wires{display:grid;gap:8px}
+.wire{display:grid;grid-template-columns:5.6em minmax(0,1fr) 5.6em 11em;gap:12px;align-items:center}
+.wire canvas{display:block;width:100%;height:44px}.wire output{font-size:14px;text-align:right}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600}
+[role=tab][aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.wire{grid-template-columns:5.2em minmax(0,1fr) 5.4em}.wire label{grid-column:1/-1}.wire{padding-bottom:10px;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header class="band strip">
+  <h1>Try the BRAAVOS chip</h1>
+  <p>The chip's own Verilog runs on this page, clock by clock. Every wave is worked out when you ask for it; nothing is recorded. It is a simulation: no silicon or board is involved.</p>
+  <nav><a href="#unknown">Invent a protocol</a><a href="#program">Change its program</a><a href="#cable">Cut the cable</a><a href="#about">What this shows</a></nav>
+</header>
+<main>
+<section class="band" id="unknown">
+  <h2>Invent a protocol. The chip learns it from the wire</h2>
+  <p>The chip has no hardware for any protocol, and nobody tells it what is plugged in. The device's first message is the program for its own protocol. After that, the two talk.</p>
+  <form class="controls" id="invent">
+    <label class="wide">Kind<select id="kind"></select></label>
+    <label id="wayBox">Who talks<select id="way"><option value="0">the device</option><option value="1">the chip</option></select></label>
+    <label class="wide"><span>Shortest pulse: <output id="pulseOut"></output></span><input type="range" id="pulse" min="0" max="100" step="1"></label>
+    <label>Bits a word<select id="width"></select></label>
+    <label>Words a message<select id="count"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+    <label>At rest<select id="idle"><option value="1">high</option><option value="0">low</option></select></label>
+    <label class="wide">Its first message<select id="trick"><option value="right">its own program</option><option value="damaged">its own program, one bit wrong</option><option value="stranger">missing: the chip knows another device</option></select></label>
+    <button class="main" type="submit">Plug it in</button>
+    <button type="button" id="chance">Another by chance</button>
+  </form>
+  <div class="verdict" id="learned" aria-live="polite">Loading the chip</div>
+  <div class="scope"><svg id="lessonWave" height="86"></svg><svg id="talkWave"></svg></div>
+  <div class="two">
+    <div class="stack"><div class="row" id="which"></div><div class="bits" id="bits"></div><p class="note" id="who"></p></div>
+    <div class="stack"><h3 id="progTitle"></h3><pre id="prog"></pre></div>
+  </div>
+</section>
+
+<section class="band" id="program">
+  <h2>Change its program and see what breaks</h2>
+  <p>The Loft bus was invented for a test: one wire, 23 bits, check bits, and an answer 8 to 12 us later. These two short programs make the chip a sensor on it. Ask it something, then change a line and ask again.</p>
+  <div class="two">
+    <div class="stack">
+      <div class="row" role="tablist"><button role="tab" id="tabBit" aria-selected="true">The wire</button><button role="tab" id="tabByte" aria-selected="false">The sensor</button></div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program"></textarea>
+      <div class="row"><label class="wide">Plant a mistake<select id="mistake"></select></label><button id="restore" type="button">Put it back</button></div>
+    </div>
+    <div class="stack">
+      <form class="controls" id="ask">
+        <label>Address<select id="addr"></select></label>
+        <label>Do<select id="op"><option value="1">write</option><option value="0">read</option></select></label>
+        <label>Register<select id="regi"></select></label>
+        <label>Value<input class="short" id="value" value="0x42" autocomplete="off"></label>
+        <label>Send it<select id="harm"><option value="ok">as it is</option><option value="flip">with a bit flipped</option><option value="short">cut short</option></select></label>
+        <button class="main" type="submit">Ask</button>
+      </form>
+      <div class="verdict" id="reply" aria-live="polite"></div>
+      <div class="scope"><svg id="loftWave"></svg></div>
+      <table><thead><tr><th>Request</th><th>The chip</th></tr></thead><tbody id="log"></tbody></table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="cable">
+  <h2>Cut the cable while two chips talk</h2>
+  <p>Four wires, two chips, and neither knows how they are plugged. Every wire finds its own speed. Cut wires, ground them or swap them: as long as one still works, every message arrives once and in order.</p>
+  <div class="row"><button class="main" id="run" type="button">Start talking</button><button id="swap" type="button">Swap the plugs</button><button id="mend" type="button">Mend everything</button></div>
+  <dl><div><dt>Messages arrived</dt><dd id="arrived">0</dd></div><div><dt>Lost, doubled or out of order</dt><dd id="lost">0</dd></div><div><dt>Working wires</dt><dd id="working">0</dd></div><div><dt>Time on the chip</dt><dd id="time">0 ms</dd></div></dl>
+  <div class="wires" id="wires"></div>
+  <span class="dev" hidden></span><span class="chip" hidden></span><span class="bad" hidden></span>
+  <p class="note" id="slow"></p>
+</section>
+
+<section class="band" id="about">
+  <h2>What this shows, and what it doesn't</h2>
+  <div class="two">
+    <p>The chip is the Verilog in the project's <code>src</code> folder, turned into WebAssembly by Verilator and Emscripten. The programs loaded into it are those of the other demos. The devices, the judges and the cable are written in JavaScript, and <code>run.py</code> compares them with the Python and Verilog originals.</p>
+    <p>Not shown: real pins, noise on them, or speed. The chip runs here a few hundred times slower than at its 60 MHz. Protocols with pulses near 40 ns sometimes fail, and the page says so when they do. The larger runs with their counts are in the project's <code>demos</code> folder.</p>
+  </div>
+</section>
+</main>
+<script>
+{/*DATA*/
+/*RULES*/
+/*CHIP*/
+/*PAGE*/}
+</script>
+</body>
+</html>

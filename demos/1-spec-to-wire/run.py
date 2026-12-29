@@ -1,6 +1,7 @@
 """An invented bus, from a page of text to an exchange on the wire.
 
     python demos/1-spec-to-wire/run.py              4,000 exchanges, then 14 planted mistakes that the peer has to notice
+    python demos/1-spec-to-wire/run.py --second     480 requests from the second judge, whose author saw only the page (Icarus, 2 min)
     python demos/1-spec-to-wire/run.py --show       the first 20 exchanges, one line each
     python demos/1-spec-to-wire/run.py --picture    draw wave.svg again from the first exchange
 
@@ -45,10 +46,10 @@ MISTAKES = {
     "an answer's check bits start like a request's": dict(first=(0x7F, 0x7F)),
     "the clock is 7 % slow": dict(tick=16),
     "a 0 is low for 0.25 us too long": dict(bits=swap(BITS, "tsr crc [2]", "tsr crc [3]")),
-    "the mark is 0.5 us short": dict(bits=swap(BITS, "out l0 0 [7]                ; mark: 2.5 us low, 1 us high\n        nop [1]", "out l0 0 [7]")),
+    "the mark is 0.5 us short": dict(bits=swap(BITS, "mark: 2.5 us low, 1 us high\n        nop [1]", "")),
     "one check bit is missing": dict(bits=swap(BITS, "ld y 6", "ld y 5")),
-    "the answer comes too early": dict(bits=swap(BITS, "        nop [7]\n        nop [6]\n", "")),
-    "the answer comes too late": dict(code=swap(BYTES, "answer: ", "answer: ldi  r1, 40\nslow:   addi r1, r1, -1\n        bne  slow\n        ")),
+    "the answer comes too early": dict(code=swap(BYTES, "ldi  r1, 25", "ldi  r1, 5")),
+    "the answer comes too late": dict(code=swap(BYTES, "ldi  r1, 25", "ldi  r1, 45")),
     "it does not look at the address": dict(code=swap(BYTES, "cmpi r2, ADDRESS\n        bne  quiet", "cmpi r2, ADDRESS\n        nop")),
     "it does not look at the check bits": dict(code=swap(BYTES, "cmpi r2, 0\n        bne  quiet", "cmpi r2, 0\n        nop")),
     "it does not count the writes": dict(code=swap(BYTES, "addi r2, r2, 1", "nop")),
@@ -96,7 +97,23 @@ def picture(run, path):
     assert all(at(pull, t + 0.1) for t in falls[:24]) and not any(at(pull, t + 0.1) for t in falls[24:])
 
 
+def second(requests=120, seeds=(1, 2, 3, 4)):
+    """second-peer/judge.v, as its author left it. Verilator 5.020 repeats itself in $random(seed), so this one needs Icarus"""
+    run, simulator = build(CHIP + [os.path.join(HERE, f) for f in ("second-peer/judge.v", "bench2.v")], icarus=True)
+    args = boot_file(transfers(), os.path.join(WORK, "loft", "second.hex"))
+    r = Report(f"The Loft bus, second judge ({simulator})")
+    outs = together([(lambda s=s: subprocess.run([*run, *args, f"+ADDR={ADDRESS:x}", f"+N={requests}", f"+SEED={s}"], capture_output=True, text=True).stdout,)
+                     for s in seeds])
+    for s, out in zip(seeds, outs):
+        done = next((x.split() for x in out.splitlines() if x.startswith("DONE")), ("", 0, requests))
+        print("\n".join(x for x in out.splitlines() if x.startswith("  wrong:")), end="")
+        r.line(int(done[1]), int(done[2]), f"requests, seed {s}")
+    r.end()
+
+
 def main():
+    if "--second" in sys.argv:
+        return second()
     run, simulator = build(CHIP + [os.path.join(HERE, f) for f in ("peer.v", "bench.v")])
     if "--picture" in sys.argv:
         return picture(run, os.path.join(HERE, "wave.svg"))

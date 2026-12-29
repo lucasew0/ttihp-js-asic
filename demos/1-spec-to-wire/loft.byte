@@ -1,6 +1,5 @@
 ; The sensor behind the wire: address, eight registers, and when to keep quiet.
 
-CTRL = 0x00
 STAT = 0x0B
 TX   = 0x0C
 RX   = 0x0D
@@ -52,8 +51,8 @@ top:    waitev 0x41                 ; a mark, or received words
         andi r1, 0xFF
         or   r2, r1
         st   r2, [r3]
-answer: out  r2, TX
-        b    top
-quiet:  ldi  r1, 3                  ; back to idle
-        out  r1, CTRL
-        b    top
+answer: ldi  r1, 25                 ; the page wants 8 to 12 us of silence first
+rest:   addi r1, r1, -1
+        bne  rest
+        out  r2, TX
+quiet:  b    top

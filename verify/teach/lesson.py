@@ -9,7 +9,7 @@ import random
 
 from teach import MAGIC, R, UNIT
 from lib.board import CLOCK_NS as CLOCK
-from braavos.bitasm import assemble
+from braavos.bitasm import AsmError, assemble
 
 HALF_OUT = 1 << 8
 PHASES = 0.02, 0.25, 0.48, 0.52, 0.75, 0.98             # of a clock: how long before a clock edge the wire changed
@@ -314,7 +314,10 @@ class Lesson:
         return [(w >> i & 1) ^ self.flip for w in ws for i in range(self.p.width)]
 
     def pack(self):
-        p, prog, f = self.p, assemble("\n".join(self.lines)), round(self.tick * 256)
+        try:
+            p, prog, f = self.p, assemble("\n".join(self.lines)), round(self.tick * 256)
+        except AsmError as e:                   # more than 32 words: counts as a protocol without a program
+            raise ValueError(e)
         sends = p.dir != "rx"
         shift = R.shift_cfg(tx_bits=(p.width + 2 if p.family == "reply" else self.width), rx_bits=p.width, autopull=sends, autopush=p.dir != "tx")
         lanes = R.lane_cfg({i: {"oe"} for i in range(3)}) if sends else 0

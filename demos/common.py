@@ -22,13 +22,13 @@ WORK = os.path.join(tempfile.gettempdir(), "braavos-demos")
 
 
 # ---------------------------------------------------------------------------------------------------- simulation
-def build(files, top="bench"):
+def build(files, top="bench", icarus=False):
     """Compile once per content. Returns the command that runs it, and the simulator's name. Verilator 5 if it is there, else Icarus,
-    which gives the same results and takes about 25 times as long"""
+    which gives the same results and takes about 25 times as long. `icarus`: only that one"""
     files = [os.path.abspath(f) for f in files]
     key = hashlib.sha256(b"".join(open(f, "rb").read() for f in files)).hexdigest()[:16]
     d = os.path.join(WORK, key)
-    v = shutil.which("verilator") and subprocess.run(["verilator", "--version"], capture_output=True, text=True).stdout.split()
+    v = not icarus and shutil.which("verilator") and subprocess.run(["verilator", "--version"], capture_output=True, text=True).stdout.split()
     if v and int(v[1].split(".")[0]) >= 5:
         exe, name = os.path.join(d, "v", "V" + top), "Verilator " + v[1]
         cmd = ["verilator", "--binary", "--timing", "--trace", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style", "--timescale", "1ns/1ps",
@@ -38,7 +38,7 @@ def build(files, top="bench"):
         exe, name = os.path.join(d, "sim"), "Icarus Verilog"
         cmd, run = ["iverilog", "-g2012", "-s", top, "-o", exe, *files], ["vvp", "-n", exe]
     else:
-        sys.exit("Please install a simulator first: apt install verilator (5 or newer), or iverilog")
+        sys.exit("Please install iverilog first" if icarus else "Please install a simulator first: apt install verilator (5 or newer), or iverilog")
     if not os.path.exists(exe):
         os.makedirs(d, exist_ok=True)
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -84,23 +84,26 @@ class Report:
 
 # ---------------------------------------------------------------------------------------------------- waves
 def read_vcd(path):
-    """{name: [(us, value)]}"""
-    names, waves, t, unit = {}, {}, 0, 1e-6
+    """{name: [(us, level)]} for the one-bit wires of the bench itself"""
+    names, waves, scope, t = {}, {}, [], 0
     with open(path) as f:
         text = f.read()
     m = re.search(r"\$timescale\s+(\d+)\s*(ps|ns)", text)
     unit = int(m.group(1)) * {"ps": 1e-6, "ns": 1e-3}[m.group(2)]
     head, body = text.split("$enddefinitions", 1)
-    for code, name in re.findall(r"\$var\s+\w+\s+\d+\s+(\S+)\s+(\w+)", head):
-        names[code] = name
+    for enter, code, name, leave in re.findall(r"\$scope\s+\w+\s+(\S+)|\$var\s+\w+\s+\d+\s+(\S+)\s+(\w+)|(\$upscope)", head):
+        if enter:
+            scope.append(enter)
+        elif leave:
+            scope.pop()
+        elif scope[-1] == "bench":
+            names.setdefault(code, []).append(name)
     for line in body.splitlines():
         if line[:1] == "#":
             t = int(line[1:]) * unit
-        elif line[:1] in "01xz" and line[1:] in names:
-            waves.setdefault(names[line[1:]], []).append((t, int(line[0] == "1")))
-        elif line[:1] == "b":
-            v, code = line[1:].split()
-            waves.setdefault(names[code], []).append((t, int(re.sub("[xz]", "0", v), 2)))
+        elif line[:1] and line[0] in "01xz":
+            for name in names.get(line[1:], ()):
+                waves.setdefault(name, []).append((t, int(line[0] == "1")))
     return waves
 
 
@@ -164,3 +167,25 @@ class Picture:
             f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w} {self.h}" width="{self.w}" height="{self.h}" role="img">'
                     f'<title>{self.title}</title><rect width="{self.w}" height="{self.h}" rx="8" fill="{CARD}"/>'
                     f'<rect x=".5" y=".5" width="{self.w - 1}" height="{self.h - 1}" rx="8" fill="none" stroke="{LINE}"/>' + "\n".join(self.parts) + "</svg>\n")
+
+
+def sigrok(waves, pins, decoder, show, unit):
+    """What one of sigrok's decoders reads from the wires. `pins`: its name for a wire -> ours. `unit`: ns per sample"""
+    if not shutil.which("sigrok-cli"):
+        sys.exit("Please install sigrok-cli first: sigrok judges this demo")
+    start = min(waves[w][0][0] for w in pins.values())
+    events = sorted((round((t - start) * 1000), chr(40 + i), v) for i, w in enumerate(pins.values()) for t, v in waves[w])
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "w.vcd")
+        with open(path, "w") as f:
+            f.write("$timescale 1 ns $end\n$scope module b $end\n" + "".join(f"$var wire 1 {chr(40 + i)} {n} $end\n" for i, n in enumerate(pins)))
+            f.write("$upscope $end\n$enddefinitions $end\n")
+            last = None
+            for t, code, v in events:
+                f.write((f"#{t}\n" if t != last else "") + f"{v}{code}\n")
+                last = t
+        for args in (["-i", path, "-I", f"vcd:downsample={unit}", "-o", path + ".sr"], ["-i", path + ".sr", "-P", decoder, "-A", show]):
+            r = subprocess.run(["sigrok-cli", *args], capture_output=True, text=True, timeout=300)
+            if r.returncode or "srd:" in r.stderr:
+                sys.exit("sigrok-cli: " + r.stderr[-600:])
+    return [line.split(": ", 1)[1] for line in r.stdout.splitlines() if ": " in line]

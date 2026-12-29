@@ -1,0 +1,45 @@
+1 answer checked with x^7+x^4+1
+2 request check ignored
+3 request check starts at 0000000
+4 answer check starts at 1111111
+5 takes an answer for a request
+6 address ignored
+7 top address bit ignored
+8 high byte never counts
+9 high byte stops at 255
+10 a read counts too
+11 a write answers with the old value
+12 high byte goes from 255 to 1
+13 answers after 7.9 us
+14 answers after 12.1 us
+15 a 1 is low for 0.65 us
+16 a 0 is low for 1.08 us
+17 mark low for 2.2 us
+18 bits last 2.2 us
+19 4 % fast
+20 4 % slow
+21 value sent lowest bit first
+22 check sent lowest bit first
+23 low byte written before the check is seen
+24 a request with a wrong check still writes
+25 a mark in the middle of a message is taken for a bit
+26 needs no mark
+27 writes for other addresses
+28 one bit too many
+29 one bit too few
+30 a short pull after one silent request in 20
+31 register 4 is register 0
+32 a 1 and a 0 told apart at 1.15 us
+33 a mark and a 0 told apart at 1.3 us
+34 a mark and a 0 told apart at 2.4 us
+35 holds the wire low for good after 100 answers
+36 one flipped bit in one answer of 50
+37 mark high for 0.7 us
+38 a read writes its value
+39 a 1 and a 0 told apart at 0.55 us
+40 answers twice
+41 one answer in 60 comes after 12.3 us
+42 does nothing
+43 a 1 is low for 0.35 us
+44 write bit upside down
+45 answers after 1.7 us

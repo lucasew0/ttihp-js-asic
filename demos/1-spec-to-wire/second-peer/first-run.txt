@@ -1,0 +1,89 @@
+WARNING: bench2.v:20: $readmemh(/tmp/braavos-demos/loft/second.hex): Not enough words in the file for the requested range [0:4095].
+        read    31 right of    31
+       write    41 right of    41
+   bad check     8 right of     8
+   ans check     5 right of     5
+  other addr    11 right of    11
+   neighbour     4 right of     4
+  cut, quiet     9 right of     9
+   cut, mark     8 right of     8
+     no mark     3 right of     3
+  my timing: exact 24/24, 3% off 36/36, random 25/25, corners 35/35
+  wrong because: spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 72, began 10.034 to 10.049 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 72 of 72, from the start of the message: 72 of 72
+  high bytes that went from 255 to 0: 0 (NOT TESTED, ask more)
+  registers when first seen: 00xx 0000 00xx 0000 00xx 0000 0000 00xx
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 120 120
+second-peer/judge.v:377: $finish called at 17475931012 (1ps)
+WARNING: bench2.v:20: $readmemh(/tmp/braavos-demos/loft/second.hex): Not enough words in the file for the requested range [0:4095].
+  wrong: #21 at 3139.9 us, write, sent 5eff/1011000: no answer, heard 0 falls, value xxxx, began 0.000 us after
+  wrong: #42 at 5757.6 us, write, sent 5815/0101111: no answer, heard 0 falls, value xxxx, began 0.000 us after
+  wrong: #70 at 9577.5 us, write, sent 5c56/1111100: no answer, heard 0 falls, value xxxx, began 0.000 us after
+  wrong: #111 at 14559.0 us, write, sent 58ff/1100010: no answer, heard 0 falls, value xxxx, began 0.000 us after
+        read    36 right of    36
+       write    34 right of    38
+   bad check    10 right of    10
+   ans check     5 right of     5
+  other addr     4 right of     4
+   neighbour    12 right of    12
+  cut, quiet     4 right of     4
+   cut, mark     3 right of     3
+     no mark     8 right of     8
+  my timing: exact 37/38, 3% off 34/35, random 25/26, corners 20/21
+  wrong because: spoke 0, no answer 4, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 70, began 10.033 to 10.048 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 70 of 70, from the start of the message: 70 of 70
+  high bytes that went from 255 to 0: 0 (NOT TESTED, ask more)
+  registers when first seen: 1c72 0000 0000 0000 0000 0000 0000 0000
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 116 120
+second-peer/judge.v:377: $finish called at 18883961750 (1ps)
+WARNING: bench2.v:20: $readmemh(/tmp/braavos-demos/loft/second.hex): Not enough words in the file for the requested range [0:4095].
+  wrong: #35 at 4348.7 us, write, sent 58ff/1100010: no answer, heard 0 falls, value xxxx, began 0.000 us after
+  wrong: #78 at 10097.4 us, write, sent 58f9/1010100: no answer, heard 0 falls, value xxxx, began 0.000 us after
+  wrong: #89 at 11274.6 us, write, sent 5898/0001011: no answer, heard 0 falls, value xxxx, began 0.000 us after
+        read    35 right of    35
+       write    36 right of    39
+   bad check    10 right of    10
+   ans check     5 right of     5
+  other addr    10 right of    10
+   neighbour     9 right of     9
+  cut, quiet     4 right of     4
+   cut, mark     4 right of     4
+     no mark     4 right of     4
+  my timing: exact 29/31, 3% off 29/29, random 30/30, corners 29/30
+  wrong because: spoke 0, no answer 3, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 71, began 10.033 to 10.050 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 71 of 71, from the start of the message: 71 of 71
+  high bytes that went from 255 to 0: 0 (NOT TESTED, ask more)
+  registers when first seen: 17xx 0000 0000 0000 0000 00xx 0000 0000
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 117 120
+second-peer/judge.v:377: $finish called at 18183781495 (1ps)
+WARNING: bench2.v:20: $readmemh(/tmp/braavos-demos/loft/second.hex): Not enough words in the file for the requested range [0:4095].
+  wrong: #92 at 11015.6 us, write, sent 5812/0010000: no answer, heard 0 falls, value xxxx, began 0.000 us after
+  wrong: #109 at 13693.0 us, read, sent 532c/0000000: no answer, heard 0 falls, value xxxx, began 0.000 us after
+        read    35 right of    36
+       write    37 right of    38
+   bad check     7 right of     7
+   ans check     7 right of     7
+  other addr     6 right of     6
+   neighbour    10 right of    10
+  cut, quiet     7 right of     7
+   cut, mark     6 right of     6
+     no mark     3 right of     3
+  my timing: exact 33/35, 3% off 21/21, random 32/32, corners 32/32
+  wrong because: spoke 0, no answer 2, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 72, began 10.033 to 10.050 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 72 of 72, from the start of the message: 72 of 72
+  high bytes that went from 255 to 0: 0 (NOT TESTED, ask more)
+  registers when first seen: 13xx 0000 0000 0000 0000 00xx 0000 0000
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 118 120
+second-peer/judge.v:377: $finish called at 18366439482 (1ps)

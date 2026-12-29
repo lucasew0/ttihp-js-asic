@@ -128,7 +128,7 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 - Whole mode (default): the edge loads a whole tick, for programs with two or more ticks per
   bit. An edge just before a tick postpones that tick, so such programs need divider settings
-  that keep edges away from ticks.
+  that keep edges away from ticks. If you can't tell, use `WAIT ... resync` once in every bit instead; it has no such trap.
 - Half mode (SSCFG bit 3): the edge loads half a tick, for programs with one tick per sample.
   They then sample halfway between edges. An edge on the clock of a tick counts as late: that
   tick stands and the next comes one and a half ticks later. `WAIT ... resync` also loads half
@@ -207,7 +207,7 @@ Feeder, lookups, HOLD, guards, twins and fetch ahead are off after reset.
 | 8 | B cond, off8 | eq ne cs cc mi pl always |
 | 9 | JAL rd, addr9 | |
 | 10 | JR rs | |
-| 11 | WAITEV mask8 | sleep while none of these is so ([bits](registers.md)): RX data (per engine), TX space, mailbox, reflex IRQ, timer |
+| 11 | WAITEV mask8 | sleep until one of these is true, and go on at once if one already is ([bits](registers.md)): RX data (per engine), TX space, mailbox, reflex IRQ, timer |
 | 12 | CMPI rd, imm8 | flags only; imm8 is 0 to 255 |
 | 13 | ANDI rd, imm8 | |
 | 14 | SHI rd, imm | shift by constant |

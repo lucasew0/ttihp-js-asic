@@ -57,7 +57,7 @@ USB and CAN insert an extra bit after a row of equal ones. A program that counts
 Here a small circuit between the program and the pin inserts it: it holds the `out` instruction for one bit longer, or on the way in repeats the `in` and throws the extra bit away. The program counts data bits
 and never learns about the stuffed ones.
 
-The hard part was the time. The loop also has a jump, and the repeated instruction does not repeat the jump. So the engine measures how many ticks pass from one bit to the next
+The hard part was the time. A loop for one bit is an `out` and a jump. Only the `out` is repeated, so the extra bit would be too short by the jump. So the engine measures how many ticks pass from one bit to the next
 and makes the extra bit last as long. That works for loops of 2 to 32 ticks, sending and receiving.
 
 ### Answers that are ready before the question is over
@@ -81,8 +81,8 @@ Here it is an instruction for any.
 
 **Test:** 200 random links, each with its own speed (4 to 24 clocks to a bit), message length, checksum and moment for the answer. The chip receives on one link and sends on another at the same time, and every third
 message is damaged or refused. **195 of 200** came out right: nothing lost, nothing doubled, every answer in its bit. The five failures are long messages at 6 to 10 clocks to a bit, where rounding to whole clocks moved a late
-bit too far. The fair comparison is receiving alone: **200 of 200** with `undo`, and 31 and 64 of 200 for two programs in which the
-byte-engine does the work, because the answer is due before the program knows it. A refused message is on the wire again after
+bit too far. For a comparison without `undo` we let a program on the byte-engine decide, and only receive: **200 of 200** with `undo`, and 31 and 64 of 200 for two such programs. They
+come too late, because the answer is due before the program knows whether the message was good. A refused message is on the wire again after
 267 ns (median). `cd verify && python undo/link.py --seeds 200 --first c1fb5f1_`; add `--roles in` for receiving alone, `--by after` or
 `--by during` for the two programs.
 
@@ -94,15 +94,15 @@ in a fixed slow format. The chip loads what it hears into a free engine, and fro
 This would be a bad idea if a broken or hostile lesson could take over the chip. A lesson can only choose from a table of pins, and [a proof](../verify/harmless) covers every signal on
 the wire: none leads the listening program out of its own memory.
 
-**Test:** 640 made-up devices, each with its own protocol, three messages each. With pulses of 40 ns to 4 us, **319 of 320** were understood; with 20 to 150 ns, 288 of 320. When the host loads the same program itself, it is 319
-and 287, so the lesson costs nothing. A chip that was taught another device's lesson understood 1 and 0. `cd verify && python teach/study.py formats --count 320 --seed readme1`
+**Test:** 640 made-up devices, each with its own protocol, three messages each. With pulses of 40 ns to 4 us, **319 of 320** were understood; with 20 to 150 ns, 288 of 320. When the host loads the same programs over SPI, without any lesson, it is 319
+and 287. So learning over the wire loses nothing. As a control we taught the chip another device's lesson: it understood 1 of 320 and 0 of 320. `cd verify && python teach/study.py formats --count 320 --seed readme1`
 
 ### Engines that watch each other
 
 Two engines can run the same program on the same pins. On every clock the chip compares what leaves them. At the first difference the pins let go within two clocks and the processor wakes up.
 Lockstep is an old idea from safety chips. What is ours is the choice: four jobs, or two that watch themselves, decided by one register.
 
-**Test:** We turned over one random stored bit at a random moment, 1,200 times. In a pair, 608 times: 78 of them did harm, **all 78 were noticed**. In 5 of them a wrong level had been on a pin for one clock when the chip noticed. In engines without a copy, 304 times: 22 did harm and
+**Test:** We turned over one random stored bit at a random moment, 1,200 times. In a pair, 608 times: 78 of them changed what an engine did, and **all 78 were noticed**: 5 one clock after a wrong level had reached a pin, the others before that or without any wrong level. In engines without a copy, 304 times: 22 did harm and
 nobody noticed. In the rest of the chip, 288 times: 46 did harm and nobody noticed, because twins do not cover what they share, such as the memory and the bus. `cd verify && python twin/flips.py --seed 20261229 --count 1200`
 
 ## 5. How we tested
@@ -113,8 +113,8 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 |---|---|---|
 | Can it speak protocols that we did not choose? | sigrok's list, all that were new to us; sigrok reads them | [45 of 45](protocols.md#45-protocols-that-we-did-not-choose) |
 | Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 589 of 640](../README.md#four-protocols-at-once) |
-| Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [17 tests](../verify/cores/test_cores.py) |
-| Does the Verilog do what the model says? | a solver, for every state and input | 50 of 50 proofs |
+| Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [16 tests](../verify/README.md) |
+| Does the Verilog do what the model says? | a solver, for every state and input | 50 of 50 proofs; the program store is left to random programs |
 | Can one engine disturb another? | a solver | proved: only through named channels |
 | Do the tests notice a broken chip? | 47 faults planted at random | proofs 45, random programs 36, the first eight tests 19 |
 
@@ -123,7 +123,8 @@ A test that cannot fail proves nothing.
 
 **Failures.** We count what failed and print it. Of the fast invented protocols, 51 of 640 failed, all with pulses under three clocks of the chip.
 
-**Seeds.** The four-at-once test draws its protocols from the hash of the chip's commit, and the order of the 45 real ones came from the hash of an earlier commit, not from us.
+**Seeds.** The four-at-once test draws its protocols from the hash of the chip's commit (its first version had all four messages on the wires together in only 87 of 160 groups;
+[those results](../verify/four/results/first-version) are kept), and the order of the 45 real ones came from the hash of an earlier commit, not from us.
 
 [Everything, with commands and times](../verify/README.md).
 

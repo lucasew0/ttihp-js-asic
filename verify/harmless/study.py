@@ -1,6 +1,6 @@
 """Leave out each instruction in turn: does the proof notice?
 
-    python harmless/study.py lesson|crowd [--jobs 4]
+    python harmless/study.py lesson|crowd|phone|song [--jobs 4]
 
 Leaving one out need not do any harm: most of them make a message right or wrong, which is the business of other tests. This one only asks
 whether the program can be led out of its own places."""
@@ -37,7 +37,7 @@ def without(job):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("program", choices=["lesson", "crowd"])
+    a.add_argument("program", choices=["lesson", "crowd", "phone", "song"])
     a.add_argument("--jobs", type=int, default=4)
     o = a.parse_args()
     n = len(importlib.import_module(o.program + "_rules").walk().code)

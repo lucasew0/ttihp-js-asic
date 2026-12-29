@@ -1491,3 +1491,17 @@ Limits: simulation, against judges that we wrote ourselves; the kinds of questio
 **Not new in parts, no first claimed:** ggwave's authors receive on ESP32, RP2040 and Arduino boards, with a microphone module and an analog-to-digital converter, and offer these one-tone kinds for small processors. Listening to tones through one bit is old (telephone tone decoders do it). What we have not seen: that a protocol chip without any analog part takes its orders this way for a device whose protocol it was told a moment ago.
 
 Limits: simulation only, no real microphone, loudspeaker or room, and the echoes are only decaying noise. What one types are the words that the engine sends, in hexadecimal, and their number is fixed when the program is loaded. The answer of the device can't be sung by the same program, 62 and 64 don't fit together. In Waver the fixed length has to be switched off again to read the songs of 62.
+
+### Can any sound or message break the two phone programs? (Dec 29 2026) kept, one program repaired: 65-unbreakable.patch (after 64)
+
+**Idea.** The proof of idea 59 for two more programs: every path through the byte-engine's program, with any value at all from outside, walked in the golden model with a solver. The question is not whether a message is understood but whether anything that a microphone or an unknown device can produce leads the program to write over itself, touch a port it has no business with, or run out of its own code.
+
+**Result:** proved for 62 (the chip sings to a phone) and 64 (a phone answers), for every length of message, all three speeds and both kinds of listener. 0.7 seconds a program for 64, about 1.5 for 62. Files: `verify/harmless/song_rules.py`, `phone_rules.py`.
+
+**Control:** each instruction left out in turn. The proof notices 120 of 300 in 62 and 58 of 248 in 64. Most of the others only make a message wrong, and that is what the other tests are for: while rearranging the memory of 62 I put two tables in the wrong places, and the proof was content while the sound was wrong. Its own tests noticed at once.
+
+**A real weakness of 62, found while writing down what holds at every loop.** Between two looks at the listening engine's queue, which holds four words, the program could spend more than a millisecond on the Reed-Solomon code. A device that said 16 words in one go lost some of them every time: 0 of 100 such bursts were whole. While the chip was singing, 36 of 50. Now it looks inside the inner loops, and a pointer less makes up for the instructions, so the program is as long as before (485 to 498 words). Bursts: 195 of 200, all five others are fast listeners that must be started again after each message and had only 20 us for it, at 60 us 100 of 100; while singing 50 of 50. The way from new made-up devices to the phone's text: 7 of 7, and 3 of 3 while the device goes on talking. Tests for 62: all 33 pass.
+
+**And the weak recipe that idea 61 had found** is repaired in `verify/teach/lesson.py`: slow listeners for pulse-distance protocols take a tick of 1/5.5 of the time to the look instead of 1/5. Without that they were not always back in time when the device was 3 % fast. By proof (100 protocols, 3 % off speed) 14 were refused before and 2 are now; on the Verilog with devices 3 % fast 56 of 60 were right before and 60 are now.
+
+Limits: harmless is not correct; the statements at the loops are written by hand (a wrong one is refused, not believed); nothing is said about how long a loop can take.

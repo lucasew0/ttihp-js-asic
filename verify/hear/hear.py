@@ -106,8 +106,6 @@ def settings(p, tries):
         u = recipe(p).tick * 256
         step = max(1, round(u / (100 if p.family in ("pwm", "ppm") else 400)))     # (a moment to look may be far off, a speed not)
         todo = [u, 256 * int(u / 256), 256 * int(u / 256) + 256] + [round(u) + s * k * step for k in range(1, 40) for s in (1, -1)]
-        if p.family == "ppm" and not recipe(p).listen:
-            todo.insert(1, round(u * 5 / 5.5))                   # (in the middle of the time in which it may look and has to be back again)
         for q in todo[:1 if p.family in ("sync", "sync2") else tries]:
             if q >= 256:
                 lesson = recipe(p)

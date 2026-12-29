@@ -1,6 +1,8 @@
 import crowd_rules
 import lesson_rules
+import phone_rules
 import pytest
+import song_rules
 from spike import attack
 from walk import Broken, Rules, Walk
 from words import words
@@ -77,3 +79,36 @@ def test_what_the_walk_refuses(body, why):
         with pytest.raises(Broken) as e:
             w.all()
         assert e.value.what == why
+
+
+def reached(w):
+    return w.instructions == set(range(len(w.code))) - set(w.rules.data)
+
+
+def test_no_sound_can_break_the_chip():
+    for job in phone_rules.programs(phone_rules.image, range(8, 15), (60, 1000)).values():
+        w = phone_rules.walk(*job)
+        w.all()
+        assert reached(w)
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_no_device_can_break_the_song(again):
+    listener = next(x for x, _ in song_rules.programs(song_rules.image, range(7), (60, 1000)).values() if bool(x.listen) == again)
+    w = song_rules.walk(listener)
+    w.all()
+    assert reached(w)
+
+
+@pytest.mark.parametrize("rules, line, why", [
+    ("song", "digits+4", "what should hold at digit does not"),     # does not look whether all words are taken: the text runs on
+    ("song", "poll+8", "writes to a place that is not its own"),    # the ring of 16 words without its end
+    ("phone", "place+3", "what should hold at times does not")])     # looks for the wrong byte before the first one
+def test_a_missing_instruction(rules, line, why):
+    rules = dict(song=song_rules, phone=phone_rules)[rules]
+    w, (name, k) = rules.walk(), line.split("+")
+    code = list(w.code)
+    code[w.labels[name] + int(k)] = 0xF000
+    with pytest.raises(Broken) as e:
+        rules.walk(code=code).all()
+    assert e.value.what == why

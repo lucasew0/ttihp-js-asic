@@ -63,7 +63,8 @@ text:   ld   r1, [r0+HEAD]
         st   r1, [r0+AT]
 ; the words as text: four hexadecimal digits each
 take:   ldi  r5, TEXT
-digits: ld   r1, [r0+TAIL]
+digits: jal  r6, poll
+        ld   r1, [r0+TAIL]
         ld   r2, [r0+AT]
         sub  r2, r1
         beq  coded
@@ -115,7 +116,8 @@ clear:  st   r0, [r5+1]
 root:   ld   r5, [r0+COUNT]
         ldi  r1, GEN
         add  r5, r1
-term:   ld   r1, [r5]
+term:   jal  r6, poll
+        ld   r1, [r5]
         ld   r2, [r0+N]
         call mul
         ld   r1, [r5+1]
@@ -144,10 +146,9 @@ byte:   st   r5, [r0+FROM]
         st   r1, [r0+N]
         ld   r1, [r0+ECC]
         st   r1, [r0+COUNT]
-        ldi  r6, GEN
-over:   ld   r1, [r0+N]
-        ld   r2, [r6+1]
-        addi r6, r6, 1
+over:   jal  r6, poll
+        ld   r1, [r0+N]
+        ld   r2, [r5+NEXT]
         call mul
         ld   r1, [r5+1]
         xor  r1, r3
@@ -157,7 +158,6 @@ over:   ld   r1, [r0+N]
         addi r1, r1, -1
         st   r1, [r0+COUNT]
         bne  over
-        jal  r6, poll
         ld   r5, [r0+FROM]
         addi r5, r5, 1
         ld   r1, [r0+END]
@@ -218,7 +218,8 @@ tone:   ld   r1, [r3]
         shri r5, 8
         ldi  r4, 4
         ldi  r3, 16
-put:    in   r1, STATUS0
+put:    jal  r6, poll
+        in   r1, STATUS0
         andi r1, 0x40
         bne  put
         li   r2, 0xFFFF
@@ -235,7 +236,6 @@ full:   out  r2, TX0
         sub  r5, r3
         addi r4, r4, -1
         bne  put
-        jal  r6, poll
         ld   r1, [r0+COUNT]
         addi r1, r1, -1
         st   r1, [r0+COUNT]
@@ -367,12 +367,13 @@ def ecc(n):
 def image(lesson, speed="normal", change=()):
     """(SRAM, [(address, words)] for the engines, names). `lesson`: what engine 1 has to be, see teach/lesson.py"""
     sine = [round(LOUD * (1 + math.sin(2 * math.pi * i / 64))) for i in range(64)]
-    # (what is worked out before a message may lie where the tones' paces are, and the remainder where the longest text ends)
+    # (what is worked out before a message may lie where the tones' paces are, and the remainder just behind the longest text)
     names, at, data = {n: 1 + i for i, n in enumerate(VARS)}, 1 + len(VARS), [0] * len(VARS)
-    for name, ws in (("RING", [0] * 16), ("MSG", [0] * 50), ("ECCS", [ecc(4 * n) for n in range(1, WORDS + 1)]), ("SINE", sine),
+    for name, ws in (("RING", [0] * 16), ("ECCS", [ecc(4 * n) for n in range(1, WORDS + 1)]), ("SINE", sine), ("MSG", [0] * 50),
                      ("PHASE", [(i * i << 11) & 0xFFFF for i in range(16)]), ("PACE", [0] * 16)):
         names[name], at, data = at, at + len(ws), data + ws
-    names |= dict(TEXT=names["MSG"] + 3, THIRDS=names["MSG"] - 2, REST=names["MSG"] + 35, LONG=names["ECCS"] - 1, GEN=names["PACE"], BEFORE=names["PACE"] - 1)
+    names |= dict(TEXT=names["MSG"] + 3, THIRDS=names["MSG"] - 2, REST=names["MSG"] + 36, LONG=names["ECCS"] - 1, GEN=names["PACE"], BEFORE=names["PACE"] - 1)
+    names["NEXT"] = names["GEN"] + 1 - names["REST"]           # (at most 31, so that it fits into an instruction)
     assert at < 256
     text = FIRMWARE.format(count=lesson.p.count, words=WORDS, chunk=SPEEDS[speed] * FRAME, again=AGAIN.format(count=lesson.p.count) if lesson.listen else "")
     text = text.replace("        .data\n", "".join(f"        .word {w}\n" for w in data))

@@ -76,3 +76,15 @@ def test_from_the_device_to_the_phone():
 
 def test_the_program_fits_whatever_the_device_speaks():
     assert max(len(image(talker("fit", i)[1], speed)[0]) for i in range(70) for speed in SPEEDS) <= 512
+
+
+@pytest.mark.parametrize("i", range(0, 14, 2))
+def test_a_burst_of_sixteen_words_is_not_lost(i):
+    """While it works out a song it has to go on emptying the queue, which holds four words. Until idea 65 it lost some of every such burst"""
+    p, lesson, r = talker("burst", i, (40, 1000))
+    messages = [p.message(r) for _ in range(16 // p.count)]
+    s = Singer(lesson, "fastest")
+    plan, t = s.device(messages, r)
+    s.run(t + 400000, plan)
+    ring = s.read(s.names["RING"], 16)
+    assert [lesson.got(ring[k:k + p.count]) for k in range(0, len(messages) * p.count, p.count)] == messages

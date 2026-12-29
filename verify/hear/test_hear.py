@@ -3,7 +3,7 @@
 import random
 
 import pytest
-from hear import Lesson, certain, check, replay, settings
+from hear import Lesson, certain, check, replay
 from made_up import Protocol
 from survey import chip, refused
 
@@ -70,7 +70,9 @@ def test_another_setting_hears_that_message_and_all_others(i):
 def test_a_slow_listener_that_was_not_back_in_time():
     """Found by accident in idea 60, where some messages were missed. With the device 3 % too fast the next mark ended before the program waited for it"""
     p = device(244, "ppm", (300, 1000))
-    old, new = settings(p, 2)
+    old, new = Lesson(p), Lesson(p)                             # (the recipe used to be a tick of a fifth, now it is one of 5.5)
+    old.tick *= 5.5 / 5
+    old.words = old.pack()
     assert check(p, old).word == "refuted" and check(p, new).word == "proved"
     p.off, p.jitter = 0.03, 0.05 * p.pulse
     assert chip(p, old, random.Random(244), 6) and not chip(p, new, random.Random(244), 20)

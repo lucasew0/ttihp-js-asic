@@ -1,0 +1,71 @@
+right sensor 0, seed 1: DONE 2000 2000, accepted
+right sensor 0, seed 2: DONE 2000 2000, accepted
+right sensor 0, seed 3: DONE 2000 2000, accepted
+right sensor 100, seed 1: DONE 2000 2000, accepted
+right sensor 100, seed 2: DONE 2000 2000, accepted
+right sensor 100, seed 3: DONE 2000 2000, accepted
+right sensor 101, seed 1: DONE 2000 2000, accepted
+right sensor 101, seed 2: DONE 2000 2000, accepted
+right sensor 101, seed 3: DONE 2000 2000, accepted
+right sensor 102, seed 1: DONE 2000 2000, accepted
+right sensor 102, seed 2: DONE 2000 2000, accepted
+right sensor 102, seed 3: DONE 2000 2000, accepted
+right sensor 103, seed 1: DONE 2000 2000, accepted
+right sensor 103, seed 2: DONE 2000 2000, accepted
+right sensor 103, seed 3: DONE 2000 2000, accepted
+right sensor 104, seed 1: DONE 2000 2000, accepted
+right sensor 104, seed 2: DONE 2000 2000, accepted
+right sensor 104, seed 3: DONE 2000 2000, accepted
+right sensor 105, seed 1: DONE 2000 2000, accepted
+right sensor 105, seed 2: DONE 2000 2000, accepted
+right sensor 105, seed 3: DONE 2000 2000, accepted
+right sensor 106, seed 1: DONE 2000 2000, accepted
+right sensor 106, seed 2: DONE 2000 2000, accepted
+right sensor 106, seed 3: DONE 2000 2000, accepted
+mistake 1, answer checked with x^7+x^4+1: DONE 914 2000, refused; spoke 0, no answer 0, edge count 0, check 1086, value 0, timing 0, when 0
+mistake 2, request check ignored: DONE 1259 2000, refused; spoke 416, no answer 144, edge count 29, check 0, value 152, timing 0, when 0
+mistake 3, request check starts at 0000000: DONE 909 2000, refused; spoke 0, no answer 1091, edge count 0, check 0, value 0, timing 0, when 0
+mistake 4, answer check starts at 1111111: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 1091, value 0, timing 0, when 0
+mistake 5, takes an answer for a request: DONE 1567 2000, refused; spoke 218, no answer 76, edge count 29, check 0, value 110, timing 0, when 0
+mistake 6, address ignored: DONE 1420 2000, refused; spoke 378, no answer 87, edge count 0, check 0, value 115, timing 0, when 0
+mistake 7, top address bit ignored: DONE 1910 2000, refused; spoke 59, no answer 13, edge count 0, check 0, value 18, timing 0, when 0
+mistake 8, high byte never counts: DONE 1327 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 673, timing 0, when 0
+mistake 9, high byte stops at 255: DONE 1709 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 291, timing 0, when 0
+mistake 10, a read counts too: DONE 1590 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 410, timing 0, when 0
+mistake 11, a write answers with the old value: DONE 1187 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 813, timing 0, when 0
+mistake 12, high byte goes from 255 to 1: DONE 1998 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 2, timing 0, when 0
+mistake 13, answers after 7.9 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 1091
+mistake 14, answers after 12.1 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 1091
+mistake 15, a 1 is low for 0.65 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 16, a 0 is low for 1.08 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 17, mark low for 2.2 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 18, bits last 2.2 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 19, 4 % fast: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 20, 4 % slow: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 21, value sent lowest bit first: DONE 921 2000, refused; spoke 0, no answer 0, edge count 0, check 1077, value 2, timing 0, when 0
+mistake 22, check sent lowest bit first: DONE 1047 2000, refused; spoke 0, no answer 0, edge count 0, check 953, value 0, timing 0, when 0
+mistake 23, low byte written before the check is seen: DONE 1841 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 159, timing 0, when 0
+mistake 24, a request with a wrong check still writes: DONE 1785 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 215, timing 0, when 0
+mistake 25, a mark in the middle of a message is taken for a bit: DONE 1943 2000, refused; spoke 5, no answer 37, edge count 7, check 0, value 8, timing 0, when 0
+mistake 26, needs no mark: DONE 1938 2000, refused; spoke 34, no answer 13, edge count 0, check 0, value 15, timing 0, when 0
+mistake 27, writes for other addresses: DONE 1867 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 133, timing 0, when 0
+mistake 28, one bit too many: DONE 909 2000, refused; spoke 0, no answer 0, edge count 1091, check 0, value 0, timing 0, when 0
+mistake 29, one bit too few: DONE 909 2000, refused; spoke 0, no answer 0, edge count 1091, check 0, value 0, timing 0, when 0
+mistake 30, a short pull after one silent request in 20: DONE 1968 2000, refused; spoke 30, no answer 2, edge count 0, check 0, value 0, timing 0, when 0
+mistake 31, register 4 is register 0: DONE 1821 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 179, timing 0, when 0
+mistake 32, a 1 and a 0 told apart at 1.15 us: DONE 1859 2000, refused; spoke 0, no answer 141, edge count 0, check 0, value 0, timing 0, when 0
+mistake 33, a mark and a 0 told apart at 1.3 us: DONE 1643 2000, refused; spoke 0, no answer 357, edge count 0, check 0, value 0, timing 0, when 0
+mistake 34, a mark and a 0 told apart at 2.4 us: DONE 1889 2000, refused; spoke 1, no answer 109, edge count 0, check 0, value 1, timing 0, when 0
+mistake 35, holds the wire low for good after 100 answers: DONE 187 2000, refused; spoke 822, no answer 991, edge count 0, check 0, value 0, timing 0, when 0
+mistake 36, one flipped bit in one answer of 50: DONE 1979 2000, refused; spoke 0, no answer 0, edge count 0, check 21, value 0, timing 0, when 0
+mistake 37, mark high for 0.7 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 38, a read writes its value: DONE 1598 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 402, timing 0, when 0
+mistake 39, a 1 and a 0 told apart at 0.55 us: DONE 1639 2000, refused; spoke 0, no answer 359, edge count 0, check 0, value 2, timing 0, when 0
+mistake 40, answers twice: DONE 916 2000, refused; spoke 301, no answer 220, edge count 563, check 0, value 0, timing 0, when 0
+mistake 41, one answer in 60 comes after 12.3 us: DONE 1982 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 18
+mistake 42, does nothing: DONE 909 2000, refused; spoke 0, no answer 1091, edge count 0, check 0, value 0, timing 0, when 0
+mistake 43, a 1 is low for 0.35 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 1091, when 0
+mistake 44, write bit upside down: DONE 913 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 1087, timing 0, when 0
+mistake 45, answers after 1.7 us: DONE 909 2000, refused; spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 1091
+the judge's own messages: 2190, all on the page: {'request, our address': 1139, 'cut short': 218, 'cut short by a new mark': 94, 'answer, our address': 202, 'wrong check': 172, 'no mark': 97, 'request, other address': 295, 'played by the judge as a neighbour': 150, 'answer, other address': 67}
+ALL AS IT SHOULD BE

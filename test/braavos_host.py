@@ -6,7 +6,7 @@ import sys
 
 from cocotb.clock import Clock
 from cocotb.handle import Force, HierarchyObject, Release
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sw"))
 
@@ -91,23 +91,39 @@ _powered_up = False
 async def _power_up(dut):
     """Gate level only: start every flop and latch at a random 0/1, as silicon does, instead of X.
 
-    Gates can hide a synchronous reset behind logic that a simulator cannot resolve from X
-    (a & ~a reads X, not 0), so a flop that resets in silicon could stay X forever.
-    Flops are held for one clock edge. Latches are held until reset has settled, because the
-    unwritten program words feed the logic around those flops."""
+    Gates can hide a synchronous reset, or that two inputs of a multiplexer are the same, behind logic that a
+    simulator cannot resolve from X (a & ~a reads X, not 0), so a flop that is right in silicon could stay X forever.
+    Flops are held for one clock edge. The latches are the program words. They are held until reset has settled, and
+    then each word is written with a random value of its own: an unwritten word is unknown, but never X."""
     rng = random.Random(int(os.environ.get("POWERUP_SEED", "1")))
     cells = [c for c in dut.user_project if isinstance(c, HierarchyObject)]
     flops = [c.Q for c in cells if "_dfrb" in c._def_name]
-    latches = [c.Q for c in cells if "_dlh" in c._def_name]
+    latches = [c for c in cells if "_dlh" in c._def_name]
     assert flops and latches, "no flops or latches found in the gate-level netlist"
-    for q in flops + latches:
+    for q in flops + [c.Q for c in latches]:
         q.value = Force(rng.getrandbits(1))
     await ClockCycles(dut.clk, 2, FallingEdge)
     for q in flops:
         q.value = Release()
     await ClockCycles(dut.clk, 6, FallingEdge)
-    for q in latches:
-        q.value = Release()
+    left = latches
+    while left:                         # the latches of a word share the net that opens them
+        opens = left[0].GATE
+        opens.value = Force(1)
+        await Timer(2, unit="ns")
+        word = [c for c in left if c.GATE.value == 1]
+        left = [c for c in left if c.GATE.value != 1]
+        for c in word:
+            c.D.value = Force(rng.getrandbits(1))
+        await Timer(2, unit="ns")
+        opens.value = Release()
+        await Timer(2, unit="ns")
+        for c in word:
+            c.D.value = Release()
+    for c in latches:
+        c.Q.value = Release()
+    await Timer(1, unit="ns")
+    assert all(c.Q.value.is_resolvable for c in latches)
     dut._log.info(f"power-up: {len(flops)} flops and {len(latches)} latches started at random values")
 
 

@@ -1549,3 +1549,24 @@ The walk had to learn one thing: a pointer that leads to an engine's registers (
 No fault was found this time, which is a result too: the two programs had been walked by every other test before.
 
 Limits: as for 59 and 65. Harmless is not correct, nothing is said about time, and the statements at the loops are written by hand (a wrong one is refused). A bit that turns over by itself is another matter (57). The ring of chips (60) is left out on purpose: there the neighbour is allowed to rewrite the program.
+
+### A device brings its own driver, and the chip only believes the maker it knows (Dec 29 2026) works, firmware only: 68-signed.patch (after 67)
+
+**Idea.** In idea 58 a device's first message is the program with which the chip then speaks its protocol. Its weak side: whoever can touch the wire can teach the chip. Now a lesson carries a signature of 32 bits that only somebody with the key can work out (SPECK32/64 as a chained checksum over the whole lesson, whose first word says how long it is). The byte-engine works it out before anything of the lesson is used. 291 of 512 words, 80 more than without; two engines are still free. Files: `verify/signed/`.
+
+**Trying them all takes years.** After a wrong signature the chip takes no lesson at all for 0.097 seconds. At that rate a forger needs 6.6 years on average. The device that is already plugged in works on meanwhile.
+
+**Results on the Verilog:**
+
+| | |
+|---|---|
+| 160 new made-up protocols, 40 to 4,000 ns, lesson with the right signature, three messages each | 159 right, exactly as many as without signatures |
+| the same lessons signed with a key that is wrong in one bit of each word | 0 taken, no wire moved |
+| 240 signed lessons changed by somebody without the key: a bit, words more or less, two words swapped, another lesson's signature, none | 238 refused; the other two were no change at all |
+| the right lesson after four forged ones | 60 of 60 understood |
+
+**Checks:** the cipher gives the example in its paper. The proof of idea 59 holds for this program too: whatever comes over the wire, signed or not, it writes over neither itself nor the key (260 of 260 instructions). A version that doesn't look at the result is noticed.
+
+**Not new in parts:** signed drivers and signed firmware are everywhere, and so are chips that prove who made them. What we have not seen is a protocol chip that takes the program for an unknown device from the device's own wire and only from a maker it trusts. No first claimed.
+
+Limits: simulation. One key for maker and chip, so whoever reads it out of the chip through the host port can sign. The signature says who wrote a driver, not who sends it: a recorded lesson can be played again, and then the chip gets that same driver. A stranger on the wire can keep the chip deaf to new lessons. The cipher is small (32 bits a block) because the program has to fit beside everything else.

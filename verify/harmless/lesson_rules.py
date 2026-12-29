@@ -14,14 +14,15 @@ STORE = 0x4020                          # the program of engine 1
 LONGEST = 32                            # words that it holds
 
 
-def rules(at):
+def rules(at, sign=0):
+    """`sign`: words of a signature behind the program, see ../signed/"""
     count, end, buf = at["COUNT"], at["END"], at["BUF"]
 
     def lesson(s):
         """Either nothing is being taken in, or a lesson of a possible length, of which COUNT words are there"""
         n = s.at(buf) & 0xFF
         return z3.Or(z3.UGE(s.at(count), 0x8000), s.at(count) == 0,
-                     z3.And(z3.ULT(s.at(count), s.at(end)), s.at(end) == n + HEAD + 2, z3.ULE(1, n), z3.ULE(n, LONGEST)))
+                     z3.And(z3.ULT(s.at(count), s.at(end)), s.at(end) == n + HEAD + 2 + sign, z3.ULE(1, n), z3.ULE(n, LONGEST)))
 
     def rest(s):
         return z3.And(lesson(s), s.reg(3) == STORE, s.reg(4) == buf, z3.ULE(1, s.reg(2)), z3.ULE(s.reg(2), LONGEST))

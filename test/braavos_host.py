@@ -113,7 +113,9 @@ async def _power_up(dut):
 
 async def reset(dut, period_ns=16.668):
     global _powered_up
-    cocotb_clock = Clock(dut.clk, period_ns, unit="ns")
+    # CLOCK_HIGH=55: the clock is high for 55 % of its period, as a board's clock may be
+    high = round(period_ns * float(os.environ.get("CLOCK_HIGH") or 50) / 100, 3)
+    cocotb_clock = Clock(dut.clk, period_ns, unit="ns", period_high=high)
     import cocotb
     cocotb.start_soon(cocotb_clock.start())
     dut.ena.value = 1

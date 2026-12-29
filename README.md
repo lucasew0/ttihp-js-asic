@@ -18,7 +18,7 @@ The commands start from a clean clone ([how to install](#try-it)). Times are for
 
 | Claim | Result | Look closer | Command | Time |
 |---|---|---|---|---|
-| It speaks protocols that it was not designed for | **45 of 45** real protocols: all that sigrok, an open logic analyser, can read from pins and that were new to the chip. sigrok judges. In 29 the chip only sends, in 16 it plays both ends | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
+| It speaks protocols that it was not designed for | **45 of 45** real protocols: every decoder of sigrok, an open logic analyser, that reads pins and was new to the chip (two of them read the same bus). sigrok judges. In 16 one chip plays both ends, in 17 a second chip hears the first, 12 are only sent | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
 | Four of them at once | **640 of 640** invented protocols, four at a time, all four on the wires together. With pulses near the chip's own clock, 20 to 150 ns: **589 of 640** | [below](#four-protocols-at-once) | `python verify/four/run.py` | 1 min |
 | It works with circuits that we did not write | 9 public cores, among them a USB host, a CAN controller and a debug port: **14 of 14** tests | [`verify/cores`](verify/README.md) | `verify/cores/fetch.sh && cd verify && python -m pytest cores/test_cores.py` | 2 min |
 | The Verilog does what its readable model says | **50 of 50** proofs, for every state and every input of all blocks but the program store, which random programs test | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
@@ -98,7 +98,7 @@ At one moment all four messages are on the wires. A judge that knows only the ru
 | 20 to 150 ns | **589 of 640** | 114 of 160 | 146 of 160 | 627 of 627 |
 
 **What failed in the fast row:** 18 sent an edge too far off, 20 read wrong or missing bits, and 13 had no program that fits in 32 instructions or finds a clock setting close enough. All 51 have pulses below
-50 ns, three clocks of the chip; from there up, 355 of 355 are right. In all 1,267 that ran, no engine ever moved an edge of another.
+50 ns, three clocks of the chip; from there up, 355 of 355 are right. In all 1,267 that ran, no engine ever moved an edge of another. On the gates of the finished layout the first row gives the same: 640 of 640.
 
 **The control:** we take one pulse out of one line. The judge refuses 157 of 160, and the other three lines stay right in all 160. In the three that pass, the program did not need that pulse. The protocols are
 drawn from the hash of the chip's commit, not from a number that we picked. `--fast` repeats the second row, `--spoil` the control.
@@ -158,7 +158,7 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 - **Proofs** that the Verilog and a readable Python model agree, and that no engine can disturb another.
 - **We broke the chip on purpose.** Of 47 small faults planted in the Verilog the proofs caught 45, random programs 36, the first eight tests 19. One of the two that got past the proofs
   showed a real hole in them, now closed.
-- **Controls that must fail**: a lost pulse, a moved edge, another device's program.
+- **Controls that must fail**: a lost pulse, a moved edge, another device's program. Of the 45 recordings with one lost pulse sigrok refused 42; [why not the other three](docs/protocols.md#45-protocols-that-we-did-not-choose).
 
 [More, with commands and times](verify/README.md).
 
@@ -166,15 +166,15 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 
 ![Where the blocks lie: the four bit-engines take most of the room, their program stores the right edge, memory and byte-engine the lower left corner](docs/img/layout.png)
 
-| | Local build | GitHub's build |
-|---|---|---|
-| Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro | same netlist |
-| Speed at the slow corner | 63.8 MHz; the chip needs 60 | [running](https://github.com/lucasew0/ttihp-js-asic/actions/workflows/gds.yaml?query=branch%3Acombined-undo-twins) |
-| Setup and hold, three corners, clock high for 40 to 60 % of its period | no failure, with 20 % of the clock kept for the board | running |
-| Antenna rules, layout against netlist | pass | running |
-| Precheck, tests on the finished gates | not run locally | running |
+| | |
+|---|---|
+| GitHub's build: layout, Tiny Tapeout's precheck, antenna rules, layout against netlist | [passed](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52451874017) |
+| Highest clock at the slow corner | 61.8 MHz; the chip needs 60 |
+| Clock high for 40 to 60 % of its period, 20 % of the clock kept for the board | no failure in three corners (local build) |
+| Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro |
+| Tests on the finished gates, without delays | the 640 protocols from above, four at once: **640 of 640** (local build) |
 
-The speed is close to what is needed, so small changes must be measured again. Commits `d485dad`, `c1fb5f1` and `1773146` hold the same circuit: the netlist after synthesis is the same line for line.
+GitHub built commit `d485dad`; `1773146` has the same circuit, line for line after synthesis. The speed is close to what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
 
 ## Limits
 
@@ -182,7 +182,7 @@ The speed is close to what is needed, so small changes must be measured again. C
 - 32 instructions for each engine, 1 KB of memory for code and data together. A USB mouse with its tables fills 476 of the 512 words.
 - 10BASE-T is received with edges up to 8 ns early or late; the standard allows 13.5 ns. As a JTAG target the chip follows 500 kHz and fails at 600, as an SWD target 700 kHz and fails at 850.
 - Three of the 45 drawn protocols are not at full speed or complete: LPC runs at 3 MHz instead of 33, the DCF77 time signal 1,000 times too fast to save simulation time, and AC'97 lacks
-  the codec's data line. Many were tried in one role only; the [list](docs/protocols.md) says which.
+  the codec's data line. 12 are only sent; the [list](docs/protocols.md) says which.
 - USB and CAN need a transceiver on the board, I2C needs pull-ups.
 - An AI that knew the chip wrote the programs. An AI that did not know it wrote [one more](examples/unseen/README.md) from the documentation. No person outside the team has tried yet.
 

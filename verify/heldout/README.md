@@ -29,8 +29,13 @@ All 45 are done (rounds 1 to 4). Every one works with firmware only, in RTL simu
     python run.py z80 swim --seeds 10
     python run.py --slow 400               # a host that pauses up to 400 us before every word
     python run.py --spoil                  # the control: these should fail
+    python listen.py                       # the other direction: a second chip hears 17 of the 29 that run.py only sends
+    python listen.py --spoil               # its control
 
-What this does not show: electrical levels, conformance beyond what a decoder checks, or that a stranger could write the firmware
+**The other direction.** `listen.py` plays the recording that sigrok has read to a second chip, at its own speed, slower and faster (from 0.15 % for FlexRay
+to 20 % for Wiegand), with a random start. What that chip puts into its memory must say, line for line, what sigrok said.
+
+What this does not show: a listener beside noise or bad edges, electrical levels, conformance beyond what a decoder checks, or that a stranger could write the firmware
 (the AI that wrote it also worked on the chip). Two engines cannot drive the same output pin, so the second party on a shared wire
 gets a pin of its own that the board ties to the first. The SWIM target and the MCS-48 memory follow a script: they do not decode
 the commands themselves. The Z80 bus has no address lines (13 of 14 pins are in use) and one machine-cycle length.

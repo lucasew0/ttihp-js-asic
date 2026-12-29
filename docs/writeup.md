@@ -112,6 +112,7 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 | Question | Judge | Result |
 |---|---|---|
 | Can it speak protocols that we did not choose? | sigrok's list, all that were new to us; sigrok reads them | [45 of 45](protocols.md#45-protocols-that-we-did-not-choose) |
+| Can it hear them too? | a second chip gets the recording of the first at three speeds; it must say what sigrok said | 17 of 17 that were only sent before; 12 are still only sent |
 | Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 589 of 640](../README.md#four-protocols-at-once) |
 | Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [14 tests](../verify/cores/test_cores.py) |
 | Does the Verilog do what the model says? | a solver, for every state and input | 50 of 50 proofs; the program store is left to random programs |
@@ -127,6 +128,9 @@ A test that cannot fail proves nothing.
 [those results](../verify/four/results/first-version) are kept), and the order of the 45 real ones came from the hash of an earlier commit, not from us.
 
 [Everything, with commands and times](../verify/README.md).
+
+**Gates.** The chip that is made is not the Verilog but the gates that the tools made of it. On the netlist of the finished layout the 640 invented protocols, four at once, came out as before: 640 of 640. That run has no
+delays; the delays are checked by timing analysis, which leaves [0.5 ns in the slowest corner](layout/README.md).
 
 ## 6. What went wrong
 

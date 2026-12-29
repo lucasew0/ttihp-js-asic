@@ -1,0 +1,28 @@
+                          |uio_in[3]                                  
+uio_in[6]                                  |uio_in[6]                                  
+uio_in[7]                                  |uio_in[7]                                  
+uio_in[4]                                  |uio_in[4]                                  
+ui_in[1]                                   |ui_in[1]                                   
+uio_in[0]                                  |uio_in[0]                                  
+ui_in[2]                                   |ui_in[2]                                   
+ui_in[3]                                   |ui_in[3]                                   
+ui_in[4]                                   |ui_in[4]                                   
+ui_in[0]                                   |ui_in[0]                                   
+ui_in[5]                                   |ui_in[5]                                   
+ui_in[6]                                   |ui_in[6]                                   
+ui_in[7]                                   |ui_in[7]                                   
+rst_n                                      |rst_n                                      
+VGND                                       |VGND                                       
+VPWR                                       |VPWR                                       
+clk                                        |clk                                        
+ena                                        |ena                                        
+---------------------------------------------------------------------------------------
+Cell pin lists are equivalent.
+Device classes tt_um_lucasew0_braavos and tt_um_lucasew0_braavos are equivalent.
+
+The following subcircuits were treated as black boxes,
+and their contents were not compared:
+  Circuit (1): sg13cmos5l_a21oi_1 sg13cmos5l_dlygate4sd3_1 sg13cmos5l_tiehi sg13cmos5l_decap_8 sg13cmos5l_nand2_1 sg13cmos5l_mux2_1 sg13cmos5l_decap_4 sg13cmos5l_nand3_1 sg13cmos5l_dfrbpq_1 sg13cmos5l_buf_16 sg13cmos5l_a21o_1 sg13cmos5l_dlhq_1 sg13cmos5l_nor3_1 sg13cmos5l_a221oi_1 sg13cmos5l_buf_1 sg13cmos5l_a22oi_1 sg13cmos5l_nor2_1 sg13cmos5l_o21ai_1 sg13cmos5l_nand4_1 sg13cmos5l_and3_1 sg13cmos5l_nor2b_1 sg13cmos5l_buf_8 sg13cmos5l_mux4_1 sg13cmos5l_buf_2 sg13cmos5l_inv_1 sg13cmos5l_nand2b_1 sg13cmos5l_buf_4 sg13cmos5l_or2_1 sg13cmos5l_xor2_1 sg13cmos5l_nor4_1 sg13cmos5l_xnor2_1 sg13cmos5l_and2_1 sg13cmos5l_lgcp_1 sg13cmos5l_nand3b_1 sg13cmos5l_a21oi_2 sg13cmos5l_and2_2 sg13cmos5l_antennanp sg13cmos5l_dfrbpq_2 sg13cmos5l_dllrq_1 sg13cmos5l_mux2_2 sg13cmos5l_or3_1 sg13cmos5l_nand2b_2 sg13cmos5l_and4_1 sg13cmos5l_a21o_2 sg13cmos5l_nor4_2 sg13cmos5l_or4_1 sg13cmos5l_and4_2 sg13cmos5l_nor2b_2 sg13cmos5l_nor3_2 sg13cmos5l_nand2_2 sg13cmos5l_tielo sg13cmos5l_inv_2 sg13cmos5l_inv_8 sg13cmos5l_nor2_2 sg13cmos5l_inv_4 sg13cmos5l_or2_2 sg13cmos5l_or3_2 sg13cmos5l_and3_2 sg13cmos5l_or4_2
+
+Final result: Circuits match uniquely.
+.

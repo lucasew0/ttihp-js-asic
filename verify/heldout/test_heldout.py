@@ -6,6 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import listen  # noqa: E402
 import run  # noqa: E402
 
 
@@ -24,3 +25,18 @@ def test_heldout(name):
 @pytest.mark.parametrize("name", ["tlc5620", "tdm_audio", "iec", "swim"])
 def test_a_lost_pulse_is_noticed(name):
     assert run.one((name, 1, True, 0))[-1]
+
+
+QUICK = [n for n in listen.EARS if n not in SLOW and n != "usb_power_delivery"]
+
+
+@pytest.mark.parametrize("name", QUICK)
+def test_the_other_direction(name):
+    *_, out, _ = listen.one((name, 1, False))
+    assert len(out) == 3 and not any(bad for _, _, bad, _ in out), out
+
+
+@pytest.mark.parametrize("name", ["tlc5620", "flexray", "dmx512"])
+def test_the_listener_notices_a_lost_pulse(name):
+    *_, out, _ = listen.one((name, 1, True))
+    assert all(bad for _, _, bad, _ in out), out

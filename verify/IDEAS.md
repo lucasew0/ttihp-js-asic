@@ -1786,3 +1786,23 @@ The honest catch is the last row, and it is the protocol's, not the chip's. A on
 Limits: the `test/` SWD target model in simulation, single lost/doubled edges at sampled points of one read, cycle-exact to the golden model but not a proof over every path (idea 55's method would). JTAG, whose reset is five TMS-high clocks, is the next step. Not run on the richer `port.py` firmware or over OpenOCD; the parity-shift escape is a framing property and would carry to both.
 
 **Credit.** Our own idea 53 (recovery of receive programs) and patch 34 (the debug port). The fault is a lost or doubled clock edge; the single-parity limit of SWD is the ARM ADI standard's, long known. No code borrowed.
+
+## 8b/10b SerDes by program alone (Dec 29 2026): works in simulation, firmware only, 77-serdes.patch
+
+**Idea.** A real DC-balanced self-clocking SerDes line code, 8b/10b (Widmer & Franaszek, IBM 1983; the code of PCIe, SATA and Gigabit Ethernet), run by the chip's own program on an ordinary pin. The byte-engine encodes a byte stream to 10-bit symbols with running disparity, from the small sub-block tables in its SRAM; a bit-engine streams the symbols, framed by a K28.5 comma, onto uio5. Inspired by the Tiny Tapeout 26 entry "PCS Lite: Asynchronous 8b10b SerDes" (credit; no code taken). This is the SENDER; the receiver, comma word-alignment and recovery are idea 78.
+
+**Built** (`verify/serdes/`): `reference.py`, an independent golden 8b/10b codec built from the published tables (a public standard, transcribed, no code borrowed) and exhaustively checked; `serdes.py`, the byte-engine encoder (both sub-block columns in SRAM, selected by the running disparity, with the D.x.A7 alternate) and a bit-engine streamer; `test_serdes.py`, 7 tests.
+
+| question | answer |
+|---|---|
+| golden codec: round-trip every byte at both disparities; run length; digital sum | 256 both ways; runs <= 5; sum stays in a window of 6 (DC-balanced) |
+| chip byte-engine symbols vs the golden codec, every byte value | identical (3 blocks of 120, both disparities reached) |
+| chip streamed out of uio5 vs what the golden codec would send | identical, bit for bit, over random streams; begins with the comma |
+| the wire's digital sum, and its longest run | window of 6; longest run 5 (the 8b/10b (0,4) guarantee) |
+| control: a sender that ignored running disparity (always the RD- column) | digital sum runs away (window > 20): the balance is the disparity logic, not luck |
+
+**What it shows.** The chip emits a genuine SerDes physical-coding-sublayer stream, self-clocking and DC-balanced, with no dedicated hardware: ordinary bit- and byte-engines and a few tables. The wire equals an independent golden codec bit for bit, so it would interoperate with real 8b/10b silicon. The control (disparity ignored) is badly unbalanced, so the running-disparity logic is doing the work.
+
+Limits: RTL simulation; build-then-stream (the symbols are built in SRAM then streamed, so a bounded block per run, not yet an endless live stream); the device-player engine is borrowed as the streamer while sending; the receiver (10b->8b, comma word-alignment, disparity check and recovery after a bit slip) is idea 78. No first claimed: 8b/10b is a 1983 standard and SerDes PCS blocks are everywhere; what is ours is doing it in this emulator's firmware.
+
+**Credit.** 8b/10b: Widmer & Franaszek, IBM 1983 (the tables are the ANSI/IEEE standard's). Tiny Tapeout 26 "PCS Lite: Asynchronous 8b10b SerDes" for the nudge. No code borrowed.

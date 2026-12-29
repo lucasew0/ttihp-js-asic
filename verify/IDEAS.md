@@ -1765,3 +1765,24 @@ Limits: this reads the clock from inside; a full reconstruction from the wire al
 **What it shows.** The chip always recovers, because every lesson begins with a mark (four units high) and the EAR's `jmp !pin l0 top` clears the receiver on it, so a fresh frame starts whatever state the last one left. And the CRC-32 fully protects the driver's identity against a single wire accident: a damaged lesson is either refused or is harmless and gives the same program; it is never learned as a wrong driver (nor is it after two accidents). The control, whose receiver is not cleared on the mark, cannot find its way back at all (0 of 6): a bad lesson leaves it stuck, which is the fault idea 53 found in the PS/2 program, shown here to be the thing the mark re-sync prevents.
 
 Limits: these are made-up drivers in simulation, with single-edge and double-edge accidents and a sampling of the injection points, not a proof over every path (idea 55's method would give that). Only the lesson receiver (engine 0); the byte-engine that copies the learned program is covered by idea 59.
+
+## A clock-edge accident on the SWD port, and the single parity bit (Dec 29 2026): keep, tests only, 76-glitch.patch
+
+**Idea.** Idea 53's question (does a receiver find its way back after a wire accident?) for the SWD debug port, but for an accident of the clock, not the data. The debugger's clock glitches: the target misses one SWCLK rising edge, or sees one too many. From that edge on, the whole bit-framing is shifted until a line reset. Patch 34 cut transfers short and flipped single bits; it did not lose or double a clock edge, where the frame slides rather than ends.
+
+**Built** (`verify/openocd/glitch.py`, `test_glitch.py`): a probe that drives the SWD target (`chip.py`) one SWCLK period at a time, so a lost or doubled edge can be put at any of the 46 positions of a read. The same accident is driven into the golden `swd.Target` model in step, to compare clock for clock. 186 tests, 80 s, no OpenOCD needed (pure simulation on the bench).
+
+| question | answer |
+|---|---|
+| a lost or doubled edge at any position (46 each way, 92 in all): does a line reset bring it back? | 92 of 92 recover; the next read is right |
+| the chip's wire beside the golden model's, clock for clock, through the accident | identical in all 92 |
+| control: the same accidents with a line reset of 40 ones (under the detector's 50) | 0 of 23 recover, against 23 of 23 with the proper 56 |
+| a shifted read that still passes SWD's one parity bit and would be taken as good | 18 of 46 (lost), 14 of 46 (doubled) — **the same values on chip and on the golden model** |
+
+**What it shows.** The port always finds its way back from a single clock-edge accident: one proper line reset re-syncs the detector and the next transfer is correct. The control makes the mechanism plain — a reset too short for the detector recovers nothing. And the chip is the golden model clock for clock even while the frame is shifted, so it invents and hides nothing the rules do not.
+
+The honest catch is the last row, and it is the protocol's, not the chip's. A one-edge shift of a read turns a fixed register into a different value, and SWD carries only one parity bit, so about a third of the shifts of a fixed value (here the DPIDR) pass it and a debugger would take the wrong value as good. The golden model does the identical thing, value for value, so this is SWD's single-parity framing, not this silicon. The guard against it is the DP's sticky error on a *failed* parity and the discipline of a line reset and a re-read, which a real debugger keeps; our port keeps the sticky error and re-syncs on the reset. Patch 34 already showed the port raises WDATAERR and is never silently wrong under a single wrong *bit*; this adds that a clock-edge *shift* can still slip past the one parity bit, as it would on any SWD target.
+
+Limits: the `test/` SWD target model in simulation, single lost/doubled edges at sampled points of one read, cycle-exact to the golden model but not a proof over every path (idea 55's method would). JTAG, whose reset is five TMS-high clocks, is the next step. Not run on the richer `port.py` firmware or over OpenOCD; the parity-shift escape is a framing property and would carry to both.
+
+**Credit.** Our own idea 53 (recovery of receive programs) and patch 34 (the debug port). The fault is a lost or doubled clock edge; the single-parity limit of SWD is the ARM ADI standard's, long known. No code borrowed.

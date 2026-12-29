@@ -1370,7 +1370,8 @@ On the Verilog, with new seeds: any stored bit of the chip, 400 flips with the p
 
 **Rules, from this round:** a check that protects the program has to protect itself, so there must be two that share nothing; check the copy that you send, not the original; no sum inside what it sums up; zeros must not be right. And for tests: random flips say how often something happens, only turning over every bit says whether it can.
 
-Limits: the quick model leaves out the chips' own work and the shape of the wires, and tries five moments for each bit, not all. Several flips at once, or noise on the wires between the chips, are not covered: with ten spikes on those wires in a row 3 of 80 rings of the old program never healed. Not measured again yet for the new one.
+Limits: the quick model leaves out the chips' own work and the shape of the wires, and tries five moments for each bit, not all. Several flips at once, or noise on the wires between the chips, are not covered: with ten spikes on those wires in a row 3 of 80 rings of the old program never healed. A second run by another session, with its own seeds: eight flips at once 0 of 90 never healed (7 before), 200 words overwritten 0 of 45, ten spikes 0 of 40, but 8 ms of spikes on all link wires 16 of 40, about as before. Of 2,816 bits of the program, each turned over once at a random moment, 3 never healed, about 1 in 900.
+What happens in those three (270:0, 270:2, 272:10): the chip with the flip sends rubbish and wrecks the third one, and the first, whose program is right, stands still, so nobody is left to heal. A program can't get out of that by itself; it would take a watchdog in the chip that starts the byte-engine again.
 
 ### Does a listener hear every message? (Dec 28 2026) kept, tests: 61-hear.patch (after 60b)
 
@@ -1404,3 +1405,40 @@ So 54 of 68 weak listeners would have passed as good. Slower ones, 40 to 1,000 n
 **Not new in parts:** proving that a serial receiver hears its sender: Moore (Manchester code, 1993), Brown and Pike (8N1 and biphase mark, with invariants written by hand), Vaandrager and others (biphase mark with a timed model checker), Schmaltz (FlexRay). Among the contest entries MarcosAsh/protocol-emulator proves the bits of two receivers, USB at any sampling phase and 10BASE-T with jitter and drift, each with a proof of its own. What we have not seen is one check that does it without any help for whatever program and protocol it is given. No first is claimed.
 
 Limits: a model of the sender, not a real one: no spikes, no slow edges, no doubt in the input flip-flops. Nine speeds, not every one between. The device leaves three bit times of rest between messages, and a listener that has to be started anew is assumed to be ready by then. Only listening (sending: idea 18), only one engine, only the instructions that our listeners use. Slow protocols with long messages take too long for some kinds.
+
+### The chip tells your phone what it hears (Dec 29 2026) works, firmware only: 62-sing.patch (after 61)
+
+**Idea.** A chip that listens to an unknown device still needs a computer beside it to say what the device said. Now a small speaker on one pin is enough: the chip sings what it has heard, and a phone lying beside it shows it as text. The phone needs nothing from us. It runs a free app that exists already (Waver, also a web page), which understands ggwave, an open format for data over sound by Georgi Gerganov. No radio, no cable, no driver, no pairing.
+
+**How** (`verify/sing/`). Engine 1 listens to the device, in a made-up protocol or any other. The byte-engine turns the words into text (four hexadecimal digits each), works out ggwave's Reed-Solomon code, and adds up 6 tones for the data, or 16 for the beginning and the end, 37,500 times a second, from a table of 64 sine values. Engine 0 shifts the sum out as a pulse whose length is the loudness. Between two samples the byte-engine looks whether the device has said more, and what it hears while it sings comes in the next song. 485 to 498 of 512 words, engines 2 and 3 are free. A song for one to eight words takes 1.5 to 3.8 seconds at the slowest of ggwave's three audible speeds, the one we recommend, and 0.9 to 1.7 at the fastest.
+
+**The judge** is ggwave 0.4.3 itself, unchanged. It reads the pin's level as a sound card would take it up, also after a small speaker (little below 500 Hz and above 6 kHz).
+
+| made-up protocols where the device talks, 40 to 4,000 ns, seven kinds | |
+|---|---|
+| Verilog, until the text and its redundancy are ready | 160 of 160 right |
+| Verilog, from the device's wires to the text that ggwave prints, fastest speed | 27 of 28 right |
+| the same at the slowest speed | 8 of 8 right |
+| the device goes on talking while the chip sings, fastest speed | 7 of 8 right |
+
+**As good as a perfect sender.** The sound worked out in numbers is the same as the Verilog's pin, clock by clock over whole songs, so it can be tried in quantity. 100 new messages at each noise level (white noise over 24 kHz, against the sound's own loudness), the fastest speed / the slowest:
+
+| noise louder than the sound by | the pin | after a small speaker | a perfect sender in floating point |
+|---|---|---|---|
+| 3 dB | 98 / 99 | 99 / 99 | 99 / 98 |
+| 5 dB | 95 / 82 | 100 / 95 | 96 / 83 |
+| 7 dB | 64 / 37 | 77 / 55 | 65 / 29 |
+| 9 dB | 12 / 2 | 23 / 4 | 17 / 2 |
+
+(After the speaker it looks better only because the noise is measured against what is left of the sound.) The phone's clock may be 0.1 % off, 0.3 % costs a quarter of the messages; real ones are off by less than 0.01 %.
+
+**Two faults found on the way,** both with fast listeners that have to be started anew after each message (start bit and data): what such a listener takes for a message in the silence went into the song as an extra word, first one, and after the first repair still with pulses of 46 ns. Now the chip empties the whole queue before it starts the listener again.
+**What was not needed:** handing what is lost in rounding on to the next sample. With it and without it 40 of 40 and 29 of 40 messages at two noise levels, so it is gone.
+
+**Controls:** a tone too high by one step, or no redundancy: 0 of 10 messages read. One wrong byte of redundancy: 10 of 10, as it should be. A wrong root in the chip's Reed-Solomon code, or the old handling of the queue: noticed.
+
+**ggwave's own weakness, and why the slowest speed is the default:** at its two faster speeds about 1 message in 100 comes out as rubbish even without noise, from a perfect sender (18 of 2,300) as from the chip (28 of 3,800). The decoder tries many beginnings and all speeds, the slowest first, and takes the first that its short check allows. In both whole runs that failed the chip's text and its sound were right, and the same text at the two slower speeds was read every time. Rubbish was never hexadecimal digits only in 400 messages where we looked, so a person sees it. At the slowest speed: 1 of 1,900 from the chip, 0 of 1,150 from the perfect sender.
+
+**Not new in parts, no first claimed:** ggwave runs on small processors with a library (ggwave-arduino). Sound from one pin is old. Among the contest entries, thomasgilbert481/tt_um_loom sends telephone tones, slow-scan pictures and packet radio as sound from a pin. We found none of about 380 entries that mentions ggwave or data over sound to a phone, and no chip that listens to an unknown protocol and says by sound what it heard.
+
+Limits: simulation only, no real speaker, room or phone: how far it carries depends on the speaker, and echoes were not tried. One direction, the phone cannot answer. At most 16 words wait while the chip sings, more overwrite the oldest. The text is hexadecimal words, not their meaning.

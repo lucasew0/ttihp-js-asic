@@ -99,13 +99,17 @@ that it should have, nothing missing and nothing extra. The bits and bytes are r
 **What is weak about it:**
 
 - 29 of the 45 are senders only.
+- `ieee488` and `gpib` are two decoders for one bus, so these are 45 decoders and 44 buses.
 - LPC runs at 3 MHz, the standard has 33. The DCF77 time signal runs 1,000 times too fast, only to save simulation time. AC'97 has its real clock but not the codec's data line.
 - The SWIM target and the MCS-48 memory follow a script and do not decode the commands themselves.
 - A decoder checks what it checks. It says nothing about electrical levels, and a few of its own blind spots are listed in
   [`verify/heldout`](../verify/heldout/README.md).
-- The AI that wrote the firmware also worked on the chip. That a stranger could do it is not shown.
+- The AI that wrote the firmware also worked on the chip. A session that did not know the chip has [done it once](../examples/unseen/README.md), for another bus.
 
-`python verify/heldout/table.py` runs all of them again and prints this table (3 minutes). `cd verify && python heldout/run.py --spoil` is the control: one pulse is taken out, and sigrok should refuse.
+`python verify/heldout/table.py` runs all of them again and prints this table (3 minutes).
+
+**The control.** `cd verify && python heldout/run.py --spoil` (5 minutes) takes one pulse, picked at random, out of each recording before sigrok reads it. sigrok refused **42 of 45**. The three others show what a decoder
+does not look at: in T55xx and EM4305 the pulse was one cycle of the 125 kHz carrier, of which a bit has many; in DALI it was the first half of a bit, and sigrok takes the value from the second half.
 
 ## Protocols that did not exist
 

@@ -18,7 +18,7 @@ The commands start from a clean clone ([how to install](#try-it)). Times are for
 
 | Claim | Result | Look closer | Command | Time |
 |---|---|---|---|---|
-| It speaks protocols that it was not designed for | **45 of 45** real protocols: all that sigrok, an open logic analyser, can read from pins and that were new to the chip. sigrok judges. In 29 the chip only sends, in 16 it plays both ends | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
+| It speaks protocols that it was not designed for | **45 of 45** real protocols: every decoder of sigrok, an open logic analyser, that reads pins and was new to the chip (two of them read the same bus). sigrok judges. In 29 the chip only sends, in 16 it plays both ends | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
 | Four of them at once | **640 of 640** invented protocols, four at a time, all four on the wires together. With pulses near the chip's own clock, 20 to 150 ns: **589 of 640** | [below](#four-protocols-at-once) | `python verify/four/run.py` | 1 min |
 | It works with circuits that we did not write | 9 public cores, among them a USB host, a CAN controller and a debug port: **14 of 14** tests | [`verify/cores`](verify/README.md) | `verify/cores/fetch.sh && cd verify && python -m pytest cores/test_cores.py` | 2 min |
 | The Verilog does what its readable model says | **50 of 50** proofs, for every state and every input of all blocks but the program store, which random programs test | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
@@ -158,7 +158,7 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 - **Proofs** that the Verilog and a readable Python model agree, and that no engine can disturb another.
 - **We broke the chip on purpose.** Of 47 small faults planted in the Verilog the proofs caught 45, random programs 36, the first eight tests 19. One of the two that got past the proofs
   showed a real hole in them, now closed.
-- **Controls that must fail**: a lost pulse, a moved edge, another device's program.
+- **Controls that must fail**: a lost pulse, a moved edge, another device's program. Of the 45 recordings with one lost pulse sigrok refused 42; [why not the other three](docs/protocols.md#45-protocols-that-we-did-not-choose).
 
 [More, with commands and times](verify/README.md).
 

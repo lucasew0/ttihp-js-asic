@@ -11,7 +11,7 @@ answers in a table and repeats or drops a whole message. Engines can send, check
 themselves, or run as twins that watch each other. Guards make pins let go within 2.5 clocks of an
 input, and the byte-engine can fetch ahead.
 Everything is loaded at run time over the host SPI port. Protocols run so far, in simulation: UART, SPI, I2C, CAN, low-speed
-USB, 10BASE-T Ethernet, JTAG, SWD and PS/2, and 45 others drawn at random from sigrok's list. See `README.md`, `docs/protocols.md`
+USB, 10BASE-T Ethernet, JTAG, SWD and PS/2, and 45 others from the list of the sigrok project. See `README.md`, `docs/protocols.md`
 and `docs/architecture.md`.
 
 ## How to test

@@ -44,7 +44,7 @@ uo[5:0]), and every output pin picks which engine/lane drives it. Loopback lets 
 controller and target of a protocol against each other with no external wiring.
 
 External Pmod: series resistors only for push-pull lines; pull-ups (and 3.3 V tolerant
-level shifting) for open-drain buses (I2C, 1-Wire); a CAN transceiver for real CAN; a
+level shifting) for open-drain buses (such as I2C); a CAN transceiver for real CAN; a
 USB LS transceiver or resistor network for USB.
 
 ## 3. Reset and volatility

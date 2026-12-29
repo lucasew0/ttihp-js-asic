@@ -4,6 +4,8 @@
 
 A protocol emulator for the Jane Street x Tiny Tapeout contest. IHP SG13CMOS5L, 8x4 tiles, 60 MHz, 19 protocol pins, about 2,050 lines of Verilog.
 
+**[Try it in your browser](https://lucasew0.github.io/ttihp-js-asic/try/)** · [ten-minute write-up](docs/writeup.md) · [write your own protocol](docs/first-program.md) · [six demos](#see-it-work) · [every test](verify/README.md)
+
 ![One wire: a request, and the answer that the chip gives by itself 10 us later](demos/1-spec-to-wire/wave.svg)
 
 *A bus invented after the chip's logic was finished. [One page of rules](demos/1-spec-to-wire/SPEC.md) became 29 + 51 words of program. A peer written from the same page asks 4,000 times and
@@ -19,7 +21,7 @@ The commands start from a clean clone ([how to install](#try-it)). Times are for
 | It speaks protocols that it was not designed for | **45 of 45** real protocols: all that sigrok, an open logic analyser, can read from pins and that were new to the chip. sigrok judges | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
 | Four of them at once | **640 of 640** invented protocols, four at a time, all four on the wires together. Near the limit, with pulses of 20 to 150 ns: **589 of 640** | [below](#four-protocols-at-once) | `python verify/four/run.py` | 1 min |
 | It works with circuits that we did not write | 9 public cores, among them a USB host, a CAN controller and a debug port: **17 of 17** tests | [`verify/cores`](verify/README.md) | `verify/cores/fetch.sh && cd verify && python -m pytest cores` | 3 min |
-| The Verilog does what its readable model says | **50 of 50** proofs, for every state and every input | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | @@prove |
+| The Verilog does what its readable model says | **50 of 50** proofs, for every state and every input | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
 
 All results are with their failures. What else we measured: [the write-up](docs/writeup.md) and [every test](verify/README.md).
 
@@ -27,7 +29,7 @@ All results are with their failures. What else we measured: [the write-up](docs/
 
 | Demo | What happens | Result |
 |---|---|---|
-| [The chip in your browser](demos/6-in-your-browser/README.md) | One page that runs the chip's Verilog. Invent a protocol, change the program, cut a cable. Download [`index.html`](demos/6-in-your-browser/index.html) and open it | every edge as in the native simulation |
+| [The chip in your browser](demos/6-in-your-browser/README.md) | One page that runs the chip's Verilog. Invent a protocol, change the program, cut a cable. **[Open it](https://lucasew0.github.io/ttihp-js-asic/try/)**, or download [`index.html`](demos/6-in-your-browser/index.html) | every edge as in the native simulation |
 | [From a page of text to the wire](demos/1-spec-to-wire/README.md) | The bus above | 4,000 of 4,000 exchanges, 14 of 14 planted mistakes noticed |
 | [Four real buses at once](demos/2-four-at-once/README.md) | A sensor that answers, a UART, LEDs and SPI both ways | 40 of 40 rounds, 0 of 497,873 edges moved |
 | [A device that brings its own driver](demos/3-own-driver/README.md) | An unknown device sends the program for its own protocol, and the chip speaks it | 96 of 96; 318 of 320 in a larger run |
@@ -169,7 +171,7 @@ The speed is close to what is needed, so small changes must be measured again. C
 
 ## Limits
 
-- Simulation only. No analog effects, no cable, ideal pull-ups. An [FPGA version](fpga/de10_lite) exists as a project that nobody has run on a board yet.
+- Simulation only. No analog effects, no cable, ideal pull-ups. An [FPGA version](fpga/de10_lite) with two demos and a guide passes in simulation; nobody has run it on a board yet.
 - 32 instructions for each engine, 1 KB of memory for code and data together. A USB mouse with its tables fills 476 of the 512 words.
 - 10BASE-T is received with edges up to 8 ns early or late; the standard allows 13.5 ns. As a JTAG target the chip follows 500 kHz and fails at 600, as an SWD target 700 kHz and fails at 850.
 - Three of the 45 drawn protocols are not at full speed or complete: LPC runs at 3 MHz instead of 33, the DCF77 time signal 1,000 times too fast to save simulation time, and AC'97 lacks

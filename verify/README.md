@@ -5,7 +5,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | Directory | What it does | Run (from `verify/`) | Time |
 |---|---|---|---|
 | `model/` | The whole chip as plain Python, block by block: a readable, executable specification | | |
-| `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 2 min |
+| `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 8 min |
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 6 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
@@ -21,7 +21,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `radio/` | LoRa messages from an ordinary output pin, read by an independent LoRa receiver (gr-lora_sdr, see `radio/judge.py`). With fetch ahead; `RADIO_SLOW=1` without | `python -m pytest radio`, `python radio/study.py` | 3 min, 1 min |
 | `four/` | Four random made-up protocols at once, one on each engine, fed from memory while the host stays away; every edge judged, and compared with the same protocol alone | `python -m pytest four`, `python four/run.py` | 10 s, 2 min |
 | `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |
-| `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout`, `python heldout/table.py` | 2 min, 3 min |
+| `heldout/` | Protocols the chip was not designed for, all 45 of sigrok's list that read pins and were new to it, in the order of a hash; sigrok judges | `python -m pytest heldout`, `python heldout/table.py` | 2 min, 3 min |
 | `bet/` | Register devices whose answer begins at once, done by the byte-engine alone, to compare with `lookup/` (which uses its device) | | |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |

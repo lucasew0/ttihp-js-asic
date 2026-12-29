@@ -137,7 +137,9 @@ def talk(b, p, lesson, r):
         b.clock(int(3 * p.period / CLOCK_NS) + 300)
         got = lesson.got(b.heard())
         return None if got == bits else f"{len(got)} bits" if len(got) != len(bits) else "wrong bits"
+    # (a slow program begins with a rest of 20 bits, and the last edge can come long before the message is over)
     since, long = b.ns, 1.6 * (len(p.wave(bits, r)) and p.wave(bits, r)[-1][0]) + 12 * p.period
+    long += 24 * p.period if p.period > 500 else 0
     if p.dir == "tx":
         b.say(lesson.send(bits))
         b.clock(int(long / CLOCK_NS) + 600)

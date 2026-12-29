@@ -1599,3 +1599,46 @@ Limits: simulation. One key for maker and chip, so whoever reads it out of the c
 **Not new in parts:** double checks against left out instructions are in [MCUboot and Trusted Firmware-M](https://trustedfirmware-m.readthedocs.io/en/latest/design_docs/tfm_physical_attack_mitigation.html) (the idea came from there), and hiding a program until a check gives its key is known too. No first claimed.
 
 Limits: the accidents are tried in a model of the byte-engine alone, only the ones that opened the simple lock and 500 random bits also on the Verilog. "Not let in" does not mean nothing happens: about one bit in 280 leaves something wrong in the engine or at its pins, though never the stranger's program. Two accidents at chosen moments were not searched. Somebody who can choose the accident and knows the program may do more than somebody who can't. The lesson before the forged one was a right one.
+
+### Both ways at once over a single wire (Dec 29 2026) works in simulation, firmware only and three resistors at each end: 70-both-ways.patch (after 69)
+
+**Idea.** Two chips have one wire between them. One sends a made-up protocol from left to right, the other one another protocol from right to left, at the very same moment, and both arrive. No taking turns, no common clock, no change to either protocol. Files: `verify/both/`.
+
+The idea is from the chiplet world: [Eliyan](https://semiengineering.com/simultaneous-bi-directional-signaling-a-breakthrough-alternative-for-multi-die-assemblies) sends both ways at once over each wire between two dies, with an analog circuit that takes a transmitter's own part away from what it hears. Our chip is digital. But an engine can put out the opposite of its signal on the pin beside it (a setting that has been in the chip from the start, for USB), and then resistors can do the subtraction:
+
+```
+SEND --- 100 ohm ---+---------- the wire ----------+--- 100 ohm --- SEND
+                    1k                             1k
+HEAR ---------------+                              +--------------- HEAR
+                   2.2k                           2.2k
+NOT SEND -----------+                              +----------- NOT SEND
+```
+
+A wire that both ends drive through a resistor of its own size carries half the sum of both. NOT SEND adds the opposite of what this end sends, so that its own part goes away, and at HEAR only the other end is left: a third of the supply for a 0, two thirds for a 1. The 100 ohm at both ends also swallow every echo, so the cable may be long. Engine 1 sends, engine 2 hears; two engines and the byte-engine are free.
+
+**Results** (two chips on the Verilog with clocks up to 100 ppm apart, wire and resistors a model in steps of 4 ns). Each time two new made-up protocols of one wire, 40 to 4,000 ns, about equally fast, three messages each way that lie over each other in part. Resistors 1 % off, 20 to 60 ohm in the pins, cables of 0.2 to 100 m with 90 to 110 ohm, inputs that change their mind anywhere between 45 and 55 % of the supply, noise of 1 %:
+
+| | messages right |
+|---|---|
+| 120 pairs on one wire | 720 of 720 |
+| the same with a wire each way | 720 of 720 |
+| 25 pairs at 40 to 120 ns, one wire / two wires | 149 / 150 of 150 |
+| control: 25 pairs without the resistor from NOT SEND | 13 of 150 |
+
+**What limits it** (25 other pairs each, 150 messages):
+
+| | right | with the chip's own search for the middle, see below |
+|---|---|---|
+| inputs change their mind at exactly 50 % | 150 | |
+| at 42 % at one end, 58 % at the other | 138 | 144 |
+| at 38 % and 62 % | 78 | 120 |
+| every pass through the cable loses 20 % | 143 | 138 |
+| noise of 2 % (one sigma, new at every clock) | 150 | |
+| noise of 3 % | 135 | 108 |
+| cable of 75 ohm; resistors 9 % off | 150; 150 | |
+
+**The chip looks for the middle itself.** Nobody knows exactly where an input changes its mind. So there is a small program for the byte-engine (90 words, before the first message): two more pins with 3.3k and 10k at HEAR shift the level in nine steps; both ends send a slow square wave at the same time, each notes at which steps it sees the other one, takes the middle and goes on sending for a while so that the other one gets there too. That takes about 2.3 ms. It helps where the input is far off. Its two resistors also make the swing smaller, so with a good input, or with noise, it is better left out.
+
+**Not new in parts:** sending both ways at once over one wire is as old as the telephone's hybrid, and there are many circuits and patents for chips. We have not seen it done with ordinary digital pins of a programmable protocol chip, for any protocol. No first claimed.
+
+Limits: simulation, the wire is a model, and a third of the supply is a small swing: it stands or falls with the real pins' input level, which has to be measured on the chip. Both ends must be ours (or have the same resistors), a bought device can't do it. Protocols with one wire only; two chips with four wires could do four of them, that wasn't tried.

@@ -164,6 +164,8 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   wire [3:0] l_od, l_invo, l_invi, l_oe;
   reg  [3:0] lane_n;
+  wire [2:0] op = instr[15:13];         // the instruction, taken apart further down
+  reg        wait_true;                 // what a WAIT waits for is so
   wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_stay ? lane_val : lane_n;
   genvar gi;
   generate
@@ -279,7 +281,6 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   // Instruction decode
   // ------------------------------------------------------------------
-  wire [2:0] op     = instr[15:13];
   wire [1:0] ss     = instr[12:11];
   wire [2:0] dly    = instr[10:8];
   wire [7:0] arg    = instr[7:0];
@@ -315,7 +316,6 @@ module braavos_bit_engine (
   end
   wire jmp_taken = cond_raw ^ instr[12];
 
-  reg wait_true;
   always @* begin
     case (w_src)
       4'd0:    wait_true = (lin[w_lane] == w_pol);

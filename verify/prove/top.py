@@ -35,6 +35,17 @@ def load(src, cut, shows="second"):
     return _cache[src, len(cut), shows]
 
 
+def shown(output):
+    """The pins that the engines drive: uio_out, uio_oe, uo[5:0]. output: name -> term"""
+    uo = output("uo_out")
+    return output("uio_out"), output("uio_oe"), uo & 63 if isinstance(uo, Sym) else z3.Extract(5, 0, uo)
+
+
+def after(r, t):
+    """A term over the state, one clock later"""
+    return z3.substitute(t, *((r.state[n], r.next[n]) for n in r.state))
+
+
 class Port:
     pass
 
@@ -75,7 +86,8 @@ def glue(src, lo, hi):
             setattr(host, f, i["u_host." + v])
             setattr(byte, f, i["u_be." + v])
         host.spec = i["u_host.bus_spec"]
-        out, oe, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") & (g.held(k) ^ 15) for k in range(4)])
+        g.pins = shown(lambda n: Sym(r.outputs[n]))
+        _, _, uo = g.drive([eng(k, "lane_out") for k in range(4)], [eng(k, "lane_oe") & (g.held(k) ^ 15) for k in range(4)])
         b = g.bus(host, byte, [i["u_feed." + n] for n in ("bus_req", "bus_we", "bus_addr", "bus_wdata", "look_req", "look_addr")])
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
         is_ = lambda x, y: pick(x == y, 1, 0)
@@ -85,8 +97,7 @@ def glue(src, lo, hi):
                   | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"] | pick(g.twin_differ != 0, 1, 0)) << 6) | (is_(g.timer, 0xFFFF) << 7))
         box = is_(a, C.MAILBOX)
         out_pairs = [
-            ("uo_out", uo | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
-            ("uio_out", out, o["uio_out"]), ("uio_oe", oe, o["uio_oe"]),
+            ("uo_out", g.pins[2] | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
             ("host sck", bit(g.ui2, 7), o["u_host.sck"]), ("host csn", bit(g.ui2, 6), o["u_host.csn"]),
             ("host mosi", bit(g.ui2, 5), o["u_host.mosi"]),
             ("host valid", g.read2 & ((g.by_byte2 | g.by_feeder2) ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
@@ -145,10 +156,15 @@ def glue(src, lo, hi):
             "running", "irq", "rx_avail", "tx_space", "tx_crc_v", "rx_crc_v", "crc_init_tx", "crc_init_rx", "tx_sum_v", "rx_sum_v",
             "tx_keep", "rx_keep", "tx_undo", "rx_undo")), ("tx_level", 3), ("rx_level", 3))]
             + [(eng(k, d + "_crc_v") & eng(k, d + "_crc_bit"), 1) for d in ("tx", "rx")] + [(pick(eng(k, "rx_avail"), eng(k, "rx_head"), 0), 9)])
-        shown = lambda k: joined([(eng(k, n), w) for n, w in (("lane_out", 4), ("lane_oe", 4), ("lane_in_sel", 20))])
+        seen = lambda k: joined([(eng(k, n), w) for n, w in (("lane_out", 4), ("lane_oe", 4), ("lane_in_sel", 20))])
         register = g.read_register(b, Blocks)
         g.watch(uo, [eng(k, "running") for k in range(4)])
-        g.compare(b, [(shown(k), rest(k), eng(k, "csr_rdata"), eng(k, "rx_avail")) for k in range(4)])
+        lanes = [pick(eng(k, "lane_stay") == 1, eng(k, "lane_level"), eng(k, "lane_next")) for k in range(4)]
+        # `low` says what od, inv and pp are of the lane settings
+        outs = [(eng(k, "lane_od") ^ 15) & (lanes[k] ^ eng(k, "lane_inv")) for k in range(4)]
+        oes = [eng(k, "lane_od") & (lanes[k] ^ 15) | eng(k, "lane_pp") for k in range(4)]
+        out_pairs += [(f"next {n}", v, t) for n, v, t in zip(("uio_out", "uio_oe", "uo_out"), g.next_pins(outs, oes), shown(lambda n: after(r, r.outputs[n])))]
+        g.compare(b, [(seen(k), rest(k), eng(k, "csr_rdata"), eng(k, "rx_avail")) for k in range(4)])
         g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"], (Sym(r.state["ui_n"]), Sym(r.state["uio_n"])))
         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
         out_pairs += [("falling edge, ui", i["ui_in"], r.next["ui_n"]), ("falling edge, uio", i["uio_in"], r.next["uio_n"])]
@@ -219,41 +235,48 @@ def twins(src):
     return 0
 
 
+def halves_shown(src):
+    """The whole chip, and what its pins are made to show in this clock: right after the next rising edge, and after the falling
+    edge that follows. Both are taken at that one rising edge, so they are terms over the state before it."""
+    first, second = load(src, MEMORIES, "first"), load(src, MEMORIES, "second")
+    return first, z3.Concat(*shown(first.outputs.get)), after(second, z3.Concat(*shown(second.outputs.get)))
+
+
 def open_drain(src):
     """Whole chip, any state, any register contents, both halves of the clock: a pin whose lane is open-drain is never driven
-    high, a pin that nothing is routed to is never driven, and right after reset no pin is driven."""
-    for shows in ("first", "second"):
-        r = load(src, MEMORIES, shows)
+    high, a pin that nothing is routed to is never driven, and in reset no pin is driven."""
+    r, *both = halves_shown(src)
+    for pins_ in both:
         for p in range(8):
             sel = r.state[f"pinsel_{p}_"]
-            out, oe = (z3.Extract(p, p, r.outputs[n]) == 1 for n in ("uio_out", "uio_oe"))
+            out, oe = (z3.Extract(p + at, p + at, pins_) == 1 for at in (14, 6))
             for e in range(4):
                 for lane in range(4):
                     od = z3.Extract(4 * lane, 4 * lane, r.state[f"g_eng_{e}_.u_eng.cfg_lane"]) == 1
                     valid(z3.Not(z3.And(out, oe)), [z3.Extract(3, 0, sel) == 4 * e + lane, od])
             valid(z3.Not(z3.Or(out, oe)), [z3.Extract(4, 4, sel) == 0])
-        valid(r.subst(z3.Concat(r.outputs["uio_out"], r.outputs["uio_oe"], z3.Extract(5, 0, r.outputs["uo_out"])), {"rst": 1}) == 0,
-              [] if shows == "first" else [r.state[f"pinsel_{p}_"] == 0 for p in range(14)])
+        valid(r.subst(pins_, {"rst": 1}) == 0)
     valid(z3.And([r.subst(r.next[f"pinsel_{p}_"], {"rst": 1}) == 0 for p in range(14)]))
     return 0
 
 
 def halves(src, control=None):
-    """Whole chip, any state: what the pins get at a rising edge is what the falling edge will confirm, unless a register is
-    being written; and where every lane is late, it is what they show already. `control` drops one condition: must fail."""
-    first, second = load(src, MEMORIES, "first"), load(src, MEMORIES, "second")
-    shown = lambda r: z3.Concat(r.outputs["uio_out"], r.outputs["uio_oe"], z3.Extract(5, 0, r.outputs["uo_out"]))
-    s = first.state
-    req = s["u_host.bus_req"] | s["u_be.bus_req"]
-    wins = lambda f: z3.If(s["u_host.bus_req"] == 1, s["u_host.bus_" + f], s["u_be.bus_" + f])
-    write = z3.And(req == 1, wins("we") == 1, z3.Extract(15, 14, wins("addr")) == 2)
+    """Whole chip, any state: where no lane is late, both halves of a clock show the same; and where every lane is late, the
+    first half shows what the half before it did, unless a register is written. `control` drops one condition: must fail."""
+    r, first, second = halves_shown(src)
+    s = r.state
     late = lambda v: [s[f"g_eng_{e}_.u_eng.cfg_late"] == v for e in range(4)]
-    now = [s["rst"] == 0] + ([] if control == "write" else [z3.Not(write)])
-    after = z3.substitute(shown(second), *((s[n], first.next[n]) for n in s))
-    valid(shown(first) == after, now + ([] if control == "late" else late(0) + [s[f"g_eng_{e}_.u_eng.cfg_half"] == 0 for e in range(4)]))
-    if not control:
-        valid(shown(first) == shown(second), [s["rst"] == 0, first.next["grd_on"] == s["grd_on"], z3.Not(write), s["tw_new"] == 0,
-                                              s["tw_bad"] & s["tw_hold"] == 0] + late(15))
+    if control != "write":
+        valid(first == second, [] if control == "late" else late(0) + [s[f"g_eng_{e}_.u_eng.cfg_half"] == 0 for e in range(4)])
+    if control != "late":
+        req = s["u_host.bus_req"] | s["u_be.bus_req"]
+        wins = lambda f: z3.If(s["u_host.bus_req"] == 1, s["u_host.bus_" + f], s["u_be.bus_" + f])
+        write = z3.And(req == 1, wins("we") == 1, z3.Extract(15, 14, wins("addr")) == 2)
+        calm = [s["rst"] == 0, s["tw_new"] == 0, s["tw_bad"] & s["tw_hold"] == 0]
+        then = lambda t: z3.substitute(t, *((c, z3.BitVec("then:" + n, c.size())) for n, c in r.inputs.items()),
+                                       *((s[n], r.next[n]) for n in s))         # a clock later, with any inputs
+        valid(then(first) == second, late(15) + calm + [then(t) for t in calm] + [then(r.next["grd_on"]) == r.next["grd_on"], then(z3.Not(write))]
+              + ([] if control else [z3.Not(write)]))
     return 0
 
 

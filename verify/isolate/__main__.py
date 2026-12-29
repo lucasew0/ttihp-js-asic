@@ -13,7 +13,7 @@ import sys
 import z3
 
 from lib.prove import Counterexample, run_jobs, valid
-from prove.top import MEMORIES, load
+from prove.top import MEMORIES, after, load
 
 p = argparse.ArgumentParser()
 p.add_argument("--src", default=os.path.join(os.path.dirname(__file__), "..", "..", "src"))
@@ -95,7 +95,7 @@ def isolated(src, e, without=None):
     for i, n in enumerate(sorted(pins, key=lambda n: int(n.split("_")[1]))):
         routed_here = assume + [z3.Extract(3, 2, r.state[n]) == e, z3.Extract(4, 4, r.state[n]) == 1]
         for o, at in ((("uio_out", i), ("uio_oe", i)) if i < 8 else (("uo_out", i - 8),)):
-            t = z3.Extract(at, at, r.outputs[o])
+            t = z3.Extract(at, at, after(r, r.outputs[o]))      # what the flops at the pin take
             valid(t == b(t), routed_here)
         routed = [] if without == "bus access" else both(no_access(r, e, pin=i))
         valid(z3.And(r.next[n] == b(r.next[n]), r.next[n] == r.state[n]), routed_here + routed + [r.state["rst"] == 0])

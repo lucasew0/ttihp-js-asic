@@ -218,6 +218,7 @@ module tt_um_lucasew0_braavos (
   reg  [3:0]  grd_on, grd_go;
   wire [3:0]  grd_n;                 // grd_on after the next clock edge
   wire [3:0]  grd_m [0:3], grd_m1 [0:3];         // lanes that have to let go, and after the next clock edge
+  reg  [3:0]  grd_l [0:3];           // the lanes that each guard takes off
 
   // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
   reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
@@ -311,40 +312,36 @@ module tt_um_lucasew0_braavos (
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
   reg  [4:0]  pinsel [0:13];
-  // Each pin has flops of its own, and the choice comes before them. So every change is worked out twice: as it is right
-  // after the rising edge, where a late lane still shows its old level, and as it is after the falling edge. What a register
-  // write changes at a pin (PINSEL, LANECFG, GUARD, the lanes in PC) shows after the falling edge: the bus is too late for
-  // the rising one.
+  // Each pin has flops of its own, and the choice comes before them. So both halves of the next clock are worked out now: a
+  // late lane still shows its old level in the first one. What a register write changes at a pin (PINSEL, LANECFG, GUARD, the
+  // lanes in PC) shows one clock later than what a program does.
   wire [15:0] all_val   = {e_val[3],   e_val[2],   e_val[1],   e_val[0]};
   wire [15:0] all_next  = {e_next[3],  e_next[2],  e_next[1],  e_next[0]};
   wire [15:0] all_late  = {e_late[3],  e_late[2],  e_late[1],  e_late[0]};
   wire [15:0] all_od    = {e_od[3],    e_od[2],    e_od[1],    e_od[0]};       // open drain
   wire [15:0] all_inv   = {e_inv[3],   e_inv[2],   e_inv[1],   e_inv[0]};
   wire [15:0] all_pp    = {e_pp[3],    e_pp[2],    e_pp[1],    e_pp[0]};       // always driven
-  wire [15:0] all_held  = {grd_m[3],   grd_m[2],   grd_m[1],   grd_m[0]};      // lanes that a guard has taken off
-  wire [15:0] all_held1 = {grd_m1[3],  grd_m1[2],  grd_m1[1],  grd_m1[0]};     // the same after the next clock edge
+  wire [15:0] all_held  = {grd_m1[3],  grd_m1[2],  grd_m1[1],  grd_m1[0]};     // lanes that a guard has taken off, after the next clock edge
   wire [3:0]  e_quiet   = {{2{tw_rst[1]}}, {2{tw_rst[0]}}};                    // an engine in reset lets go
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
       wire [3:0] sel   = pinsel[gp][3:0];
-      wire       on1   = pinsel[gp][4] & ~rst;
+      wire       on    = pinsel[gp][4] & ~rst;
       wire       quiet = e_quiet[sel[3:2]];
       wire       od    = all_od[sel], pp = all_pp[sel], inv = all_inv[sel] & ~od;
-      wire       level = all_val[sel] ^ inv;
-      // The lane's level right after the rising edge comes last, at the end of the longest paths of the chip. So what the pin
-      // shows is worked out for both levels, `low` and `high`, and the level only chooses.
-      wire       next  = (all_late[sel] | e_stay[sel[3:2]]) ? all_val[sel] : all_next[sel];
+      // The lane's levels come last, at the end of the longest paths of the chip. So what the pin shows is worked out for
+      // both, `low` and `high`, and the level only chooses.
+      wire       fall  = e_stay[sel[3:2]] ? all_val[sel] : all_next[sel];
+      wire       rise  = all_late[sel] ? all_val[sel] : fall;
       if (gp < 8) begin : g_io
-        braavos_halfedge u_out (.clk(clk), .level(next), .low(on1 & (quiet | ~od & inv)), .high(on1 & (quiet | ~od & ~inv)),
-                                .second(pinsel[gp][4] & ~od & level), .pin(uio_out[gp]));
-        braavos_halfedge u_oe  (.clk(clk), .level(next), .low(on1 & ~quiet & ~all_held1[sel] & (pp | od)), .high(on1 & ~quiet & ~all_held1[sel] & pp),
-                                .second(pinsel[gp][4] & ~all_held[sel] & (pp | od & ~level)), .pin(uio_oe[gp]));
+        braavos_halfedge u_out (.clk(clk), .rise(rise), .fall(fall), .low(on & (quiet | ~od & inv)), .high(on & (quiet | ~od & ~inv)), .pin(uio_out[gp]));
+        wire drive = on & ~quiet & ~all_held[sel];
+        braavos_halfedge u_oe  (.clk(clk), .rise(rise), .fall(fall), .low(drive & (pp | od)), .high(drive & pp), .pin(uio_oe[gp]));
       end else begin : g_o
         // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
-        braavos_halfedge u_uo  (.clk(clk), .level(next), .low(on1 & (quiet | all_held1[sel] | inv | ~od & ~pp)),
-                                .high(on1 & (quiet | all_held1[sel] | ~inv | ~od & ~pp)),
-                                .second(pinsel[gp][4] & (all_held[sel] | level | ~od & ~pp)), .pin(uo_proto[gp-8]));
+        wire idle  = quiet | all_held[sel] | ~od & ~pp;
+        braavos_halfedge u_uo  (.clk(clk), .rise(rise), .fall(fall), .low(on & (idle | inv)), .high(on & (idle | ~inv)), .pin(uo_proto[gp-8]));
       end
     end
   endgenerate
@@ -394,7 +391,6 @@ module tt_um_lucasew0_braavos (
   //   is written, [8] restart a running engine when it happens, [15:12] lanes; reads give the state in [9]
   // ------------------------------------------------------------------
   reg  [8:0] grd [0:3];
-  reg  [3:0] grd_l [0:3];
   wire [31:0] src_vec_g = {11'd0, ui_h1[4:0], 2'd0, uo_loop, uio_h1};
   genvar gg;
   generate

@@ -32,6 +32,7 @@ class Glue:
     ui_early2: int = 0
     uio_early2: int = 0
     pinsel: list = field(default_factory=lambda: [0] * PINS)
+    pins: tuple = (0, 0, 0)     # what the pins show: uio_out, uio_oe, uo[5:0]
     byte_run: int = 0
     byte_reset: int = 0
     g_start: int = 0
@@ -86,6 +87,14 @@ class Glue:
         used = sum(bit(self.pinsel[8 + k], 4) << k for k in range(6))
         o, e = field_(out, 8, 6), field_(oe, 8, 6)
         return out & 255, oe & 255, (o & e) | ((e ^ 63) & used)
+
+    def next_pins(self, outs, oes):
+        """What the pins will show, taken after `watch` and before the clock. outs, oes: the lanes of the engines after what their
+        programs do in this clock. The settings are the ones before this clock's register write, so the pins see a write one
+        clock later than the inside of the chip does."""
+        reset = [self.twin_reset(k) for k in range(4)]
+        return self.drive([pick(r, 15, x) for r, x in zip(reset, outs)],
+                          [pick(r, 0, x & (self.held(k) ^ 15)) for k, (r, x) in enumerate(zip(reset, oes))])
 
     def lanes(self, select, uo):
         """The four lane inputs of an engine; sources: uio 0-7, uo 8-13, ui[4:0] 16-20, else 0"""
@@ -259,7 +268,7 @@ class Chip:
         self.reset_pipe = [1, 1]
         self.ram, self.ram_out = [0] * 512, 0
         self.ram2, self.ram2_out = [0] * 512, 0
-        self.shown = self.driven = None
+        self.known = {}
         self.programs = [[0] * 32 for _ in range(4)]
         self.pending = [None] * 4               # a program word becomes readable a clock late
         self.reset()
@@ -301,17 +310,23 @@ class Chip:
 
     def outputs(self):
         """(uo_out, uio_out, uio_oe)"""
-        key = [(e.s.lanes, e.cfg.lane) for e in self.engines], self.glue.pinsel, [self.glue.held(k) for k in range(4)]
-        if key != self.shown:           # most clocks change no pin
-            lanes = [e.lane_out() for e in self.engines]
-            self.driven = self.glue.drive([l[0] for l in lanes], [l[1] & ~h for l, h in zip(lanes, key[2])])
-            self.shown = key
-        out, oe, uo = self.driven
+        out, oe, uo = self.glue.pins
         return uo | (self.glue.host_irq << 6) | (self.host.miso << 7), out, oe
+
+    def look_up(self, what, lanes):
+        """`what` is Glue.drive or Glue.next_pins; most clocks change no pin. lanes: (levels, settings) for each engine"""
+        g = self.glue
+        key = (what.__name__, *lanes, *g.pinsel, *(g.held(k) for k in range(4)), g.twin_reset(0), g.twin_reset(2))
+        if key not in self.known:
+            if len(self.known) > 10000:
+                self.known.clear()
+            outs, oes = zip(*(E.lane_pins(*l) for l in lanes))
+            self.known[key] = what(outs, oes if what == g.next_pins else [x & ~g.held(k) for k, x in enumerate(oes)])
+        return self.known[key]
 
     def step(self, ui, uio, rst_n=1):
         g = self.glue
-        uo = self.outputs()[0] & 63
+        uo = self.look_up(g.drive, [(e.s.lanes, e.cfg.lane) for e in self.engines])[2]     # what the chip hears of itself
         space = sum(int(f.level < 4) << k for k, f in enumerate(self.tx))
         avail = sum(int(f.level > 0) << k for k, f in enumerate(self.rx))
         free = (self.host.req | self.byte.req) ^ 1
@@ -350,6 +365,7 @@ class Chip:
             crc = [v for t in (act.tx_crc, act.rx_crc) for v in (t[0], t[0] & t[1])] + [act.crc_init_tx, act.crc_init_rx]
             seen.append((pins, state + (*crc, act.tx_sum, act.rx_sum, act.keep, act.undo), register, words))
         g.watch(uo, running)
+        g.pins = self.look_up(g.next_pins, [e.leaving for e in self.engines])
         resets = [g.twin_reset(k) for k in range(4)]
         g.compare(b, seen)
         for k in range(4):

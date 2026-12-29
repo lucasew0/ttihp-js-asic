@@ -1,0 +1,21 @@
+; I2C controller that waits for a target which stretches the clock
+; Tested by test_i2c_controller in verify/cores/test_cores.py
+; Engine 1, one tick is 7 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x10 DIV_INT=0x7 DIV_FRAC=0x0 SHIFT=0x899 CODE=0x0 LANECFG=0x11 LANEIN0=0x100 LANEIN1=0x0 SSCFG=0x0
+        wait txavail
+        set l0=0 [7]            ; START
+        set l1=0 [7]
+byte:   pull
+        ld x 8
+bit:    out l0 tsr [7]          ; SDA changes while SCL is low
+        set l1=1
+        wait high l1            ; the target may hold SCL low
+        nop [3]
+        in l0 [3]
+        set l1=0 [3]
+        jmp x-- bit
+        jmp txavail byte
+        set l0=0 [7]
+        set l1=1 [7]
+        set l0=1                ; STOP
+        halt

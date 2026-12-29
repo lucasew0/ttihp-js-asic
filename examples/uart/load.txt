@@ -1,0 +1,8 @@
+# UART, sending on one engine and receiving on another
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: c001 4010 a007 4008 0103 4020
+8001: 0000 0005 0008 0000 0388 0000 0008 0000 0000 0000
+4020: 2041 0300 a007 6000 0103
+8021: 0000 0004 0008 0000 0b88 0000 0000 0008 0000 0000
+808a: 0010
+8080: 0003

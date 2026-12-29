@@ -1,0 +1,19 @@
+; Low-speed USB: writes down every packet
+; Tested by test_usb_listen in test/test_usb_ls.py
+; Engine 1, one tick is 3 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0xc DIV_INT=0x3 DIV_FRAC=0x0 SHIFT=0x388 CODE=0x0 LANECFG=0x0 LANEIN0=0x1110 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+low:    wait low l0
+        jmp pin l1 low              ; D+ high: K
+        jmp pin l0 low              ; D- high again: J
+        nop [3]                     ; between J and K both may be low for 210 ns, at the end of a packet it is 670 ns or more:
+        jmp pin l1 low              ; look again after 250 ns or more
+        jmp pin l0 low
+        push
+        ld x 30
+wait:   jmp pin l0 low [0]
+        jmp x-- wait
+        irq
+        push
+        wait high l0
+.wrap

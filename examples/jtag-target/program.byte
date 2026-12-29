@@ -1,0 +1,96 @@
+; JTAG target: IDCODE, BYPASS and a register of its own
+; Tested by test_jtag_target in test/test_jtag.py
+ID_LO = 0x1
+ID_HI = 0x2
+USER = 0x3
+ISUSER = 0x4
+IR_ID = 0xe
+IR_USER = 0xa
+S_RESET = 0x60
+S_CAPDR = 0x6c
+S_SHDR = 0x70
+RX   = 0x0D
+TX   = 0x2C
+MBOX = 0xB0
+        li   r3, S_RESET
+        b    a_reset
+loop:   waitev 0x01
+        in   r5, RX                 ; TMS, TDI
+        ld   r6, [r3]
+        jr   r6
+; ---- at a rising edge, in the state before it
+e_capid: ld  r1, [r0+ID_LO]
+        ld   r2, [r0+ID_HI]
+        b    next
+e_capuser: ld r1, [r0+USER]
+        b    next
+e_capbyp: ldi r1, 0
+        b    next
+e_sh32: shri r1, 1
+        mov  r6, r2
+        shli r6, 15
+        or   r1, r6
+        shri r2, 1
+        mov  r6, r5
+        shri r6, 1
+        shli r6, 15
+        or   r2, r6
+        b    next
+e_sh16: shri r1, 1
+        mov  r6, r5
+        shri r6, 1
+        shli r6, 15
+        or   r1, r6
+        b    next
+e_sh1:  mov  r1, r5
+        shri r1, 1
+        b    next
+e_capir: ldi r4, 1
+        b    next
+e_shir: shri r4, 1
+        mov  r6, r5
+        shri r6, 1
+        shli r6, 3
+        or   r4, r6
+next:   andi r5, 1
+        add  r3, r5
+        ld   r3, [r3+1]
+        ld   r6, [r3+3]
+        jr   r6
+; ---- on arrival
+a_shdr: out  r1, TX
+        b    loop
+a_shir: out  r4, TX
+        b    loop
+a_exit: ldi  r6, 1                  ; TDO is silent outside SHIFT; an open-drain pin lets go
+        out  r6, TX
+        b    loop
+a_updr: ld   r6, [r0+ISUSER]
+        beq  loop
+        st   r1, [r0+USER]
+        out  r1, MBOX
+        b    loop
+a_reset: ldi r4, IR_ID
+a_upir: li   r5, S_CAPDR
+        ldi  r6, 0
+        st   r6, [r0+ISUSER]
+        cmpi r4, IR_ID
+        beq  u_id
+        cmpi r4, IR_USER
+        beq  u_user
+        li   r6, e_capbyp
+        st   r6, [r5]
+        li   r6, e_sh1
+        b    u_end
+u_id:   li   r6, e_capid
+        st   r6, [r5]
+        li   r6, e_sh32
+        b    u_end
+u_user: li   r6, 1
+        st   r6, [r0+ISUSER]
+        li   r6, e_capuser
+        st   r6, [r5]
+        li   r6, e_sh16
+u_end:  li   r5, S_SHDR
+        st   r6, [r5]
+        b    loop

@@ -1,0 +1,15 @@
+; CAN 2.0: a car's engine controller that acknowledges and answers
+; Tested by test_can_node_emulates_an_ecu in test/test_can.py
+; Engine 1, one tick is 29.0117 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x204 DIV_INT=0x1d DIV_FRAC=0x3 SHIFT=0x908 CODE=0x840 LANECFG=0x0 LANEIN0=0x10 LANEIN1=0x0 SSCFG=0x0
+        ld x 6
+start:  wait fall l0 resync
+.wrap_target
+bit:    nop [1]
+        jmp pin l0 one
+        ld x 6
+.wrap
+one:    jmp x-- bit
+        irq
+        ld x 6
+        jmp start

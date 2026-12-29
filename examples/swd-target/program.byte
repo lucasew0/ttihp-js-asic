@@ -1,0 +1,150 @@
+; SWD target: a debug port that a probe identifies and powers up
+; Tested by test_swd_target in test/test_swd.py
+S8 = 0x1
+S16 = 0x2
+S1 = 0x3
+RECORDS = 0xa6
+AP_ID_RECORD = 0xe2
+W_CTRL = 0x99
+W_ZERO = 0x9c
+W_APID = 0x9f
+W_RDBUFF = 0xa2
+CTRL  = 0x00
+SHIFT = 0x05
+FIFO  = 0x0D
+RESET = 0x2D
+TX    = 0x4C
+        li   r7, idle
+locked: waitev 0x02                 ; silent until a line reset
+        in   r1, RESET
+        in   r1, FIFO
+        in   r1, FIFO
+        in   r1, FIFO
+        in   r1, FIFO
+ready:  ld   r1, [r0+S8]
+        out  r1, SHIFT
+        ldi  r1, 3
+        out  r1, CTRL
+        jr   r7                     ; what is left to do after the last transfer
+idle:   li   r3, RECORDS
+        li   r7, idle
+        waitev 0x01
+        in   r1, FIFO
+        mov  r2, r1
+        andi r2, 0x1E
+        shli r2, 1
+        add  r2, r3
+        ld   r6, [r2]
+        sub  r6, r1
+        bne  locked                 ; not a valid request
+        ld   r5, [r2+2]
+        ld   r6, [r5]
+        out  r6, TX                 ; ACK: this one is urgent
+        ld   r6, [r2+1]
+        out  r6, SHIFT
+        ld   r6, [r2+3]
+        jr   r6
+; ---- the target sends: ignore our own bits
+h_apid: li   r7, p_apid
+        b    h_read
+h_ap:   li   r7, p_ap
+h_read: ld   r6, [r5+1]
+        out  r6, TX
+        ld   r6, [r5+2]
+        out  r6, TX
+        waitev 0x01
+        in   r1, FIFO
+        ld   r1, [r0+S16]
+        out  r1, SHIFT
+        waitev 0x01
+        in   r1, FIFO
+        waitev 0x01
+        in   r1, FIFO
+        b    ready
+; ---- the probe sends: r3 low half, r4 high half, r5 parity bit
+h_ctrl: li   r7, p_ctrl
+        b    h_write
+h_sel:  li   r7, p_sel
+h_write: ld  r6, [r0+S16]
+        ld   r5, [r0+S1]
+        waitev 0x01
+        out  r6, SHIFT
+        in   r1, FIFO
+        waitev 0x01
+        in   r3, FIFO
+        waitev 0x01
+        out  r5, SHIFT
+        in   r4, FIFO
+        waitev 0x01
+        in   r5, FIFO
+        b    ready
+p_sel:  call parity                 ; SELECT: which AP bank
+        sub  r2, r5
+        bne  idle
+        li   r1, h_ap
+        mov  r2, r3
+        andi r2, 0xF0
+        cmpi r2, 0xF0
+        bne  p1
+        li   r1, h_apid
+p1:     li   r2, AP_ID_RECORD
+        st   r1, [r2+3]
+        b    idle
+p_ctrl: call parity                 ; CTRL/STAT: power-up requests are granted at once
+        sub  r2, r5
+        bne  idle
+        li   r1, 0x0F00
+        and  r3, r1
+        li   r1, 0x5000
+        and  r4, r1
+        mov  r1, r4
+        shli r1, 1
+        or   r4, r1
+        call parity
+        ; three words from r4:r3 and the parity in r2
+        li   r5, W_CTRL
+        shli r2, 11
+        mov  r1, r4
+        shri r1, 5
+        or   r2, r1
+        st   r2, [r5+2]
+        mov  r1, r4
+        andi r1, 0x1F
+        shli r1, 7
+        mov  r2, r3
+        shri r2, 9
+        or   r1, r2
+        st   r1, [r5+1]
+        shli r3, 3
+        ldi  r1, 1
+        or   r3, r1
+        st   r3, [r5]
+        b    idle
+p_ap:   li   r5, W_ZERO             ; an AP read's value is what the next read returns
+        b    p2
+p_apid: li   r5, W_APID
+p2:     li   r4, W_RDBUFF
+        ld   r1, [r5]
+        st   r1, [r4]
+        ld   r1, [r5+1]
+        st   r1, [r4+1]
+        ld   r1, [r5+2]
+        st   r1, [r4+2]
+        b    idle
+; parity of r4:r3 in r2
+parity: mov  r2, r3
+        xor  r2, r4
+        mov  r1, r2
+        shri r1, 8
+        xor  r2, r1
+        mov  r1, r2
+        shri r1, 4
+        xor  r2, r1
+        mov  r1, r2
+        shri r1, 2
+        xor  r2, r1
+        mov  r1, r2
+        shri r1, 1
+        xor  r2, r1
+        andi r2, 1
+        ret

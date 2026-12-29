@@ -1,0 +1,11 @@
+# CAN 2.0: sends frames, and backs off when another node wins
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4060: 2082 4400 6000 0509 0601 4420 6000 c020 c060 160c 40c0 0009 c060
+8061: 0000 000c 000f 0000 0680 0000 0008 0010 0000 0000
+808a: 001c
+806e: 000f
+806c: fffd
+806c: f7d1
+806c: 1f7d
+806c: f7df
+8060: 0003

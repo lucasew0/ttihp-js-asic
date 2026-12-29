@@ -19,8 +19,9 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `crowd/` | Many I2C devices played by one program, against a bus master that keeps and tests every time of the standard. With fetch ahead | `python -m pytest crowd`, `python crowd/study.py` | 1.5 min, 3 min |
 | `harmless/` | A proof that no signal on the wires can lead the programs of `crowd/` and `teach/` out of their own places | `python -m pytest harmless` | 0.5 min |
 | `radio/` | LoRa messages from an ordinary output pin, read by an independent LoRa receiver (gr-lora_sdr, see `radio/judge.py`). With fetch ahead; `RADIO_SLOW=1` without | `python -m pytest radio`, `python radio/study.py` | 3 min, 1 min |
+| `four/` | Four random made-up protocols at once, one on each engine, fed from memory while the host stays away; every edge judged, and compared with the same protocol alone | `python -m pytest four`, `python four/run.py` | 10 s, 2 min |
 | `late/` | The flag for a bit that lasted too long, beside a stretched bit measured on the wire | `python -m pytest late` | 1 min |
-| `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout` | 2 min |
+| `heldout/` | Protocols the chip was not designed for, drawn at random from sigrok's list; sigrok judges | `python -m pytest heldout`, `python heldout/table.py` | 2 min, 3 min |
 | `bet/` | Register devices whose answer begins at once, done by the byte-engine alone, to compare with `lookup/` (which uses its device) | | |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |

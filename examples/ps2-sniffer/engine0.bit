@@ -1,0 +1,21 @@
+; PS/2: writes down both directions
+; Tested by test_ps2_listen in test/test_ps2.py
+; Engine 0, one tick is 60 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0xe DIV_INT=0x3c DIV_FRAC=0x0 SHIFT=0xbbb CODE=0x0 LANECFG=0x11 LANEIN0=0x100 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+start:  clr rx
+        wait fall l0
+        jmp pin l1 start
+        in l1
+        ld x 9
+bit:    ld y 32
+low:    jmp pin l0 up
+        jmp y-- low
+        jmp start
+up:     ld y 32
+high:   jmp !pin l0 down
+        jmp y-- high
+        jmp start
+down:   in l1
+        jmp x-- bit
+.wrap

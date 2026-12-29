@@ -1,6 +1,7 @@
-# BRAAVOS: dual-plane protocol emulator (architecture spec, v0.1)
+# BRAAVOS: how each part behaves
 
-Status: draft for review. Target: Tiny Tapeout ttihp27a, IHP SG13CMOS5L, 8x4 tiles, 60 MHz.
+The reference. For the idea in ten minutes read the [write-up](writeup.md) first; every bit is in [registers.md](registers.md).
+Tiny Tapeout ttihp27a, IHP SG13CMOS5L, 8x4 tiles, 60 MHz.
 
 ## 1. Idea in one paragraph
 
@@ -246,35 +247,11 @@ words until the program is loaded. Only pins of the original belong in PINSEL.
 Not covered: what the two share (host port, bus, byte-engine and SRAM, CRC units, input synchronisers, PINSEL), and TWIN itself.
 The flops at the pins stand behind the comparison: one that is turned over is right again after the next edge.
 
-## 8. Area estimate
+## 8. Size
 
-First Yosys + ABC mapping to the sg13cmos5l typical library (Dec 18): about 441K um2
-including the 45K um2 SRAM, so about 44% of the ~1.0 mm2 die (CRC units 15K um2 each
-after making the byte feed bit-serial). Bit-engines
-40K um2 each, bit-program bank and top glue ~110K um2, byte-engine 27K um2. Still to
-check in place and route: clock tree, buffering, routing congestion.
-
-Dec 22, after place and route at 60 MHz with four 32x16 latch stores (2048 latches in place
-of the 64x16 flop bank): 53% utilization including the SRAM.
-
-Original estimate, with the 64x16 shared bank:
-
-| Block | Flops | Cells (rough) |
-|---|---|---|
-| Bit-program bank 64x16 + 4 read ports | 1024 | 4.5K |
-| 4 bit-engines | 4 x 300 | 6K |
-| FIFOs, mailbox | 576 | 1.8K |
-| 2 CRC units | 200 | 0.8K |
-| Byte-engine core | 180 | 2.5K |
-| Host port, CSR bus, crossbar | 200 | 1.5K |
-| **Total** | **~3.4K** | **~17K of ~32K** |
-
-The SRAM macro is 236.8 x 191.3 um (about 4.5 % of the area).
+8x4 tiles of Tiny Tapeout, about 1.0 mm2. The SRAM macro is 236.8 x 191.3 um, about 4.5 % of it. The four program stores are made of 2,048 latches, which are smaller
+than flops. The state of the finished layout is in the [README](../README.md#state-of-the-layout).
 
 ## 9. Verification
 
-cocotb on Icarus (RTL and gate level), reusing the SPI and I2C wire checkers from the
-`codex/bus-protocol-checker` branch as scoreboards; a Python golden model of both ISAs for
-constrained-random differential testing; SymbiYosys properties (OD never drives 1, FIFOs
-never overflow or reorder, reflex fires within one tick, stuff replay preserves data);
-gate-level simulation with the IHP SRAM model.
+See [`verify/README.md`](../verify/README.md) and [`test/README.md`](../test/README.md).

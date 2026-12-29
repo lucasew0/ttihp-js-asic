@@ -1,0 +1,8 @@
+; Low-speed USB: a mouse that a host enumerates
+; Tested by test_usb_device_enumerates in test/test_usb_ls.py
+; Engine 0, one tick is 40 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x101 DIV_INT=0x28 DIV_FRAC=0x0 SHIFT=0xb88 CODE=0xad4 LANECFG=0x0 LANEIN0=0x1110 LANEIN1=0x0 SSCFG=0x8
+        wait fall l0 resync         ; D- falls: first K of SYNC
+.wrap_target
+        in l0 dec crc               ; NRZI, destuff
+.wrap

@@ -1,0 +1,9 @@
+# SWD probe
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: 2082 4840 c070 7040 0601 c060
+8001: 0000 0005 0003 0000 0f00 0000 0018 0000 0000 0000
+808a: 0010
+8082: 0011
+0000: 2840 3800 2a5e 3a00 241e 261e 620b 0c47 d220 8105 620d 5340 1b41 16ff 8109 c400 81f5 dc40 82f3 4300 720c 1901 14bf 80ee f001
+0040: ffff ffff ffff 9eff ffe7 ffff ffff ffff fa50 ffff ffff f813 003d 0000 fa90 0001 a000 f8d0 ffff ffff fb13 01e1 0000 f9f0 ffff ffff fbd3 ffff ffff 0003
+8080: 0101

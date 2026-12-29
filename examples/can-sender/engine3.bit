@@ -1,0 +1,17 @@
+; CAN 2.0: sends frames, and backs off when another node wins
+; Tested by test_can_send in test/test_can.py
+; Engine 3, one tick is 15 clocks of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0xc DIV_INT=0xf DIV_FRAC=0x0 SHIFT=0x680 CODE=0x0 LANECFG=0x8 LANEIN0=0x10 LANEIN1=0x0 SSCFG=0x0
+        wait txavail
+bit:    out l0 tsr [4]
+        in l0                       ; sets coll if we send recessive and read dominant
+        jmp coll lost
+        jmp txavail bit
+        out l0 1 [4]                ; ACK slot
+        in l0
+        irq
+        halt
+lost:   jmp !txavail end            ; throw the rest away
+        out l3 tsr
+        jmp lost
+end:    halt

@@ -1,0 +1,6 @@
+# SPI target
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: 40c0 2081 6040 2001 0000
+8001: 0000 0004 0001 0000 0c88 0000 8000 1110 0000 0000
+808a: 0013
+8080: 0001

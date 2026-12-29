@@ -1,0 +1,17 @@
+; Serial Wire Debug: writes down every clock
+; Tested by test_swd_listen in test/test_swd.py
+; Engine 0, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x8 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0xb08 CODE=0x0 LANECFG=0x4000 LANEIN0=0x10 LANEIN1=0x1f1f SSCFG=0x0
+.wrap_target
+        wait low l0
+        jmp pin l1 one
+zero:   jmp pin l0 got0
+        jmp !pin l1 zero
+        jmp pin l0 got0             ; it changed, but was the clock first?
+one:    jmp pin l0 got1
+        jmp pin l1 one
+        jmp !pin l0 zero
+got1:   in l3
+.wrap
+got0:   in l2
+        jmp 0

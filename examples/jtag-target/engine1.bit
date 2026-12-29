@@ -1,0 +1,9 @@
+; JTAG target: IDCODE, BYPASS and a register of its own
+; Tested by test_jtag_target in test/test_jtag.py
+; Engine 1, one tick is 1 clock of 60 MHz. Settings (docs/registers.md):
+; START=0x0 WRAP=0x2 DIV_INT=0x1 DIV_FRAC=0x0 SHIFT=0x781 CODE=0x0 LANECFG=0x80 LANEIN0=0x10 LANEIN1=0x0 SSCFG=0x0
+.wrap_target
+        wait txavail
+        wait low l0
+        out l1 tsr
+.wrap

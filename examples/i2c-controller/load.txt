@@ -1,0 +1,12 @@
+# I2C controller that waits for a target which stretches the clock
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4020: 2082 8710 8720 c000 a008 4700 8022 2090 c370 6300 8320 0105 0603 8710 8722 8011 c060
+8021: 0000 0010 0007 0000 0899 0000 0011 0100 0000 0000
+802f: 0003
+8082: 0014
+8083: 0015
+8021: 0000
+802c: 00a9
+802c: 01bd
+802c: 0003
+8020: 0003

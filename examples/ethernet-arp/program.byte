@@ -1,0 +1,159 @@
+; 10BASE-T: a station that answers ARP requests for its address
+; Tested by test_eth_arp_station in test/test_eth10.py
+SHIFT15 = 0xbf8
+SHIFT16 = 0xb08
+NIBBLES = 0x1
+PAIRS = 0x25
+PREAMBLE = 0xa0
+REPLY = 0xa4
+RXBUF = 0xc4
+RXLAST = 0xe9
+FRAME = 0xc7
+MATCH = 0xec
+COPIES = 0x101
+HALVES = 0x112
+RX_CTRL  = 0x00
+RX_SHIFT = 0x05
+RX_STAT  = 0x0B
+RX_FIFO  = 0x0D
+RX_FLAG  = 0x0E
+TX_STAT  = 0x4B
+TX_FIFO  = 0x4C
+CRC_LO   = 0x95
+CRC_HI   = 0x96
+CRC_FEED = 0x97
+arm:    li   r1, SHIFT15            ; the first word is one bit short, for the bit that starts the receiver
+        out  r1, RX_SHIFT
+        ldi  r1, 3
+        out  r1, RX_CTRL
+        li   r4, RXBUF
+        li   r3, RXLAST
+        waitev 0x01
+        in   r1, RX_FIFO
+        li   r1, SHIFT16
+        out  r1, RX_SHIFT
+word:   waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        sub  r4, r3                 ; stay on the last word when the buffer is full
+        beq  full
+        addi r4, r4, 1
+full:   add  r4, r3
+        in   r1, RX_STAT
+        andi r1, 0x04
+        beq  word
+        ldi  r2, 2
+tail:   waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        addi r4, r4, 1
+        addi r2, r2, -1
+        bne  tail
+        ldi  r1, 0
+        out  r1, RX_CTRL
+        ldi  r2, 4
+drain:  in   r1, RX_FIFO
+        addi r2, r2, -1
+        bne  drain
+        ldi  r1, 4
+        out  r1, RX_FLAG
+; ---- FCS of the 64 bytes, then the words that make it an ARP request for us
+        li   r5, FRAME
+        ldi  r3, 32
+        call crc
+        in   r1, CRC_LO
+        li   r2, 0x20E3
+        sub  r1, r2
+        bne  arm
+        in   r1, CRC_HI
+        li   r2, 0xDEBB
+        sub  r1, r2
+        bne  arm
+        li   r4, MATCH
+m1:     ld   r5, [r4]               ; address, value
+        cmpi r5, 0
+        beq  reply
+        ld   r1, [r5]
+        ld   r2, [r4+1]
+        sub  r1, r2
+        bne  arm
+        addi r4, r4, 2
+        b    m1
+; ---- fill in the asker's addresses
+reply:  li   r4, COPIES
+c1:     ld   r5, [r4]               ; from, to
+        cmpi r5, 0
+        beq  fcs
+        ld   r1, [r5]
+        ld   r5, [r4+1]
+        st   r1, [r5]
+        addi r4, r4, 2
+        b    c1
+fcs:    li   r5, REPLY
+        ldi  r3, 30
+        call crc
+        li   r2, 0xFFFF
+        in   r1, CRC_LO
+        xor  r1, r2
+        st   r1, [r5]
+        in   r1, CRC_HI
+        xor  r1, r2
+        st   r1, [r5+1]
+; ---- turn preamble and frame into half bits, eight per nibble
+        li   r5, PREAMBLE
+        li   r4, HALVES
+        ldi  r3, 36
+e1:     ld   r1, [r5]
+        call twobyte
+        call twobyte
+        addi r5, r5, 1
+        addi r3, r3, -1
+        bne  e1
+; ---- send
+        li   r4, HALVES
+        ldi  r2, PAIRS
+pair:   in   r1, TX_STAT
+        shri r1, 8
+        andi r1, 7
+        cmpi r1, 3
+        bpl  pair
+        ld   r1, [r4]
+        out  r1, TX_FIFO
+        ld   r1, [r4+1]
+        out  r1, TX_FIFO
+        addi r4, r4, 2
+        addi r2, r2, -1
+        bne  pair
+        b    arm
+
+; CRC-32 over r3 words at r5
+crc:    li   r1, 0xFFFF
+        out  r1, CRC_LO
+        out  r1, CRC_HI
+crc1:   ld   r1, [r5]
+        out  r1, CRC_FEED
+        shri r1, 8
+        addi r5, r5, 1
+        out  r1, CRC_FEED
+        addi r3, r3, -1
+        bne  crc1
+        ret
+; low byte of r1 to one word of half bits at r4; r1 moves on by a byte
+twobyte: mov r2, r1
+        andi r2, 15
+        ldi  r6, NIBBLES
+        add  r2, r6
+        ld   r2, [r2]
+        st   r2, [r4]
+        shri r1, 4
+        mov  r2, r1
+        andi r2, 15
+        add  r2, r6
+        ld   r2, [r2]
+        shli r2, 8
+        ld   r6, [r4]
+        or   r2, r6
+        st   r2, [r4]
+        addi r4, r4, 1
+        shri r1, 4
+        ret

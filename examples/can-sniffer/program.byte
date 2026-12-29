@@ -1,0 +1,29 @@
+; CAN 2.0: writes down every bit of every frame
+; Tested by test_can_listen in test/test_can.py
+LOG = 0x20
+STAT = 0x0B
+FIFO = 0x0D
+FLAG = 0x0E
+YCNT = 0x18
+        li   r4, LOG
+frame:  mov  r5, r4                 ; one record per frame: bit count, then the bits
+        addi r4, r4, 1
+        ldi  r3, 0
+word:   waitev 0x41
+        in   r1, STAT
+        andi r1, 0x20
+        beq  end
+        in   r1, FIFO
+        st   r1, [r4]
+        addi r4, r4, 1
+        addi r3, r3, 16
+        b    word
+end:    in   r1, YCNT               ; the last word holds only this many
+        shri r1, 8
+        addi r3, r3, -16
+        add  r3, r1
+        st   r3, [r5]
+        st   r4, [r0+30]
+        ldi  r1, 8
+        out  r1, FLAG
+        b    frame

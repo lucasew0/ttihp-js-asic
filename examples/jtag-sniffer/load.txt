@@ -1,0 +1,6 @@
+# JTAG: writes down every clock
+# One SPI write per line: 0x02, the address, then the words. The last one starts the chip.
+4000: 2081 6040 6080 60c0
+8001: 0000 0003 0001 0000 0bf8 0000 0000 1110 1312 0000
+0000: 2820 3800 b001 620d 5300 1901 80fb
+8080: 0101

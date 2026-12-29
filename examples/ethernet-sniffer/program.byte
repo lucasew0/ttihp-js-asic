@@ -1,0 +1,35 @@
+; 10BASE-T: writes down whole frames
+; Tested by test_eth_listen in test/test_eth10.py
+LOG = 0x20
+RX_CTRL = 0x00
+RX_STAT = 0x0B
+RX_FIFO = 0x0D
+RX_FLAG = 0x0E
+HOST_IRQ = 0xB2
+        li   r4, LOG
+frame:  ldi  r1, 3
+        out  r1, RX_CTRL
+word:   waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        addi r4, r4, 1
+        in   r1, RX_STAT            ; the idle pulse is a Manchester error
+        andi r1, 0x04
+        beq  word
+        ldi  r3, 3                  ; words that were under way
+tail:   waitev 0x01
+        in   r1, RX_FIFO
+        st   r1, [r4]
+        addi r4, r4, 1
+        addi r3, r3, -1
+        bne  tail
+        ldi  r1, 0
+        out  r1, RX_CTRL
+        ldi  r3, 4
+drain:  in   r1, RX_FIFO
+        addi r3, r3, -1
+        bne  drain
+        ldi  r1, 4
+        out  r1, RX_FLAG
+        st   r4, [r0+30]            ; where the log ends
+        b    frame

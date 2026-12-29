@@ -27,9 +27,9 @@ def rules(words, at):
         """In the cipher, called for a block, or for a tag by the one who opens or seals"""
         opening = [a for a in returns(words, at, "tagged") if at["open"] < a < at["bad"]]
         sealing = [a for a in returns(words, at, "tagged") if at["seal"] < a < at["load"]]
-        assert len(opening) == len(sealing) == 1
+        assert len(opening) == 2 and len(sealing) == 1
         r7, way = s.reg(7), s.at(L7)
-        return z3.And(z3.ULT(s.reg(3), 44), z3.Or(z3.And(back(r7, "block", "block3"), back(way, "ahead")), z3.And(r7 == opening[0], back(way, "open")),
+        return z3.And(z3.ULT(s.reg(3), 44), z3.Or(z3.And(back(r7, "block", "block3"), back(way, "ahead")), z3.And(z3.Or(*(r7 == a for a in opening)), back(way, "open")),
                                                   z3.And(r7 == sealing[0], back(way, "seal"))))
 
     def program(v):

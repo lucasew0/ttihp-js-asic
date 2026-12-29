@@ -1,7 +1,7 @@
 """Two chips that never speak the same protocol twice.
 
 Every other program for this chip speaks a protocol that somebody has written down. Here both ends hold a key, time is cut into slots of
-239 us, and for every slot the byte-engine works out a wire format that nobody has seen before, writes the programs of two bit-engines
+265 us, and for every slot the byte-engine works out a wire format that nobody has seen before, writes the programs of two bit-engines
 for it, and throws them away after one message. On the three wires there are always two messages at once, one on a single wire and one on
 a pair; one of them is real and the other is noise, and which is which comes from the key as well.
 
@@ -25,8 +25,8 @@ from lib.board import R  # noqa: E402
 from braavos.bitasm import assemble  # noqa: E402
 from braavos.byteasm import assemble as basm  # noqa: E402
 
-SLOT, LEAD = 14336, 300                 # clocks
-VARS, KEYS = 1, 31                      # where they begin in the SRAM
+SLOT, LEAD = 15872, 300                 # clocks
+VARS, KEYS = 1, 30                      # where they begin in the SRAM
 
 # Lane 0 is the first wire, lane 1 the second. Eight ticks to a bit, all lanes rest at 0, and a wire of the other polarity is turned round at the
 # pins. Every message begins with a mark, all wires low for a bit time whatever the polarity (the loader changes the first word for that), and two
@@ -109,7 +109,7 @@ look:   jmp !pin l0 again
         halt
 """
 
-NAMES = """NLO NHI F0 F1 M0 M1 T0 T1 G0 G1 OM0 OM1 OT0 OT1 HAVE WORD SEQ LAST SLAVE MISS CAMP L6 L7 NOWN LASTT MARKT FIXED C0 C1 TAG""".split()
+NAMES = """NLO NHI F0 F1 M0 M1 T0 T1 G0 G1 OM0 OM1 OT0 OT1 HAVE WORD SEQ LAST SLAVE MISS CAMP L7 NOWN LASTT MARKT FIXED C0 C1 TAG""".split()
 
 # r7 is the return address, r5 is work, r6 says what this slot is for: 0x88 for sending
 FIRMWARE = """
@@ -131,13 +131,10 @@ next:   ld   r1, [r0+NLO]
         call load
         b    ready
 listen: ldi  r6, 0
-        ld   r1, [r0+CAMP]
-        beq  ready
-        ldi  r2, 0
-        call load
-        b    camp
 ready:  ldi  r2, 0
         call load
+        ld   r1, [r0+CAMP]
+        bne  camp
         waitev 128
         in   r1, TIMER
         li   r2, {again}
@@ -171,7 +168,6 @@ spent:  ldi  r1, 1
         mov  r1, r6
         bne  next
         call open
-        mov  r1, r6
         bne  next
         ld   r1, [r0+SLAVE]
         beq  next
@@ -207,7 +203,6 @@ air:    addi r1, r1, -1
         call keep
         call silence
         call open
-        mov  r1, r6
         beq  camp
         st   r0, [r0+CAMP]
         in   r1, TIMER
@@ -264,6 +259,26 @@ silence: ldi r1, 0xF0
         out  r0, PINS2
         ret
 
+block:  ldi  r3, 42
+block3: ld   r1, [r0+NHI]
+        add  r2, r1
+        ld   r1, [r0+NLO]
+speck:  mov  r5, r1
+        shri r5, 7
+        shli r1, 9
+        or   r1, r5
+        add  r1, r2
+        ld   r5, [r3+KEYS]
+        xor  r1, r5
+        mov  r5, r2
+        shri r5, 14
+        shli r2, 2
+        or   r2, r5
+        xor  r2, r1
+        addi r3, r3, -2
+        bpl  speck
+        ret
+
 ; go on by r1 slots and do the four blocks of that slot: format, mask, noise with the first key, the first half of the tag with the second
 ahead:  st   r7, [r0+L7]
         mov  r4, r1
@@ -295,25 +310,7 @@ same:   ldi  r2, 1
         st   r1, [r0+T0]
         st   r2, [r0+T1]
 back:   ld   r7, [r0+L7]
-        ret
-block:  ldi  r3, 42
-block3: ld   r1, [r0+NHI]
-        add  r2, r1
-        ld   r1, [r0+NLO]
-speck:  mov  r5, r1
-        shri r5, 7
-        shli r1, 9
-        or   r1, r5
-        add  r1, r2
-        ld   r5, [r3+KEYS]
-        xor  r1, r5
-        mov  r5, r2
-        shri r5, 14
-        shli r2, 2
-        or   r2, r5
-        xor  r2, r1
-        addi r3, r3, -2
-        bpl  speck
+        mov  r1, r6
         ret
 
 tagged: ld   r1, [r0+C0]
@@ -371,7 +368,14 @@ notyet: mov  r1, r3
         andi r1, 0x20
         bne  back                       ; the host has not made room: it will be sent again
         st   r3, [r0+LAST]
-        ld   r1, [r0+C1]
+; the tag once more, and without the right one the word does not come out: whoever gets here because a bit of this program has turned over (see
+; accident.py) has nothing to say
+        call tagged
+        ld   r2, [r0+TAG]
+        xor  r1, r2
+        bne  bad
+        ld   r2, [r0+C1]
+        xor  r1, r2
         ld   r2, [r0+OM1]
         xor  r1, r2
         out  r1, BOX
@@ -580,9 +584,10 @@ def image(key1, key2, slave, slot, camp=False, fixed=None, believe=False, places
                            air=(LEAD + 4000) // 8, found=0x10000 - 2 * SLOT + LEAD + 60, round=0x10000 - 4 * SLOT, body=BODY, fastest=2,
                            quiet=0x8000 + e3 + R.E_STATUS, ears=0x8000 + e0 + R.E_STATUS)
     if believe:
-        for look in "sub  r1, r2\n        ", "shri r1, 3\n        ":
+        for look, instead in ("sub  r1, r2", "nop"), ("shri r1, 3", "nop"), ("ld   r2, [r0+TAG]\n        xor  r1, r2", "ldi  r1, 0"):
+            look += "\n        "
             assert text.count(look + "bne  bad") == 1
-            text = text.replace(look + "bne  bad", look + "nop")
+            text = text.replace(look + "bne  bad", look + instead)
     space = [".word 0"] * len(NAMES) + [f".word {w}" for w in data]
     code, labels = basm(text.replace(".space", "\n".join(space)), origin=0, consts={**names, **at, **ports})[:2]
     if places is not None:

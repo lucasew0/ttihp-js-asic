@@ -7,6 +7,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 
+import accident  # noqa: E402
 import attacks  # noqa: E402
 import format as fmt  # noqa: E402
 import study  # noqa: E402
@@ -108,3 +109,17 @@ def test_slave_understands_the_reader():
         assert x.play(x.real(1 | (i & 1) << 1 | 4, w))[0]
     assert x.heard == words
     assert split([(0, 7)]) == []
+
+
+def test_accident():
+    """Every bit of the two checks, and each of their instructions left out: none lets a stranger's word through (the whole program: accident.py)"""
+    at = {}
+    accident.image([0] * 4, [0] * 4, True, 0, places=at)
+    found = accident.every(3, [at["next"] + 5, *range(at["open"] + 11, at["open"] + 15), at["bad"] - 6])
+    assert len(found) == 6 * 17 and "master" in found.values() and "stranger" not in found.values()
+
+
+def test_accident_control():
+    """A slave that believes everything hands the stranger's word to its host"""
+    x, r = accident.begin(5, believe=True)
+    assert accident.accident(x, x.b.sim.snapshot(), 0, x.code[0], r) == "stranger"

@@ -1642,3 +1642,26 @@ A wire that both ends drive through a resistor of its own size carries half the 
 **Not new in parts:** sending both ways at once over one wire is as old as the telephone's hybrid, and there are many circuits and patents for chips. We have not seen it done with ordinary digital pins of a programmable protocol chip, for any protocol. No first claimed.
 
 Limits: simulation, the wire is a model, and a third of the supply is a small swing: it stands or falls with the real pins' input level, which has to be measured on the chip. Both ends must be ours (or have the same resistors), a bought device can't do it. Protocols with one wire only; two chips with four wires could do four of them, that wasn't tried.
+
+### One accident must not let a stranger in: the two chips of "never twice" (Dec 29 2026) kept, tests and a repaired program: 71-twice.patch (after 70)
+
+**Question.** Idea 69 asked of the signed drivers (68) whether one flipped bit or one left-out instruction opens the lock. The same question for idea 52, two chips with a shared key that draw a new wire format for every message: is one accident in the slave's program enough for it to believe a stranger? Files: `verify/never/accident.py`, repaired `verify/never/never.py`.
+
+**Test.** On the Verilog, each time from the same moment in a running conversation: one bit of the 512 words of the byte-engine's memory turned over, or one word replaced by an instruction that does nothing, 17 cases a word, 8,704 in all. Then a stranger on the wires who has guessed the format: he turns round one bit of the word in the master's message (twice), and he keeps the master's header and sends one number as word and as tag (twice). The stranger is in if his word comes out at the host.
+
+| | as in 52 | repaired |
+|---|---|---|
+| **the stranger's word reaches the host** | **14** | **0** |
+| the slave goes on as before | 4,975 | 4,958 |
+| it no longer understands anybody | 3,603 | 3,625 |
+| a wrong word reaches the host, which nobody chose | 112 | 121 |
+
+Control: a slave that doesn't look at the tag gives the stranger's word to its host with no accident at all.
+
+**Where the 14 were.** Thirteen in two instructions, the call that works out the tag and the comparison with it. The last one was a different kind: one bit in the call "make the next message" turned it into a jump into the middle of "open a message", just behind the checks, where the stranger's refused word was still lying.
+
+**Repair.** Right before the word goes to the host the tag is worked out and compared once more, and the word goes through the result of that: without the right tag it does not come out, whoever jumps there. The program was full, so five words had to be saved elsewhere; it still has exactly 512. The second calculation takes time that the slot did not have: two healthy chips lost messages until the slot became 26 us longer (265 instead of 239 us, a tenth less data).
+
+**Healthy chips.** All 31 tests of `never/` pass, two of them new. The older attacks with new keys, 400 each: replayed, guessed, informed and turned messages, none believed. The proof of 59 (nothing on the wires can break the program) holds for the new program.
+
+Limits: accidents that stay, not those that last for one moment, and only the slave's program; two accidents at once were not tried. The stranger knows a lot but does not choose his message for a certain accident. The 121 wrong words: most come from the mask of the word, which the tag does not cover, so an accident there garbles a true word unnoticed. A tag over the word itself would show it; not done. The test program itself had two faults that made it hang on chips that chatter without end, repaired.

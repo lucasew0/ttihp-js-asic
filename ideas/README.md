@@ -51,6 +51,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 68 | A device brings its own driver (58), and the chip only believes the maker it knows: every lesson is signed, wrong ones change nothing and cost a pause; 238 of 238 forged lessons refused, 159 of 160 made-up devices right as before; simulation only |
 | 69 | Does one accident in the chip open the lock of 68? Yes: one left out instruction or one of five bits, on the Verilog too. A stronger lock (the lesson stays under a veil that only the right signature lifts) let nobody in at 18.8 million single accidents |
 | 70 | Both ways at once over a single wire: one chip sends one protocol while the other sends another, and both arrive (720 of 720 messages of 120 pairs of made-up protocols). Three resistors at each end; from the chiplet world (Eliyan); simulation only, and it depends on the real pins' input level |
+| 71 | One accident must not let a stranger in, for the two chips that never speak the same protocol twice (52): every bit of the program turned over and every instruction left out. 14 of 8,704 let him in, none after a second check; the repaired program replaces the one of 52 |
 
 ## Verification ideas we kept
 

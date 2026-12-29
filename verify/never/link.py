@@ -48,7 +48,7 @@ class End(Board):
 
     def heard(self):
         out = []
-        while self.read(R.glob(R.MBOX_STAT)) & 0x80:
+        while len(out) < 8 and self.read(R.glob(R.MBOX_STAT)) & 0x80:   # (a broken one never stops: accident.py)
             out.append(self.read(R.glob(R.MBOX)))
         return out
 
@@ -156,7 +156,7 @@ class Alone:
         n = b.n
         good = b.var("MISS") == 0
         self.heard += b.heard()
-        s.clocks(SLOT - 5000 - (b.n - n))
+        s.clocks(max(0, SLOT - 5000 - (b.n - n)))
         self.slot += 2
         return good, words
 

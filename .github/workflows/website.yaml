@@ -45,10 +45,10 @@ jobs:
 
       - name: Put the website together
         run: |
-          PDK=$(jq -r .PDK submission/pdk.json)
+          PDK=$(jq -r .PDK submission/tt_submission/pdk.json)
           [[ "$PDK" =~ ^[A-Za-z0-9-]+$ ]]
-          cp submission/*.gds site/tinytapeout.gds
-          cp submission/*.oas site/tinytapeout.oas
+          cp submission/tt_submission/*.gds site/tinytapeout.gds
+          cp submission/tt_submission/*.oas site/tinytapeout.oas
           cat > site/index.html << EOF
           <!DOCTYPE html>
           <html lang="en">

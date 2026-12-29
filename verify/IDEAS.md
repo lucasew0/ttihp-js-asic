@@ -1505,3 +1505,30 @@ Limits: simulation only, no real microphone, loudspeaker or room, and the echoes
 **And the weak recipe that idea 61 had found** is repaired in `verify/teach/lesson.py`: slow listeners for pulse-distance protocols take a tick of 1/5.5 of the time to the look instead of 1/5. Without that they were not always back in time when the device was 3 % fast. By proof (100 protocols, 3 % off speed) 14 were refused before and 2 are now; on the Verilog with devices 3 % fast 56 of 60 were right before and 60 are now.
 
 Limits: harmless is not correct; the statements at the loops are written by hand (a wrong one is refused, not believed); nothing is said about how long a loop can take.
+
+### The chip knows how long its cable is, and at which metre it was cut (Dec 29 2026) works, firmware only: 66-span.patch (after 65)
+
+**Idea.** A wire answers. What goes in at one end comes back from the open other end, 10 ns later for every metre. Cable testers send a special pulse and look at the echo with a fast analog input. A chip that speaks a protocol sends edges all day, and one bit is enough to see the echo if the resistor in front of the wire is larger than the wire's own: with 200 ohm in front of a 100 ohm cable the near end first rises to only a third of the voltage, and it crosses the middle at the moment when the echo arrives. So one resistor and one more pin on the cable's side of it are all the hardware there is.
+
+**How.** Engine 1 speaks, whatever protocol it was given. Engine 0 waits until the wire has been quiet for three microseconds and all old echoes are gone; when the next message begins it looks at the second pin at every clock. The byte-engine (71 words) finds the first look at which that pin had followed: the length in clocks, 1.7 m each, up to 105 m. If two messages in a row say that the cable has become shorter, the host gets one word with the new length: cut, and where. If it has become longer (repaired) it takes up to 16 messages. Nothing is sent that wouldn't be sent anyway, and the device at the other end notices nothing. Two engines and most of the memory stay free. Files: `verify/span/`.
+
+**The rule that made it work:** an echo can come late but never early. If a pulse is shorter than the way there and back, its echo alone is too weak for the pin (at most half the voltage, whatever the resistor) and the chip may only see it together with a later pulse. So the least of all answers counts, not the most frequent one.
+
+**Results on the Verilog,** the wire a model with its echoes in both directions, 180 new made-up protocols in seven kinds, pulses of 100 to 4,000 ns, cables of 2 to 100 m, cut at a random place while in use:
+
+| | |
+|---|---|
+| messages at the far end of the cable, judged as strictly as ever | all right for 180 of 180 devices |
+| pulses longer than the way there and back: length, and place of the cut, to 2.5 m | 102 of 102 |
+| shorter pulses: length / place of the cut | 36 / 56 of 78; never a length that is too short |
+| the same cable, 25 messages for each of 8 devices, noise of 5 % of the voltage at every look | no false alarm, all 8 cuts found; at 8 % there are false alarms (19 in 200 messages) |
+| the pin's threshold anywhere from 36 to 64 % of the voltage, 10 % lost on every pass, 150 to 300 ohm | all right |
+| a short at the end | no echo, and the chip says so |
+
+**Controls:** a program that counts 15 looks instead of 16 a word and one with a wrong comparison are noticed. The proof of idea 59 holds: nothing that comes back from a wire leads the program out of its own four words.
+
+**A fault of our own test host found:** it filled a queue that was still full when a slow device had a message of five words, so the last word was lost. That was in the host that we use for comparison in idea 58, not in the chip; repaired in `verify/teach/plug.py`.
+
+**Not new in parts:** reflectometry is as old as cable testers; an FPGA does it with digital pins alone to 5 cm, with special pulses and many repetitions (arXiv 2105.02822); testing aircraft wiring while it is in use is known (US 7,069,163), and GM locates faults on a car's CAN bus from the shape of a requested answer (US 8,935,040). Among the contest entries whose READMEs we have (380), none speaks of it. What we have not seen is a protocol chip that does it beside any protocol, with one resistor and its ordinary messages. No first claimed.
+
+Limits: simulation with an ideal wire: no rounding of the edges, one wire without branches, a receiver that takes no current. A cable that ends in its own resistance has no echo. Steps of 1.7 m, and a change of less than two steps is not reported; a chip with half-clock pins could halve that. The echo needs a rest of three microseconds before a message.

@@ -124,6 +124,8 @@ class Loaded(Socket):
             self.write(R.eng(1, R.E_TXFIFO), [w])
         self.write(R.eng(1, 0), [1])
         for w in words[4:]:
+            while self.words[2] > 20 and self.read(R.eng(1, R.E_STATUS)) & 0x40:     # (a slow program has not even begun, for a fast one asking takes too long)
+                pass
             self.write(R.eng(1, R.E_TXFIFO), [w])
 
 

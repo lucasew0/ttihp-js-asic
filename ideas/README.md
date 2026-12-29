@@ -46,6 +46,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 62 | The chip tells your phone what it hears: one pin and a small speaker, and a free app that exists already shows on any phone what an unknown device has just said. No computer, radio or cable. As good as a perfect sender in noise; simulation only |
 | 64 | Your phone answers: what somebody types on a phone reaches the chip as sound, through a microphone that gives one bit, and the chip says it to a device in the device's own protocol. Almost as good as the app's own decoder with the full sound, also in noise much louder than the phone; simulation only |
 | 65 | The proof of 59 for the two phone programs (62 and 64): nothing that a microphone or a device can produce leads them out of their own places. Found on the way and repaired: 62 lost words when a device said 16 in one go; and the weak recipe for slow pulse-distance listeners from 61 |
+| 66 | The chip knows how long its cable is, and says at which metre it was cut, from the echoes of its ordinary messages: one resistor and one more pin, beside any protocol; 102 of 102 made-up devices with long enough pulses, to 2.5 m; simulation only |
 
 ## Verification ideas we kept
 

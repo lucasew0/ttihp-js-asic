@@ -9,7 +9,7 @@ controller that sends and receives. Then each runs alone, with the same data. **
 
 | Engine | Protocol | Fed by | Judge | Right beside the others | Edges that moved against the run alone |
 |---|---|---|---|---|---|
-| 0 | the Loft bus of [demo 1](../1-spec-to-wire/README.md), with its registers and answers | the chip's byte-engine | the peer of demo 1 | 40 of 40 rounds, 138 answers | 0 of 15,620 |
+| 0 | the Loft bus of [demo 1](../1-spec-to-wire/README.md), with its registers and answers | the chip's byte-engine | the peer of demo 1 | 40 of 40 rounds, 139 answers | 0 of 15,644 |
 | 1 | UART, 3 Mbit/s, 8N1, no pause between bytes | the chip's memory | sigrok | 40 of 40, 5,840 bytes | 0 of 32,550 |
 | 2 | WS2812 LEDs, 800 kbit/s | the chip's memory | sigrok | 40 of 40, 640 colors | 0 of 31,505 |
 | 3 | SPI controller, 7.5 MHz, mode 0, both directions | memory to wire and wire to memory | sigrok, and the words found in the chip's memory | 40 of 40, 17,040 bytes each way | 0 of 418,174 |

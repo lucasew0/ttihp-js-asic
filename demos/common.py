@@ -22,13 +22,13 @@ WORK = os.path.join(tempfile.gettempdir(), "braavos-demos")
 
 
 # ---------------------------------------------------------------------------------------------------- simulation
-def build(files, top="bench"):
+def build(files, top="bench", icarus=False):
     """Compile once per content. Returns the command that runs it, and the simulator's name. Verilator 5 if it is there, else Icarus,
-    which gives the same results and takes about 25 times as long"""
+    which gives the same results and takes about 25 times as long. `icarus`: only that one"""
     files = [os.path.abspath(f) for f in files]
     key = hashlib.sha256(b"".join(open(f, "rb").read() for f in files)).hexdigest()[:16]
     d = os.path.join(WORK, key)
-    v = shutil.which("verilator") and subprocess.run(["verilator", "--version"], capture_output=True, text=True).stdout.split()
+    v = not icarus and shutil.which("verilator") and subprocess.run(["verilator", "--version"], capture_output=True, text=True).stdout.split()
     if v and int(v[1].split(".")[0]) >= 5:
         exe, name = os.path.join(d, "v", "V" + top), "Verilator " + v[1]
         cmd = ["verilator", "--binary", "--timing", "--trace", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style", "--timescale", "1ns/1ps",
@@ -38,7 +38,7 @@ def build(files, top="bench"):
         exe, name = os.path.join(d, "sim"), "Icarus Verilog"
         cmd, run = ["iverilog", "-g2012", "-s", top, "-o", exe, *files], ["vvp", "-n", exe]
     else:
-        sys.exit("Please install a simulator first: apt install verilator (5 or newer), or iverilog")
+        sys.exit("Please install iverilog first" if icarus else "Please install a simulator first: apt install verilator (5 or newer), or iverilog")
     if not os.path.exists(exe):
         os.makedirs(d, exist_ok=True)
         r = subprocess.run(cmd, capture_output=True, text=True)

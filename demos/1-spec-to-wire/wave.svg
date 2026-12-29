@@ -259,5 +259,5 @@
 <text x="438.7" y="254.0" font-size="11" fill="#59636e" text-anchor="middle" font-weight="400" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">value 0x42</text>
 <path d="M559.4 237.0L559.4 241.0L765.1 241.0L765.1 237.0" fill="none" stroke="#59636e" stroke-width="1" stroke-linejoin="round"/>
 <text x="662.2" y="254.0" font-size="11" fill="#59636e" text-anchor="middle" font-weight="400" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">check bits</text>
-<text x="20.0" y="162.0" font-size="12" fill="#59636e" text-anchor="start" font-weight="400" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">10.0 us after the request's last bit began. The page of rules asks for 8 to 12 us. No host takes part.</text>
+<text x="20.0" y="162.0" font-size="12" fill="#59636e" text-anchor="start" font-weight="400" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">10.3 us after the request's last bit began. The page of rules asks for 8 to 12 us. No host takes part.</text>
 <text x="20.0" y="278.0" font-size="11" fill="#59636e" text-anchor="start" font-weight="400" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Simulated from the chip's Verilog. 1 is a short low, 0 a long one; each bit lasts 2 us.</text></svg>

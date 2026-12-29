@@ -146,7 +146,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 - Each output pin has flops of its own, for both clock edges, and the choice of the engine and lane comes before
   them (`braavos_halfedge.v`). What a program does to a lane shows at the pin right after the rising edge, as if
   there were one flop. What a write to PINSEL, LANECFG, GUARD or the lanes in PC changes reaches the pin one clock
-  after the register.
+  after the register. So a test that starts to record right after its last register write should wait two
+  clocks, or it sees that change as an edge of the signal.
 
 ## 5. Mid-plane
 

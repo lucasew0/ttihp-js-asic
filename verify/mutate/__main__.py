@@ -130,6 +130,7 @@ def main():
     p.add_argument("--limit", type=int, help="try only the first of them, which are as random as the rest")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--layers", help="only these, separated by commas")
+    p.add_argument("--until-caught", action="store_true", help="a change that one layer has caught is not shown to the next")
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     p.add_argument("--out", default=os.path.join(HERE, "results.json"))
     p.add_argument("--report", action="store_true")
@@ -157,7 +158,8 @@ def main():
         if row is None:
             row = dict(file=m.file, line=m.line, start=m.start, kind=m.kind, was=was, now=now, layers={})
             rows.append(row)
-        todo = [n for n in layers if n not in row["layers"]]
+        caught = lambda: a.until_caught and any(v[0] == "killed" for v in row["layers"].values())
+        todo = [n for n in layers if n not in row["layers"] and not caught()]
         if not todo:
             return
         d = tempfile.mkdtemp(prefix="mutant-")
@@ -174,12 +176,14 @@ def main():
                 r = design.run(n, d, m.file)
                 row["layers"][n] = [*r, round(time.time() - t)]
                 save()
-            print(f"{len([r for r in rows if all(n in r['layers'] for n in layers)])}/{len(chosen)} {m.file}:{m.line} [{m.kind}] " +
+                if caught():
+                    break
+            print(f"{len([r for r in rows if caught() or all(n in r['layers'] for n in layers)])}/{len(chosen)} {m.file}:{m.line} [{m.kind}] " +
                   " ".join(f"{n}={v[0]}({v[2]}s)" for n, v in row["layers"].items()), flush=True)
         finally:
             shutil.rmtree(d, ignore_errors=True)
     with ThreadPoolExecutor(a.jobs) as pool:
-        if not rows:                                            # the chip as it is must pass everything
+        if not rows and not os.environ.get("NO_CONTROL"):                                            # the chip as it is must pass everything
             list(pool.map(one, [Mutant(f, 1, 0, 0, "", "control") for f in design.files]))
             if bad := [n for r in rows for n, v in r["layers"].items() if v[0] == "killed"]:
                 sys.exit(f"the unchanged chip fails: {bad} {rows}")

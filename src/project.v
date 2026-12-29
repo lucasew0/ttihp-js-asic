@@ -195,6 +195,7 @@ module tt_um_lucasew0_braavos (
   reg  [3:0]  grd_on, grd_go;
   wire [3:0]  grd_n;                 // grd_on after the next clock edge
   wire [3:0]  grd_m [0:3], grd_m1 [0:3];         // lanes that have to let go, and after the next clock edge
+  reg  [3:0]  grd_l [0:3];           // the lanes that each guard takes off
 
   // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
   reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
@@ -367,7 +368,6 @@ module tt_um_lucasew0_braavos (
   //   is written, [8] restart a running engine when it happens, [15:12] lanes; reads give the state in [9]
   // ------------------------------------------------------------------
   reg  [8:0] grd [0:3];
-  reg  [3:0] grd_l [0:3];
   wire [31:0] src_vec_g = {11'd0, ui_h1[4:0], 2'd0, uo_loop, uio_h1};
   genvar gg;
   generate

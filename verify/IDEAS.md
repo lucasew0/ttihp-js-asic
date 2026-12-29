@@ -1810,3 +1810,32 @@ Limits: the `test/` SWD target model in simulation, single lost/doubled edges at
 Limits: RTL simulation; 7.5 Mbit/s on an ordinary pin, far below PCIe, SATA or Gigabit Ethernet, so it is their code and not their link; one comma at the start and no other control symbols; build-then-stream (the symbols are built in SRAM then streamed, so a bounded block per run, not yet an endless live stream); the device-player engine is borrowed as the streamer while sending; the receiver (10b->8b, comma word-alignment, disparity check and recovery after a bit slip) is not built. No first claimed: 8b/10b is a 1983 standard and SerDes PCS blocks are everywhere; what is ours is doing it in this emulator's firmware.
 
 **Credit.** 8b/10b: Widmer & Franaszek, IBM 1983 (the tables are the ANSI/IEEE standard's). Tiny Tapeout 26 "PCS Lite: Asynchronous 8b10b SerDes" for the nudge. No code borrowed.
+
+## One wrong clock edge on the JTAG port (Dec 30 2026): keep, tests only, no chip fault, 78-tapglitch.patch
+
+**Question.** Idea 76 lost or doubled one clock edge on the SWD port. The same for our JTAG target (`test/test_jtag.py`): does it find its way back, does it follow the standard meanwhile, and what is left in a register that was being written? Files: `verify/openocd/tapglitch.py`, `test_tapglitch.py` (10 tests, 20 s, no OpenOCD).
+
+| on the Verilog | result |
+|---|---|
+| an edge lost or doubled at each of the 21 steps of a register write: TDO beside the Python model of the standard | the same at every clock, 42 of 42 |
+| then five ones on TMS and a read of the ID | right, 42 of 42 |
+| five ones from each of the 16 states | 16 of 16 |
+| control: four ones | 10 of 16; the other six are CAPTURE, SHIFT and PAUSE |
+| the reset itself loses an edge, in the middle of a shift | five ones 0 of 5, six ones 6 of 6 |
+| a write broken off after 0 to 15 bits, then the usual reset | a broken value in the register, 15 of 16 |
+| a second clock pulse of 3 clocks (50 ns) or more | a full edge |
+| a second pulse of 1 or 2 clocks | an edge too, but sometimes with TMS and TDI of the next step |
+
+**The reset writes.** The way from SHIFT-DR to RESET leads through UPDATE-DR, and there is no other way out. So five ones in the middle of a write don't throw the half-shifted value away, they put it into the register. That is IEEE 1149.1, and the model does the same; a chip with a TRST pin can avoid it. After any accident a probe should therefore write its registers again.
+
+**What the probe can notice.** JTAG has no check of its own. On the model, with 500 random pairs of values (21,000 accidents), 14,186 left a wrong value. In 1,212 of those (8.5 %) the bits that came back during the write looked right, so only reading the register again would show it. The chip leaves the same value and the same answer as the model in the 42 cases above.
+
+**Dropped.** Sending the value twice in the same scan, so that the second one pushes out a damaged first one: just as many wrong values, because an accident then hits the second one.
+
+**Very short pulses.** The chip needs TMS and TDI to stay for about three clocks after the rising edge. With a pulse of one clock and the levels changing right after it, 7 of 21 edges took a level of the next step. That is a hold time of 50 ns, which a probe that changes its lines at the falling edge keeps easily.
+
+**A slip of our own.** The first version of the judge said the probe always notices. It compared with the wrong old value; a run without any accident showed it, and is now a test.
+
+Limits: simulation, one accident at a time, one register of 16 bits, 200 kHz, the target of `test/` and not the port of idea 34. The 8.5 % depends on the values and the length.
+
+**Credit.** The state machine is IEEE 1149.1's; that a reset by TMS passes UPDATE is a consequence of it, not our discovery. No code borrowed.

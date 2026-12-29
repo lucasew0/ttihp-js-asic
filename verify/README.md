@@ -118,7 +118,7 @@ added because of it (`python -m pytest firmware`). Numbers and the two CAN fault
 
 `mend/` lets the chip repair a damaged message with the message's own checksum (`python -m pytest mend`, 20 s; `python mend/race.py SEED N` for made-up formats, with `search` at the end for the search in the checksum unit).
 
-`openocd/` lets OpenOCD debug the simulated chip, also through a debug port onto the chip itself (`openocd/fetch.sh` once, then `python -m pytest openocd`, 2 min); `glitch.py` and `test_glitch.py` need no OpenOCD and ask whether the SWD port finds its way back after a lost or doubled clock edge (idea 76).
+`openocd/` lets OpenOCD debug the simulated chip, also through a debug port onto the chip itself (`openocd/fetch.sh` once, then `python -m pytest openocd`, 2 min); `glitch.py` and `test_glitch.py` need no OpenOCD and ask whether the SWD port finds its way back after a lost or doubled clock edge (idea 76). `tapglitch.py` and `test_tapglitch.py` ask the same of the JTAG port (idea 78).
 
 `linux/` boots a real Linux kernel in QEMU and plugs the simulated chip in as a USB mouse (`linux/fetch.sh` once, then `python linux/run.py -v`, 30 s).
 

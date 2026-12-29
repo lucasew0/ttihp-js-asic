@@ -15,6 +15,7 @@ sys.path[:0] = [os.path.join(HERE, x) for x in ("..", "../teach", "../fuzz")]
 from design import CHIP, TOP  # noqa: E402  (first: it sets the paths)
 from lesson import Lesson  # noqa: E402
 from lib.board import CLOCK_NS, Board, R  # noqa: E402
+from braavos.bitasm import AsmError  # noqa: E402
 from made_up import FAMILIES, Protocol  # noqa: E402,F401
 
 FEED, RUN = 0xC0, 0x80
@@ -27,7 +28,7 @@ class Lane:
         self.p, self.e, self.sees, self.drives, self.why = p, engine, {}, {}, None
         try:
             self.lesson = Lesson(p)
-        except ValueError as x:
+        except (ValueError, AsmError) as x:                      # AsmError: longer than 32 instructions
             self.lesson, self.why = None, f"no program: {x}"
         r = random.Random(p.name + " message")
         self.bits, self.answer = p.message(r), p.message(r)
@@ -173,8 +174,9 @@ def judge(b, x, since, spoiled):
         edges = waves[1 if p.lanes > 1 else 0]
         if p.dir == "tx" and edges:
             x.span = since + edges[0][0], since + edges[-1][0]
-        if spoiled and len(edges) > 2:
-            del edges[1:3]
+        if spoiled:
+            k = int(len(edges) > 2)
+            del edges[k:k + 2]
         why = why or (lambda bad: bad and "sent: " + bad)(p.judge(x.answer if p.dir == "both" else x.bits, *waves))
     return why, (words, waves and [[(round(2 * t / CLOCK_NS), v) for t, v in w] for w in waves])
 

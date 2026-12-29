@@ -36,6 +36,14 @@ def refused(p, lesson, v, after=None):
         t += k
     if after is not None:
         plan.append(((t + 0.5) * CLOCK_NS, (after, *plan[-1][1][1:])))
+    if p.lanes > 1:                                             # clock pulses until the word is complete, or else nothing comes out of the chip
+        t0, (d, c, e) = plan[-1]
+        plan += [(t0 + (k + 1) * p.pulse, (d, c ^ (k + 1 & 1), e)) for k in range(2 * p.width)]
+    if p.family in ("pwm", "ppm"):                              # and here whole pulses
+        t0 = plan[-1][0] + p.period
+        for _ in range(p.width):
+            plan += [(t0, (p.active, 0, 0)), (t0 + p.pulse, (p.idle, 0, 0))]
+            t0 += 3 * p.pulse
     b.play(plan)
     b.clock(int(p.width * p.period / CLOCK_NS * 2) + 100)
     return lesson.got(b.heard())

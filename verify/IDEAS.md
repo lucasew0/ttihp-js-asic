@@ -1442,3 +1442,17 @@ Limits: a model of the sender, not a real one: no spikes, no slow edges, no doub
 **Not new in parts, no first claimed:** ggwave runs on small processors with a library (ggwave-arduino). Sound from one pin is old. Among the contest entries, thomasgilbert481/tt_um_loom sends telephone tones, slow-scan pictures and packet radio as sound from a pin. We found none of about 380 entries that mentions ggwave or data over sound to a phone, and no chip that listens to an unknown protocol and says by sound what it heard.
 
 Limits: simulation only, no real speaker, room or phone: how far it carries depends on the speaker. Echoes only as calculated by a second session (12 messages a case, so a trend): at the slowest speed 12 of 12 with echoes that last 0.6 s and 10 of 12 with 1.2 s; at the fastest 11 of 12 with 0.6 s, and 3 of 12 when the echoes are 6 dB louder than the direct sound. A perfect sender does no better than one message more or less. One direction, the phone cannot answer. At most 16 words wait while the chip sings, more overwrite the oldest. The text is hexadecimal words, not their meaning.
+
+### An exam whose questions nobody could know (Dec 29 2026) kept, tests: 63-exam-plan.patch and 63b-exam-results.patch (after 62)
+
+**Why.** We draw our made-up protocols ourselves, and nobody can check that we didn't pick those that work. So we did what clinical trials do. First we published programs, judges, rules and a prediction for each of ten subjects (`verify/exam/PLAN.md`). The questions then came from something that did not exist yet: the weather reports of large airports nearly two hours later. One try, all results published.
+
+**Result: all ten numbers lie where we said they would**, 1,498 of 1,550 questions right (`verify/exam/RESULTS.md`, with every wrong answer). Among them two subjects that had to fail in part: protocols too fast for the chip (257 of 320 right, 214 to 262 predicted) and chips with a planted mistake in their Verilog (20 of 24 noticed, 14 to 24 predicted).
+
+**It found something, too.** Two slow protocols were counted wrong although the chip was right: our judge stopped watching too early when a message's last edge comes early. And one question about a listener was put wrongly. They stay wrong in the table.
+
+**What did not go as planned:** the weather service was hours late, so the reports of the second window counted, and nine airports instead of twelve. When to begin was decided before anybody had seen a text; it stands beside the results.
+
+**Not new:** the idea is from the contest entry MarcosAsh/protocol-emulator, which drew protocols by a public beacon, and from the registration of trials in medicine. Ours are the published predictions, the subjects that must fail in part, and the weather.
+
+Limits: simulation, against judges that we wrote ourselves; the kinds of questions are our choice.

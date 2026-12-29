@@ -154,7 +154,7 @@ class Night:
             count, layers, more, env = 1970, "fuzz,first8,proofs,long", ["--until-caught"], {"FUZZ_SCALE": "0.25"}
         while done():
             name, seed = name.rsplit("-", 1)[0] + f"-{seed + 1}", seed + 1
-        p = subprocess.Popen([sys.executable, "-m", "mutate", "--count", str(count), "--seed", name.rsplit("-", 1)[1], "--layers", layers, "--jobs", "1",
+        p = subprocess.Popen([sys.executable, "-m", "mutate", "--count", str(count), "--seed", name.rsplit("-", 1)[1], "--layers", layers, "--jobs", os.environ.get("NIGHT_PLANT", "1"),
                               *more, "--out", os.path.join(self.log, name + ".json")], cwd=tree, env=dict(os.environ, NO_CONTROL="1", **env),
                              stdout=open(os.path.join("/tmp", "night-planted.txt"), "a"), stderr=subprocess.STDOUT, start_new_session=True)
         try:

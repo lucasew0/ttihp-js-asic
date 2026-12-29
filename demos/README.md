@@ -15,4 +15,4 @@ Verilog in simulation; nothing here has run on hardware yet.
 | [5. Not today](5-not-today/README.md) | A sensor dies while it is read. The chip brings it back and the program never notices | 0 of 84 failures noticed; 84 of 84 without the chip | a sensor model that never fails | `python demos/5-not-today/run.py` | 40 s |
 | [6. The chip in your browser](6-in-your-browser/README.md) | A page that runs the chip's Verilog: invent a protocol, change the chip's program, cut the cable between two chips | every edge as in the native simulation, 32 of 32 devices | the page is compared with the originals | open `demos/6-in-your-browser/index.html` | at once |
 
-Times are from a computer with 4 cores, the first run also compiles the chip. `python demos/all.py` runs all five and ends in one line.
+Times are from a computer with 4 cores, the first run also compiles the chip. `python demos/all.py` runs them all and ends in one line.

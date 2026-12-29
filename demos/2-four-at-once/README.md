@@ -14,7 +14,7 @@ controller that sends and receives. Then each runs alone, with the same data. **
 | 2 | WS2812 LEDs, 800 kbit/s | the chip's memory | sigrok | 40 of 40, 640 colors | 0 of 31,505 |
 | 3 | SPI controller, 7.5 MHz, mode 0, both directions | memory to wire and wire to memory | sigrok, and the words found in the chip's memory | 40 of 40, 17,040 bytes each way | 0 of 418,174 |
 
-Every round has new data, and none was left out. The host starts the engines with one write and does nothing until the end.
+Every round has new data, and every round that was started is counted. The host starts the engines with one write and does nothing until the end.
 
 **Control.** One pulse, chosen by chance, is taken out of the record of the UART, the LEDs and the SPI data. The judge refuses all 120 of 120.
 

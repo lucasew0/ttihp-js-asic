@@ -16,7 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ONE = os.path.join(HERE, "..", "1-spec-to-wire")
 sys.path[:0] = [os.path.join(HERE, "..")]
-from common import CHIP, CHIP_COLOR, INK, PEER, SOFT, WORK, Picture, R, Report, boot_file, build, read_vcd, sigrok, together  # noqa: E402
+from common import CHIP, CHIP_COLOR, INK, MINE, PEER, SOFT, Picture, R, Report, boot_file, build, read_vcd, sigrok, together  # noqa: E402
 from braavos.bitasm import assemble  # noqa: E402
 from braavos.byteasm import assemble as basm  # noqa: E402
 
@@ -86,8 +86,8 @@ def transfers(seed, engines):
 
 
 def simulate(run, seed, engines):
-    name = os.path.join(WORK, "four", f"{seed}-{''.join(map(str, engines))}")
-    args = boot_file(transfers(seed, engines), name + ".hex")
+    name = os.path.join(MINE, f"{seed}-{''.join(map(str, engines))}")
+    args = boot_file(transfers(seed, engines))
     out = subprocess.run([*run, *args, f"+seed={seed}", f"+us={US}", f"+wave={name}.vcd", *["+loft"] * (0 in engines)], capture_output=True, text=True).stdout.splitlines()
     done = next(([int(x) for x in s.split()[1:]] for s in out if s.startswith("DONE")), [0, 1, 0])
     waves = read_vcd(name + ".vcd")

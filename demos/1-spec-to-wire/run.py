@@ -13,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from common import CHIP, CHIP_COLOR, PEER, SOFT, WORK, Picture, R, Report, at, boot_file, build, read_vcd, together  # noqa: E402
+from common import CHIP, CHIP_COLOR, MINE, PEER, SOFT, Picture, R, Report, at, boot_file, build, read_vcd, together  # noqa: E402
 from braavos.bitasm import assemble  # noqa: E402
 from braavos.byteasm import assemble as basm  # noqa: E402
 
@@ -58,8 +58,8 @@ MISTAKES = {
 }
 
 
-def simulate(run, name, count, seed, *more, **change):
-    args = boot_file(transfers(**change), os.path.join(WORK, "loft", name.replace(" ", "-").replace("%", "") + ".hex"))
+def simulate(run, count, seed, *more, **change):
+    args = boot_file(transfers(**change))
     out = subprocess.run([*run, *args, f"+count={count}", f"+seed={seed}", f"+address={ADDRESS:x}", *more], capture_output=True, text=True).stdout
     done = [line.split() for line in out.splitlines() if line.startswith("DONE")]
     wrong = [line[6:] for line in out.splitlines() if line.startswith("WRONG")]
@@ -68,8 +68,8 @@ def simulate(run, name, count, seed, *more, **change):
 
 
 def picture(run, path):
-    vcd = os.path.join(WORK, "loft", "wave.vcd")
-    simulate(run, "right", 1, 1, "+wave=" + vcd)
+    vcd = os.path.join(MINE, "wave.vcd")
+    simulate(run, 1, 1, "+wave=" + vcd)
     w = read_vcd(vcd)
     line, pull = w["line"], w["pull"]
     falls = [t for t, v in line if v == 0 and t > 300]
@@ -100,7 +100,7 @@ def picture(run, path):
 def second(requests=120, seeds=(1, 2, 3, 4)):
     """second-peer/judge.v, as its author left it. Verilator 5.020 repeats itself in $random(seed), so this one needs Icarus"""
     run, simulator = build(CHIP + [os.path.join(HERE, f) for f in ("second-peer/judge.v", "bench2.v")], icarus=True)
-    args = boot_file(transfers(), os.path.join(WORK, "loft", "second.hex"))
+    args = boot_file(transfers())
     r = Report(f"The Loft bus, second judge ({simulator})")
     outs = together([(lambda s=s: subprocess.run([*run, *args, f"+ADDR={ADDRESS:x}", f"+N={requests}", f"+SEED={s}"], capture_output=True, text=True).stdout,)
                      for s in seeds])
@@ -118,18 +118,18 @@ def main():
     if "--picture" in sys.argv:
         return picture(run, os.path.join(HERE, "wave.svg"))
     if "--show" in sys.argv:
-        return print(simulate(run, "right", 20, 1, "+verbose")[5])
+        return print("\n".join(x for x in simulate(run, 20, 1, "+verbose")[5].splitlines() if " us  " in x))
     fast = simulator.startswith("Verilator")
     r = Report(f"The Loft bus: chip and peer in simulation of the Verilog ({simulator})")
     n = 1000 if fast else 40
-    parts = together([(simulate, run, "right", n, s) for s in (1, 2, 3, 4)])
+    parts = together([(simulate, run, n, s) for s in (1, 2, 3, 4)])
     right, asked, answers = (sum(x[i] for x in parts) for i in range(3))
     r.line(right, asked, f"exchanges as the page wants them: {answers} answers, {asked - answers} silences")
     for x in parts:
         for why in x[4][:3]:
             print("      ", why)
     print("  Planted mistakes in the chip's program. The peer has to notice each one:")
-    bad = together([(lambda name=name, change=change: simulate(run, name, 200 if fast else 30, 9, **change),) for name, change in MISTAKES.items()])
+    bad = together([(lambda change=change: simulate(run, 200 if fast else 30, 9, **change),) for change in MISTAKES.values()])
     for name, x in zip(MISTAKES, bad):
         r.line(int(bool(x[4])), 1, f"{name}: \"{x[4][0] if x[4] else 'nothing noticed'}\"")
     r.end()

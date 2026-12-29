@@ -1,5 +1,6 @@
 """What the demos share: building a simulation, loading the chip the way a host does, reading waves and drawing them."""
 
+import atexit
 import hashlib
 import os
 import re
@@ -18,7 +19,9 @@ SRC = os.path.join(ROOT, "src")
 CHIP = [os.path.join(SRC, f + ".v") for f in ("project", "braavos_bit_engine", "braavos_halfedge", "braavos_fifo", "braavos_byte_engine",
                                               "braavos_crc", "braavos_host_spi", "braavos_store", "braavos_feeder")]
 CHIP.append(os.path.join(ROOT, "verify", "fuzz", "sram_fast.v"))        # the SRAM macro's behaviour
-WORK = os.path.join(tempfile.gettempdir(), "braavos-demos")
+WORK = os.path.join(tempfile.gettempdir(), "braavos-demos")             # compiled simulations, kept for the next run
+MINE = tempfile.mkdtemp(prefix="braavos-run-")                          # everything else: nobody shares it, and it goes at the end
+atexit.register(shutil.rmtree, MINE, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------------------------------- simulation
@@ -27,23 +30,29 @@ def build(files, top="bench", icarus=False):
     which gives the same results and takes about 25 times as long. `icarus`: only that one"""
     files = [os.path.abspath(f) for f in files]
     key = hashlib.sha256(b"".join(open(f, "rb").read() for f in files)).hexdigest()[:16]
-    d = os.path.join(WORK, key)
+    os.makedirs(WORK, exist_ok=True)
+    new = tempfile.mkdtemp(prefix="new-", dir=WORK)                     # compiled here, then moved: two demos may start at the same time
     v = not icarus and shutil.which("verilator") and subprocess.run(["verilator", "--version"], capture_output=True, text=True).stdout.split()
     if v and int(v[1].split(".")[0]) >= 5:
-        exe, name = os.path.join(d, "v", "V" + top), "Verilator " + v[1]
+        d, exe, name = f"{WORK}/{top}-{key}-v", "V" + top, "Verilator " + v[1]
         cmd = ["verilator", "--binary", "--timing", "--trace", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style", "--timescale", "1ns/1ps",
-               "--x-initial", "0", "-j", "4", "-Mdir", os.path.join(d, "v"), "--top-module", top, *files]
-        run = [exe]
+               "--x-initial", "0", "-j", "4", "-Mdir", new, "--top-module", top, *files]
+        run = [os.path.join(d, exe)]
     elif shutil.which("iverilog"):
-        exe, name = os.path.join(d, "sim"), "Icarus Verilog"
-        cmd, run = ["iverilog", "-g2012", "-s", top, "-o", exe, *files], ["vvp", "-n", exe]
+        d, exe, name = f"{WORK}/{top}-{key}-i", "sim", "Icarus Verilog"
+        cmd, run = ["iverilog", "-g2012", "-s", top, "-o", os.path.join(new, exe), *files], ["vvp", "-n", os.path.join(d, exe)]
     else:
         sys.exit("Please install iverilog first" if icarus else "Please install a simulator first: apt install verilator (5 or newer), or iverilog")
-    if not os.path.exists(exe):
-        os.makedirs(d, exist_ok=True)
+    if not os.path.exists(d):
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode:
+            shutil.rmtree(new, ignore_errors=True)
             sys.exit(r.stderr[-3000:])
+        try:
+            os.rename(new, d)
+        except OSError:                                                 # another process was faster, with the same files
+            pass
+    shutil.rmtree(new, ignore_errors=True)
     return run, name
 
 
@@ -53,14 +62,15 @@ def together(jobs):
         return [f.result() for f in [p.submit(*j) for j in jobs]]
 
 
-def boot_file(transfers, path):
-    """[(address, words)] as the bytes on the chip's SPI port, bit 8 marks the last of a transfer. Returns the plus-arguments for bench.v"""
+def boot_file(transfers):
+    """[(address, words)] as the bytes on the chip's SPI port, bit 8 marks the last of a transfer. Returns the plus-arguments for bench.v.
+    Every call writes a file of its own, since several simulations run side by side"""
     data = []
     for addr, words in transfers:
         b = [2, addr >> 8, addr & 255] + [x for w in words for x in (w >> 8, w & 255)]
         data += b[:-1] + [b[-1] | 0x100]
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    number, path = tempfile.mkstemp(suffix=".hex", dir=MINE)
+    with open(number, "w") as f:
         f.write("".join(f"{x:03x}\n" for x in data))
     return [f"+boot={path}", f"+length={len(data)}"]
 

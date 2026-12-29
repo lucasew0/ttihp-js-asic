@@ -1,0 +1,60 @@
+=== +SEED=1 +N=2000 +ADDR=5, Icarus Verilog 12, the program of today
+        read   414 right of   414
+       write   677 right of   677
+   bad check   187 right of   187
+   ans check   113 right of   113
+  other addr   175 right of   175
+   neighbour   166 right of   166
+  cut, quiet   103 right of   103
+   cut, mark    96 right of    96
+     no mark    69 right of    69
+  my timing: exact 485/485, 3% off 500/500, random 474/474, corners 541/541
+  wrong because: spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 1091, began 9.283 to 10.300 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 1091 of 1091, from the start of the message: 1091 of 1091
+  high bytes that went from 255 to 0: 2
+  registers when first seen: 00xx 0000 00xx 0000 00xx 0000 0000 00xx
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 2000 2000
+
+=== +SEED=2 +N=2000 +ADDR=5, Icarus Verilog 12, the program of today
+        read   412 right of   412
+       write   740 right of   740
+   bad check   176 right of   176
+   ans check   103 right of   103
+  other addr   134 right of   134
+   neighbour   146 right of   146
+  cut, quiet   110 right of   110
+   cut, mark    91 right of    91
+     no mark    88 right of    88
+  my timing: exact 511/511, 3% off 488/488, random 512/512, corners 489/489
+  wrong because: spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 1152, began 9.283 to 10.300 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 1152 of 1152, from the start of the message: 1152 of 1152
+  high bytes that went from 255 to 0: 2
+  registers when first seen: 00xx 0000 0000 0000 0000 0000 0000 0000
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 2000 2000
+
+=== +SEED=3 +N=2000 +ADDR=5, Icarus Verilog 12, the program of today
+        read   460 right of   460
+       write   656 right of   656
+   bad check   208 right of   208
+   ans check   121 right of   121
+  other addr   163 right of   163
+   neighbour   146 right of   146
+  cut, quiet    82 right of    82
+   cut, mark   101 right of   101
+     no mark    63 right of    63
+  my timing: exact 491/491, 3% off 484/484, random 500/500, corners 525/525
+  wrong because: spoke 0, no answer 0, edge count 0, check 0, value 0, timing 0, when 0
+  answers read: 1116, began 9.283 to 10.299 us after, rate 1.0000 to 1.0000
+  low in a 1: 0.500 to 0.500 us, low in a 0: 1.250 to 1.250 us
+  edges in place counted from each bit's own fall: 1116 of 1116, from the start of the message: 1116 of 1116
+  high bytes that went from 255 to 0: 1
+  registers when first seen: 00xx 0000 0000 0000 0000 00xx 0000 0000
+  not judged: 20 of 20 requests cut in two by a pause were answered
+DONE 2000 2000
+

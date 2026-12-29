@@ -1,7 +1,9 @@
-"""Write boot.hex: the host SPI traffic that turns the chip into a reader of the ADXL345.
+"""Write boot.hex: the host SPI traffic that turns the chip into a reader of the ADXL345, and behind it the one for the counting demo,
+which is the sensor of demos/1-spec-to-wire with its times set for 25 MHz.
 
     python fpga/de10_lite/build.py        (needed only after a change to the programs below)"""
 
+import importlib.util
 import os
 import re
 import sys
@@ -90,17 +92,39 @@ def transfers():
     return out + [(R.glob(R.G_CTRL), [0x101])]
 
 
-def main():
+DELAY = 1                               # rounds of the wait before an answer: 8 to 12 us are allowed
+
+
+def counting(delay=DELAY, **change):
+    """The Loft bus sensor. A tick of 0.25 us is 6.25 clocks here"""
+    spec = importlib.util.spec_from_file_location("loft", os.path.join(HERE, "../../demos/1-spec-to-wire/run.py"))
+    loft = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loft)
+    code = loft.swap(change.pop("code", loft.BYTES), "ldi  r1, 25", f"ldi  r1, {delay}")
+    out = loft.transfers(code=code, tick=6, **change)
+    start = next(words for addr, words in out if addr == R.eng(0, R.E_START))
+    start[3] = 64                       # the quarter of a clock
+    return out
+
+
+def bytes_of(transfers):
     data = []
-    for addr, words in transfers():
+    for addr, words in transfers:
         b = [2, addr >> 8, addr & 255] + [x for w in words for x in (w >> 8, w & 255)]
         data += b[:-1] + [b[-1] | 0x100]
+    return data
+
+
+def main():
+    first, second = bytes_of(transfers()), bytes_of(counting())
+    data = first + second
     with open(os.path.join(HERE, "boot.hex"), "w") as f:
         f.write("".join(f"{b:03x}\n" for b in data))
     qsf = os.path.join(HERE, "braavos.qsf")
     if os.path.exists(qsf):
         text = open(qsf).read()
-        open(qsf, "w").write(re.sub(r"BOOT_LENGTH=\d+", f"BOOT_LENGTH={len(data)}", text))
+        text = re.sub(r"BOOT_LENGTH=\d+", f"BOOT_LENGTH={len(data)}", text)
+        open(qsf, "w").write(re.sub(r"BOOT_SECOND=\d+", f"BOOT_SECOND={len(first)}", text))
     return len(data)
 
 

@@ -1,8 +1,9 @@
 // Stands in for the RP2350 that will sit beside the chip: loads boot.hex into the chip over its host SPI
 // port, then keeps reading the mailbox. The first word is the sensor's ID, then X and Y take turns.
+// `second`: load the other program, from word SECOND of the file on, and then leave the chip alone.
 `default_nettype none
-module loader #(parameter LENGTH = 1, parameter HALF = 6) (
-    input wire clk, input wire rst_n,
+module loader #(parameter LENGTH = 1, parameter SECOND = 1, parameter HALF = 6) (
+    input wire clk, input wire rst_n, input wire second, output reg booted,
     output reg sck, output reg cs_n, output reg mosi, input wire miso,
     output reg [15:0] id, output reg [15:0] x, output reg [15:0] y, output reg fresh
 );
@@ -11,7 +12,7 @@ module loader #(parameter LENGTH = 1, parameter HALF = 6) (
   initial $readmemh("boot.hex", boot);
 
   reg [10:0] at;
-  reg        booted, polling_word;
+  reg        polling_word;
   reg [2:0]  idx;                               // byte within a poll
   reg [1:0]  turn;                              // which word comes next: ID, X, Y
   reg [3:0]  wait_cnt;
@@ -34,7 +35,7 @@ module loader #(parameter LENGTH = 1, parameter HALF = 6) (
   always @(posedge clk) begin
     fresh <= 1'b0;
     if (!rst_n) begin
-      sck <= 1'b0; cs_n <= 1'b1; mosi <= 1'b0; at <= 11'd0; booted <= 1'b0; polling_word <= 1'b0; idx <= 3'd0;
+      sck <= 1'b0; cs_n <= 1'b1; mosi <= 1'b0; at <= second ? SECOND : 11'd0; booted <= 1'b0; polling_word <= 1'b0; idx <= 3'd0;
       turn <= 2'd0; wait_cnt <= 4'd0; bit_cnt <= 4'd0; state <= GAP; id <= 16'd0; x <= 16'd0; y <= 16'd0;
       out <= 8'd0; in <= 16'd0;
     end else if (wait_cnt != 4'd0) wait_cnt <= wait_cnt - 4'd1;
@@ -61,7 +62,7 @@ module loader #(parameter LENGTH = 1, parameter HALF = 6) (
         STOP: begin
           cs_n <= 1'b1; state <= GAP; idx <= 3'd0;
           if (!booted) begin
-            if (at == LENGTH - 1) booted <= 1'b1; else at <= at + 11'd1;
+            if (at == (second ? LENGTH : SECOND) - 1) booted <= 1'b1; else at <= at + 11'd1;
           end else if (!polling_word) polling_word <= in[7];            // a word is waiting for the host
           else begin
             polling_word <= 1'b0;
@@ -72,7 +73,7 @@ module loader #(parameter LENGTH = 1, parameter HALF = 6) (
             endcase
           end
         end
-        default: state <= LOAD;
+        default: if (!(booted && second)) state <= LOAD;
       endcase
     end
   end

@@ -1,5 +1,7 @@
 # Demos
 
+**[Try the chip in your browser](https://lucasew0.github.io/ttihp-js-asic/try/)**: nothing to install, the page runs the chip's own Verilog.
+
 Each runs from a clean checkout with one command and ends in a line that says PASS or FAIL and how many of how many. All of them run the chip's own
 Verilog in simulation; nothing here has run on hardware yet.
 
@@ -13,6 +15,9 @@ Verilog in simulation; nothing here has run on hardware yet.
 | [3. A device that brings its own driver](3-own-driver/README.md) | An unknown device sends the program for its own protocol, and the chip speaks it. Pick the seed yourself | 96 of 96; 318 of 320 in a larger run | a judge that knows only the protocol | `python demos/3-own-driver/run.py --seed yourname` | 20 s |
 | [4. Any cable will do](4-any-cable/README.md) | Two chips keep talking while wires are swapped, shorted, cut and pulled | 30 of 30 cables, nothing lost | word for word at both ends | `python demos/4-any-cable/run.py` | 1 min |
 | [5. Not today](5-not-today/README.md) | A sensor dies while it is read. The chip brings it back and the program never notices | 0 of 84 failures noticed; 84 of 84 without the chip | a sensor model that never fails | `python demos/5-not-today/run.py` | 40 s |
-| [6. The chip in your browser](6-in-your-browser/README.md) | A page that runs the chip's Verilog: invent a protocol, change the chip's program, cut the cable between two chips | every edge as in the native simulation, 32 of 32 devices | the page is compared with the originals | open `demos/6-in-your-browser/index.html` | at once |
+| [6. The chip in your browser](6-in-your-browser/README.md) | A page that runs the chip's Verilog: invent a protocol, change the chip's program, cut the cable between two chips | every edge as in the native simulation, 32 of 32 devices | the page is compared with the originals | [open it](https://lucasew0.github.io/ttihp-js-asic/try/) | at once |
 
 Times are from a computer with 4 cores, the first run also compiles the chip. `python demos/all.py` runs them all and ends in one line.
+
+Two more are ready for a Terasic DE10-Lite FPGA board, tilt and a counter that checks some 10,000 answers a second: [fpga/de10_lite](../fpga/de10_lite/README.md).
+They pass in simulation and have not run on a board yet.

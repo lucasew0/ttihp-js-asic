@@ -9,8 +9,9 @@ https://github.com/kdp1965/ihp-um-janestreet-prism.
 LibreLane loads this file automatically, as it imports any librelane_plugin_*
 module from the directory it runs in (the repository root). The "meta" block
 in src/config.json runs the first step right after OpenROAD.GeneratePDN and
-the second one in place of OpenROAD.IRDropReport. PullPinBuffers, which has
-nothing to do with the SRAM, runs right after OpenROAD.GlobalPlacement.
+the second one in place of OpenROAD.IRDropReport. Two more have nothing to do with
+the SRAM: PullPinBuffers runs right after OpenROAD.GlobalPlacement and
+LiftAntennaWires right after OpenROAD.RepairAntennasPostDRT.
 """
 import os
 import site
@@ -23,7 +24,7 @@ from librelane.state import DesignFormat, State
 from librelane.steps import Step, StepException
 from librelane.steps.klayout import KLayoutStep
 from librelane.steps.odb import OdbpyStep
-from librelane.steps.openroad import IRDropReport
+from librelane.steps.openroad import DetailedRouting, IRDropReport
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -61,6 +62,28 @@ class PullPinBuffers(OdbpyStep):
 
     def get_script_path(self):
         return os.path.join(HERE, "odb_pin_buffers.py")
+
+
+@Step.factory.register()
+class LiftAntennaWires(DetailedRouting):
+    """
+    Cures what the diodes of OpenROAD.RepairAntennasPostDRT can't: a long Metal2
+    wire on a gate whose diode sits beside it. The router reaches the diode on
+    Metal3, too late for Metal2, however many diodes are added. The wire's long
+    part moves to Metal4 (antenna_lift.tcl) and the net is routed again. Does
+    nothing if the antenna check passes.
+    """
+
+    id = "Project.LiftAntennaWires"
+    name = "Move Wires That Fail the Antenna Check to a Higher Layer"
+
+    config_vars = DetailedRouting.config_vars + [
+        Variable("ANTENNA_LIFT_ROUNDS", int, "Rounds of moving wires and routing again, at most.", default=4),
+        Variable("DRT_ANTENNA_REPAIR_MARGIN", int, "The margin to over fix antenna violations.", units="%", default=10),
+    ]
+
+    def get_script_path(self):
+        return os.path.join(HERE, "antenna_lift.tcl")
 
 
 @Step.factory.register()

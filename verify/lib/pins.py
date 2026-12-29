@@ -1,4 +1,4 @@
-"""The chip with a plain wire for each half-clock output, as model/ has it: `half/` proves what the pin cell does. Inputs on
+"""The chip with a simple stand-in for each half-clock output, as model/ has it: `half/` proves what the pin cell does. Inputs on
 half clocks are in the model; `half=False` switches them off too. A chip without half-clock pins passes through unchanged."""
 
 import os
@@ -9,19 +9,22 @@ from lib.rtl import Rtl
 
 ENGINE = ["braavos_bit_engine.v", "braavos_fifo.v"]
 PIN = "braavos_halfedge.v"
-WIRE = "module braavos_halfedge(input wire clk, level, low, high, second, output wire pin); wire first = level ? high : low; assign pin = %s; endmodule\n"
+PORTS = "module braavos_halfedge(input wire clk, rise, fall, low, high, output wire pin); "
+SHOWS = {"second": PORTS + "reg shown; always @(posedge clk) shown <= fall ? high : low; assign pin = shown; endmodule\n",
+         "first": PORTS + "assign pin = rise ? high : low; endmodule\n"}
 SWITCHES = ("cfg_half", "cfg_late", "cfg_hin")
 
 
 def load(src, files, top, cut=(), prefix="", shows="second"):
-    """`shows`: which half of the clock the pins stand for"""
+    """`shows`: what the pins stand for. `second`: the second half of this clock, a flop. `first`: the first half of the next
+    clock, before the flop."""
     files = [os.path.join(src, f) for f in files]
     if not os.path.exists(os.path.join(src, PIN)):
         return Rtl(files, top, cut=cut, prefix=prefix)
     with tempfile.TemporaryDirectory() as d:
         wire = os.path.join(d, PIN)
         with open(wire, "w") as f:
-            f.write(WIRE % shows)
+            f.write(SHOWS[shows])
         return Rtl(files + [wire], top, cut=cut, prefix=prefix)
 
 

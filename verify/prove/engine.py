@@ -136,9 +136,12 @@ def wires_and_reads(src, fixes):
     n = check_paths(run, lv("u_txf") + lv("u_rxf"))
     # the program's outputs do not depend on register traffic, and the FIFO strobes are what the map says
     for name in ("tx_crc_v", "tx_crc_bit", "rx_crc_v", "rx_crc_bit", "crc_init_tx", "crc_init_rx",
-                 "tx_sum_v", "rx_sum_v", "tx_keep", "rx_keep", "tx_undo", "rx_undo",
+                 "tx_sum_v", "rx_sum_v", "tx_keep", "rx_keep", "tx_undo", "rx_undo", "lane_next", "lane_stay",
                  "u_txf.pop", "u_rxf.push", "u_rxf.wdata"):
         valid(o[name] == r.subst(o[name], QUIET))
+    # and what the engine tells the pins is what the program makes of the lanes
+    valid(z3.And(o["lane_level"] == r.state["lane_val"],
+                 z3.If(o["lane_stay"] == 1, o["lane_level"], o["lane_next"]) == r.subst(r.next["lane_val"], QUIET)))
     valid(z3.And(o["u_txf.push"] == z3.If(z3.Or(i["tx_put"] == 1, z3.And(i["csr_we"] == 1, i["csr_addr"] == 12)), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1)),
                  o["u_txf.wdata"] == z3.If(i["tx_put"] == 1, i["tx_answer"], i["csr_wdata"]),
                  o["u_txf.clear"] == i["tx_clear"] | o["tx_undo"], o["u_rxf.clear"] == o["rx_undo"],

@@ -36,7 +36,7 @@ def same_when_off(old, loose=False):
     with tempfile.TemporaryDirectory() as d:
         wire = os.path.join(d, "wire.v")
         with open(wire, "w") as f:
-            f.write("module braavos_halfedge(input clk, level, low, high, second, output pin); assign pin = second; endmodule\n")
+            f.write("module braavos_halfedge(input clk, rise, fall, low, high, output pin); assign pin = fall ? high : low; endmodule\n")
         files = lambda s: [os.path.join(s, f) for f in ("braavos_bit_engine.v", "braavos_fifo.v")]
         new = Rtl(files(SRC) + [wire], "braavos_bit_engine", prefix="x")
         ref = Rtl(files(old), "braavos_bit_engine", prefix="x")

@@ -303,6 +303,144 @@ def test_memories(writes, half):
         assert p.read(addr, len(words)) == [memory[addr + i] for i in range(len(words))]
 
 
+SETTINGS = {0x47: 0xFFFF, 0x67: 0xFFFF, 0x82: 31, 0x8F: 31, 0x91: 0xFFFF, 0x92: 0xFFFF, 0xA1: 0xFFFF}     # ports that keep what is written
+DATA = 0x140                    # r7 of the programs below: data at DATA - 32 to DATA + 31
+
+
+@st.composite
+def calculation(draw):
+    """A program that gives the same result whatever its timing: every calculation, loads and stores, jumps forwards,
+    instructions that it changes itself, settings written and read back; the middle part runs several times. It ends by storing registers and flags."""
+    reg, any_register = st.integers(1, 6), st.integers(0, 7)
+    number = st.sampled_from([0, 1, 0x7FFF, 0x8000, 0xFFFF, 0x00FF]) | word
+    out = [0x2000 | 7 << 9 | DATA & 255, 0x3000 | 7 << 9 | DATA >> 8]
+    for r in range(1, 7):
+        v = draw(number)
+        out += [0x2000 | r << 9 | v & 255, 0x3000 | r << 9 | v >> 8]
+    out += [0x2000 | 1 << 9 | draw(st.integers(1, 3)), 0x5000 | 1 << 9 | 7 << 6 | 31]       # rounds, at DATA + 31
+    start, blocks = len(out), []                                        # a jump goes over whole blocks
+    for _ in range(draw(st.integers(20, 30))):
+        op = draw(st.sampled_from([0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 4, 5, 5, 5, 6, 7, 8, 8, 9, 10, 12, 13, 14, 14]))
+        rd, skip = draw(reg) << 9, draw(st.sampled_from([0, 0, 1, 1, 2, 3]))
+        if op == 0:
+            blocks.append([rd | draw(any_register) << 6 | draw(st.integers(0, 7))])
+        elif op == 1:
+            blocks.append([0x1000 | rd | draw(any_register) << 6 | draw(st.integers(0, 63))])
+        elif op in (4, 5):
+            blocks.append([op << 12 | rd | 7 << 6 | draw(st.integers(0, 63).filter(lambda n: n != 31))])
+        elif op in (6, 7):
+            blocks.append([op << 12 | rd | draw(st.sampled_from(list(SETTINGS)))])
+        elif op == 8:
+            blocks.append([(0x8000 | draw(st.integers(0, 6)) << 8, skip)])
+        elif op == 9:
+            blocks.append([(0x9000 | rd, skip)])                        # leaves the address after it in rd
+        elif op == 10:
+            blocks.append([(0x2000 | 6 << 9, skip), 0xA000 | 6 << 6])
+        else:
+            blocks.append([op << 12 | rd | draw(st.integers(0, 255))])
+    for _ in range(draw(st.integers(0, 2))):                            # writes an LDI over an instruction just ahead of it
+        rd, gap = draw(reg), draw(st.integers(0, 3))
+        blocks.insert(draw(st.integers(0, len(blocks))), [0x2000 | 5 << 9 | draw(st.integers(0, 255)), 0x3000 | 5 << 9 | 0x20 | rd << 1,
+                                                          (0x2000 | 6 << 9, None, 2 + gap), 0x5000 | 5 << 9 | 6 << 6] + [0xF000] * (gap + 1))
+    at = [start]
+    for b in blocks:
+        at.append(at[-1] + len(b))
+    for k, b in enumerate(blocks):
+        for w in b:
+            if isinstance(w, tuple):
+                target = len(out) + w[2] if w[1] is None else at[min(k + 1 + w[1], len(blocks))]
+                w = w[0] | (target - len(out) - 1 if w[0] >> 12 == 8 else target)
+            out.append(w)
+    out += [0x4000 | 5 << 9 | 7 << 6 | 31, 0x1000 | 5 << 9 | 5 << 6 | 63, 0x5000 | 5 << 9 | 7 << 6 | 31]      # one round less
+    out.append(0x8200 | start - len(out) - 1 & 255)
+    out += SHOW + [0xF001]
+    assert len(out) <= 128
+    return out
+
+
+def interpret(memory, limit=5000):
+    """What docs/architecture.md section 6 says a program does, one instruction at a time. Changes `memory`; returns the ports."""
+    r, ports, pc, z, c, n = [0] * 8, dict.fromkeys(SETTINGS, 0), 0, 0, 0, 0
+    for _ in range(limit):
+        w, pc = memory[pc], pc + 1
+        op, rd, rs, i8 = w >> 12, w >> 9 & 7, w >> 6 & 7, w & 255
+        a, b, s6, v, flags, carry = r[rd], r[rs], (w & 31) - (w & 32), None, False, None
+        if op == 0:
+            v, flags = [a + b, a - b, a & b, a | b, a ^ b, a << (b & 15), a >> (b & 15), b][w & 7], True
+            carry = v if w & 7 < 2 else None
+        elif op == 1:
+            v = carry = b + (s6 & 0xFFFF)
+            flags = True
+        elif op == 2:
+            v = i8
+        elif op == 3:
+            v = i8 << 8 | a & 255
+        elif op == 4:
+            v, flags = memory[b + s6 & 511], True
+        elif op == 5:
+            memory[b + s6 & 511] = a
+        elif op == 6:
+            v, flags = ports[i8], True
+        elif op == 7:
+            ports[i8] = a & SETTINGS[i8]
+        elif op == 8:
+            pc += (i8 - (i8 >> 7 << 8)) * [1, z, 1 - z, c, 1 - c, n, 1 - n][w >> 8 & 15]
+        elif op == 9:
+            v, pc = pc, w & 511
+        elif op == 10:
+            pc = b & 511
+        elif op == 12:
+            carry, z, n = a - i8, int(a == i8), (a - i8) >> 15 & 1
+        elif op == 13:
+            v, flags = a & i8, True
+        elif op == 14:
+            v, flags = a >> (w & 15) if w & 16 else a << (w & 15), True
+        elif w & 1:
+            return ports
+        if carry is not None:
+            c = carry >> 16 & 1
+        if flags:
+            z, n = int(v & 0xFFFF == 0), v >> 15 & 1
+        if v is not None and rd:
+            r[rd] = v & 0xFFFF
+    raise AssertionError("the program has no end")
+
+
+class Alone(Pair):
+    """The chip without the model: only its answers count."""
+
+    def __init__(self, half=2):
+        self.chip, self.half = Sim(CHIP, TOP), half
+        self.chip.ena, self.chip.uio_in, self.spi = 1, 255, 1 << 6
+        self.clock(0, 4)
+        self.clock(n=4)
+
+    def clock(self, rst_n=1, n=1):
+        self.chip.ui_in, self.chip.rst_n = self.spi, rst_n
+        self.chip.clocks(n)
+
+
+@given(calculation(), st.lists(word, min_size=64, max_size=64))
+@settings(max_examples=examples(400))
+def test_calculations(program, data):
+    """The byte-engine's own work beside a plain interpreter, also with fetch ahead switched on: other timing, same results."""
+    memory = [0] * 512
+    memory[:len(program)], memory[DATA - 32:DATA + 32] = program, data
+    ports = interpret(memory)
+    for fast in range(1 + AHEAD):
+        p = Alone()
+        p.write(R.SRAM_BASE, program)
+        p.write(R.SRAM_BASE + DATA - 32, data)
+        p.write(R.glob(R.G_CTRL), [0x100 | 0x800 * fast])
+        p.clock(n=3000)
+        p.half = 4
+        assert p.read(R.glob(R.BE_STAT), 1)[0] >> 9 == 0, f"fast={fast}: no end"
+        assert p.read(R.SRAM_BASE + 128, 10) == memory[128:138], f"fast={fast}: registers and flags"
+        assert p.read(R.SRAM_BASE + DATA - 32, 64) == memory[DATA - 32:DATA + 32], f"fast={fast}: memory"
+        for a, v in ports.items():
+            assert p.read(R.CSR_BASE + a, 1) == [v], f"fast={fast}: port {a:#x}"
+
+
 @st.composite
 def busy_board(draw):
     """One engine whose words, messages and lanes really move, so that guards and feeder have something to do."""

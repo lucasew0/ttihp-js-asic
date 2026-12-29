@@ -11,6 +11,9 @@ judge #(.ADDR(4'h5)) j (.line(line), .pull(pull));   // line: pulled up, low whi
 It sends 2,000 requests, prints the first ten that went wrong and a table, and ends with `DONE right asked`. `$finish` follows, unless
 `FINISH` is 0. It takes `+ADDR=<hex> +N=<requests> +SEED=<n> +START_US=<wait before the first request> +SHOW=<n>`.
 
+Use Icarus Verilog. The demo's author reports that in Verilator 5.020 `$random(seed)` does not advance the seed inside this judge, so the
+same numbers repeat and the counts mean nothing.
+
 **Read the table, not only the total.** Silence is the right answer to 909 of the 2,000 requests of seed 1, so a sensor that is
 switched off scores 909. The rows `read` and `write` say whether it speaks.
 

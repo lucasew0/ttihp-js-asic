@@ -14,9 +14,9 @@ NAMES.update({10 + 2 * k: f"engine{k}.tx" for k in range(4)} | {11 + 2 * k: f"en
 KIND = {**{k: "braavos_fifo" for k in (*range(10, 18), 21, 22)}, **{k: "braavos_bit_engine" for k in range(1, 5)},
         **{k: "braavos_store" for k in range(5, 9)}, 0: "project", 9: "braavos_byte_engine", 18: "braavos_host_spi",
         19: "braavos_crc", 20: "braavos_crc"}
-# the half-clock pin cells: three copies (data, output enable, output-only pins) for each of 16 lanes
-for k in range(48):
-    NAMES[40 + k] = f"engine{k // 12}.pin{k // 3 % 4}{('', '_e', '_b')[k % 3]}"
+# the flops at the pins: level and output enable of uio[7:0], level of uo[5:0]
+for k in range(22):
+    NAMES[40 + k] = f"uio{k // 2}.{('out', 'oe')[k % 2]}" if k < 16 else f"uo{k - 16}"
     KIND[40 + k] = "braavos_halfedge"
 
 
@@ -70,8 +70,8 @@ def build(src, work):
         else:
             text = re.sub(rf"module {kind}\s*(#\()?", lambda m: f"module {kind} #(parameter F = 0{', ' if m[1] else ') '}", text, count=1)
         text = text.replace("braavos_fifo u_txf", "braavos_fifo #(.F(8 + 2 * F)) u_txf").replace("braavos_fifo u_rxf", "braavos_fifo #(.F(9 + 2 * F)) u_rxf")
-        for k, copy in enumerate(("u_half  ", "u_half_e", "u_half_b")):
-            text = text.replace(f"braavos_halfedge {copy}", f"braavos_halfedge #(.F(40 + 12 * (F - 1) + 3 * gi + {k})) {copy}")
+        for cell, number in (("u_out", "40 + 2 * gp"), ("u_oe", "41 + 2 * gp"), ("u_uo", "48 + gp")):
+            text = text.replace(f"braavos_halfedge {cell} ", f"braavos_halfedge #(.F({number})) {cell} ")
         files.append(os.path.join(work, f))
         open(files[-1], "w").write(text)
     files.append(os.path.join(work, "flip_top.v"))

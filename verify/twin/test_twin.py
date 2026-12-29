@@ -51,17 +51,28 @@ def test_no_harm_goes_unnoticed(bench, name):
 
 
 def test_pins_let_go(bench):
-    """A wire that goes wrong is let go two clocks later, and stays so."""
+    """A pair whose lanes differ has let go of its pins two clocks later, and stays so."""
     bench.setup("uart", 0x11)
     calm, _, _ = bench.play(words("uart", 3))
     when = next(n for n, p in calm if n > bench.started + 1500 and p[0] & 1) + 3
-    pins, _, _ = bench.play(words("uart", 3), (when, *spot(bench, "engine0.pin0_b", "up", 0)))
+    pins, _, _ = bench.play(words("uart", 3), (when, *spot(bench, "engine0", "lane_val", 0)))
     after = [(n - when, p[0] & 1) for n, p in pins if n > when - 1]
-    assert after[0] == (1, 0) and after[1] == (3, 1) and len([x for x in after if x[0] > 3]) == 0, after[:4]
+    assert after[0] == (2, 0) and after[1] == (3, 1) and len([x for x in after if x[0] > 3]) == 0, after[:4]
     assert bench.noticed == when + 2
     # what the first difference was, and that the other pair went on
     v = bench.read(R.glob(R.TWIN))
     assert v & 0x3FF == 0x111 and v >> 10 & 7 & 1
+
+
+def test_the_flops_at_the_pins_heal(bench):
+    """They stand behind the comparison: one that is turned over is right again a clock later."""
+    bench.setup("uart", 0x11)
+    calm, got, sums = bench.play(words("uart", 3))
+    level = lambda pins, n: [p for m, p in pins if m <= n][-1]
+    for register in ("up", "down"):
+        for when in range(bench.started + 1500, bench.started + 1500 + 40):
+            pins, got2, _ = bench.play(words("uart", 3), (when, *spot(bench, "uo0", register, 0)))
+            assert got2 == got and all(level(calm, n) == level(pins, n) for n in range(when + 2, when + 60)) and not bench.noticed
 
 
 def test_without_hold_it_goes_on_and_says_so(bench):

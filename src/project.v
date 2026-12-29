@@ -183,10 +183,8 @@ module tt_um_lucasew0_braavos (
   wire [15:0] e_rdata [0:3];
   wire [3:0]  e_out   [0:3];
   wire [3:0]  e_oe    [0:3];
-  wire [3:0]  e_lout  [0:3];
-  wire [3:0]  e_loe   [0:3];
-  wire [3:0]  h_out   [0:3], h_oe [0:3], h_uo [0:3], e_od [0:3], e_pp [0:3];    // the same in parts, see the engine
-  wire [3:0]  e_loe0  [0:3];
+  wire [3:0]  e_loe   [0:3];         // the same without lanes that a guard has taken off
+  wire [3:0]  e_val [0:3], e_first [0:3], e_od [0:3], e_inv [0:3], e_pp [0:3];     // for the pins, see the engine
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
@@ -194,7 +192,8 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  sum_tx0, sum_tx1, sum_rx0, sum_rx1, txs_v, rxs_v;     // checksum bits from each CRC unit, and used ones
 
   reg  [3:0]  grd_on, grd_go;
-  wire [3:0]  grd_m [0:3];           // lanes that have to let go
+  wire [3:0]  grd_n;                 // grd_on after the next clock edge
+  wire [3:0]  grd_m [0:3], grd_m1 [0:3];         // lanes that have to let go, and after the next clock edge
 
   // Input pins on the falling edge: what the synchronised inputs were half a clock earlier
   reg [7:0] ui_n, ui_h1, ui_h2, uio_n, uio_h1, uio_h2;
@@ -218,8 +217,9 @@ module tt_um_lucasew0_braavos (
                            src_vec[e_isel[ge][9:5]],   src_vec[e_isel[ge][4:0]] };
       assign e_lin_h[ge] = { src_vec_h[e_isel[ge][19:15]], src_vec_h[e_isel[ge][14:10]],
                              src_vec_h[e_isel[ge][9:5]],   src_vec_h[e_isel[ge][4:0]] };
-      assign grd_m[ge] = {4{grd_on[me]}} & grd_l[me];
-      assign e_loe[ge] = e_loe0[ge] & ~grd_m[ge];
+      assign grd_m[ge]  = {4{grd_on[me]}} & grd_l[me];
+      assign grd_m1[ge] = {4{grd_n[me]}} & grd_l[me];
+      assign e_loe[ge] = e_oe[ge] & ~grd_m[ge];
       braavos_bit_engine u_eng (
           .clk(clk), .rst(rst | tw_rst[ge / 2]),
           .csr_we(csr_we & ~ca[7] & (ca[6:5] == me)),
@@ -229,7 +229,7 @@ module tt_um_lucasew0_braavos (
                    | grd_go[me]
                    ), .g_stop(g_stop[me]),
           .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .half_out(h_out[ge]), .half_oe(h_oe[ge]), .half_uo(h_uo[ge]), .lane_od(e_od[ge]), .lane_pp(e_pp[ge]), .loop_out(e_lout[ge]), .loop_oe(e_loe0[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_level(e_val[ge]), .lane_first(e_first[ge]), .lane_od(e_od[ge]), .lane_inv(e_inv[ge]), .lane_pp(e_pp[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
           .rx_head(f_head[9*ge +: 9]), .rx_take(f_take[me]), .tx_clear(f_clear[me]), .tx_put(f_put[me]), .tx_answer(bus_rdata),
@@ -241,7 +241,7 @@ module tt_um_lucasew0_braavos (
     end
   endgenerate
 
-  // Everything that leaves an engine is compared with what leaves its twin, all copies of the pins too. A register counts
+  // Everything that leaves an engine is compared with what leaves its twin. A register counts
   // when it is read, and is compared a clock later (rd_q1, tw_rd). The head of an empty queue doesn't count.
   wire [2:0]  tw_diff [0:1];
   reg  [1:0]  tw_rd_on;
@@ -256,7 +256,7 @@ module tt_um_lucasew0_braavos (
            txs_v[A], rxs_v[A], tx_keep[A], rx_keep[A], tx_undo[A], rx_undo[A], tx_lvl[3*A +: 3], rx_lvl[3*A +: 3], {9{e_rxa[A]}} & f_head[9*A +: 9]} !=
           {e_pc[B], e_running[B], e_irq[B], e_rxa[B], e_txs[B], tx_v[B], tx_v[B] & tx_b[B], rx_v[B], rx_v[B] & rx_b[B], ini_tx[B], ini_rx[B],
            txs_v[B], rxs_v[B], tx_keep[B], rx_keep[B], tx_undo[B], rx_undo[B], tx_lvl[3*B +: 3], rx_lvl[3*B +: 3], {9{e_rxa[B]}} & f_head[9*B +: 9]},
-          {e_out[A], e_oe[A], h_uo[A] | ~e_od[A] & ~e_pp[A], e_lout[A], e_loe0[A], e_isel[A]} != {e_out[B], e_oe[B], h_uo[B] | ~e_od[B] & ~e_pp[B], e_lout[B], e_loe0[B], e_isel[B]}};
+          {e_out[A], e_oe[A], e_isel[A]} != {e_out[B], e_oe[B], e_isel[B]}};
     end
   endgenerate
   integer ti;
@@ -287,25 +287,34 @@ module tt_um_lucasew0_braavos (
   // Pin crossbar: 14 output pins (uio[7:0], uo[5:0]) pick an engine lane
   // ------------------------------------------------------------------
   reg  [4:0]  pinsel [0:13];
-  wire [15:0] all_out  = {h_out[3], h_out[2], h_out[1], h_out[0]};
-  wire [15:0] all_oe   = {h_oe[3],  h_oe[2],  h_oe[1],  h_oe[0]};
-  wire [15:0] all_uo   = {h_uo[3],  h_uo[2],  h_uo[1],  h_uo[0]};
-  wire [15:0] all_od   = {e_od[3],  e_od[2],  e_od[1],  e_od[0]};      // open drain
-  wire [15:0] all_pp   = {e_pp[3],  e_pp[2],  e_pp[1],  e_pp[0]};      // always driven
-  wire [15:0] all_held = ~{grd_m[3], grd_m[2], grd_m[1], grd_m[0]};  // lanes no guard has taken off
+  // Each pin has flops of its own, and the choice comes before them. So every change is worked out twice: as it is right
+  // after the rising edge, where a late lane still shows its old level, and as it is after the falling edge. What a register
+  // write changes at a pin (PINSEL, LANECFG, GUARD, the lanes in PC) shows after the falling edge: the bus is too late for
+  // the rising one.
+  wire [15:0] all_val   = {e_val[3],   e_val[2],   e_val[1],   e_val[0]};
+  wire [15:0] all_first = {e_first[3], e_first[2], e_first[1], e_first[0]};
+  wire [15:0] all_od    = {e_od[3],    e_od[2],    e_od[1],    e_od[0]};       // open drain
+  wire [15:0] all_inv   = {e_inv[3],   e_inv[2],   e_inv[1],   e_inv[0]};
+  wire [15:0] all_pp    = {e_pp[3],    e_pp[2],    e_pp[1],    e_pp[0]};       // always driven
+  wire [15:0] all_held  = {grd_m[3],   grd_m[2],   grd_m[1],   grd_m[0]};      // lanes that a guard has taken off
+  wire [15:0] all_held1 = {grd_m1[3],  grd_m1[2],  grd_m1[1],  grd_m1[0]};     // the same after the next clock edge
+  wire [3:0]  e_quiet   = {{2{tw_rst[1]}}, {2{tw_rst[0]}}};                    // an engine in reset lets go
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
-      // Everything that stands still during a transfer comes first (which lane, how it drives, guard), so
-      // that a lane has only braavos_pick between its half-clock flops and the pin.
-      wire [15:0] sel = {15'd0, pinsel[gp][4]} << pinsel[gp][3:0];
+      wire [3:0] sel   = pinsel[gp][3:0];
+      wire       on1   = pinsel[gp][4] & ~rst;
+      wire       quiet = e_quiet[sel[3:2]];
+      wire       od    = all_od[sel], pp = all_pp[sel], inv = all_inv[sel] & ~od;
+      wire       level = all_val[sel] ^ inv, first = all_first[sel] ^ inv;
       if (gp < 8) begin : g_io
-        braavos_pick #(.ALSO(0)) u_out (.sel(sel & ~all_od), .in(all_out), .also(1'b0), .y(uio_out[gp]));
-        braavos_pick u_oe (.sel(sel & all_held & all_od), .in(all_oe), .also(|(sel & all_held & all_pp)), .y(uio_oe[gp]));
+        braavos_halfedge u_out (.clk(clk), .first(on1 & (quiet | ~od & first)), .second(pinsel[gp][4] & ~od & level), .pin(uio_out[gp]));
+        braavos_halfedge u_oe  (.clk(clk), .first(on1 & ~quiet & ~all_held1[sel] & (pp | od & ~first)),
+                                .second(pinsel[gp][4] & ~all_held[sel] & (pp | od & ~level)), .pin(uio_oe[gp]));
       end else begin : g_o
         // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
-        wire [15:0] drives = sel & all_held & (all_od | all_pp);
-        braavos_pick u_uo (.sel(drives), .in(all_uo), .also(pinsel[gp][4] & ~|drives), .y(uo_proto[gp-8]));
+        braavos_halfedge u_uo  (.clk(clk), .first(on1 & (quiet | all_held1[sel] | first | ~od & ~pp)),
+                                .second(pinsel[gp][4] & (all_held[sel] | level | ~od & ~pp)), .pin(uo_proto[gp-8]));
       end
     end
   endgenerate
@@ -313,7 +322,7 @@ module tt_um_lucasew0_braavos (
   // The output-only pins as heard inside the chip
   generate
     for (gp = 8; gp < 14; gp = gp + 1) begin : g_loop
-      assign uo_loop[gp-8] = pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_lout[pinsel[gp][3:2]][pinsel[gp][1:0]]);
+      assign uo_loop[gp-8] = pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_out[pinsel[gp][3:2]][pinsel[gp][1:0]]);
     end
   endgenerate
 
@@ -357,11 +366,17 @@ module tt_um_lucasew0_braavos (
   reg  [8:0] grd [0:3];
   reg  [3:0] grd_l [0:3];
   wire [31:0] src_vec_g = {11'd0, ui_h1[4:0], 2'd0, uo_loop, uio_h1};
+  genvar gg;
+  generate
+    for (gg = 0; gg < 4; gg = gg + 1) begin : g_guard
+      assign grd_n[gg] = grd[gg][6] & ((src_vec_g[grd[gg][4:0]] == grd[gg][5]) | (grd[gg][7] & grd_on[gg]));
+    end
+  endgenerate
   integer gi;
   always @(posedge clk) begin
     grd_go <= 4'd0;
     for (gi = 0; gi < 4; gi = gi + 1) begin
-      grd_on[gi] <= grd[gi][6] & ((src_vec_g[grd[gi][4:0]] == grd[gi][5]) | (grd[gi][7] & grd_on[gi]));
+      grd_on[gi] <= grd_n[gi];
       grd_go[gi] <= grd[gi][6] & grd[gi][8] & (src_vec_g[grd[gi][4:0]] == grd[gi][5]) & ~grd_on[gi] & e_running[gi];
       if (csr_we && ca == {6'b101101, gi[1:0]}) begin
         grd[gi] <= b_wdata[8:0]; grd_l[gi] <= b_wdata[15:12]; grd_on[gi] <= 1'b0;

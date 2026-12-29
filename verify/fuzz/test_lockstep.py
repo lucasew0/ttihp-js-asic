@@ -441,6 +441,28 @@ def test_calculations(program, data):
             assert p.read(R.CSR_BASE + a, 1) == [v], f"fast={fast}: port {a:#x}"
 
 
+@given(calculation(), st.lists(word, min_size=64, max_size=64), st.integers(0, 1500))
+@settings(max_examples=examples(200))
+def test_restart(program, data, stop):
+    """A program that is stopped anywhere and reset leaves nothing in the registers and flags for the next one."""
+    look = SHOW + [0xF001]
+    memory = look + [0xAAAA] * (512 - len(look))
+    interpret(memory)
+    for fast in range(1 + AHEAD):
+        p = Alone()
+        p.write(R.SRAM_BASE, program)
+        p.write(R.SRAM_BASE + DATA - 32, data)
+        p.write(R.glob(R.G_CTRL), [0x100 | 0x800 * fast])
+        p.clock(n=1 + stop)
+        p.write(R.glob(R.G_CTRL), [0x600])
+        p.write(R.SRAM_BASE, look)
+        p.write(R.SRAM_BASE + 128, [0xAAAA] * 10)
+        p.write(R.glob(R.G_CTRL), [0x100])
+        p.clock(n=500)
+        p.half = 4
+        assert p.read(R.SRAM_BASE + 128, 10) == memory[128:138], f"fast={fast}: registers and flags after a restart"
+
+
 @st.composite
 def busy_board(draw):
     """One engine whose words, messages and lanes really move, so that guards and feeder have something to do."""

@@ -7,6 +7,7 @@
 3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks.
 4. slow (with --old DIR, the Verilog before the change): with fetching ahead off, as after reset, the bus and the host see
    the same on every clock as before the change, for all inputs.
+5. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
 The controls break the engine and must break a proof."""
 
 import argparse
@@ -183,6 +184,14 @@ def between(src):
     return n
 
 
+def restart(src):
+    r = load(src)
+    left = _regs(r, M.ByteEngine(), ("z", "c", "n", "halted", "stopped", "req")) + [
+        (x, 0, r.next["u." + x]) for x in ("pc", "have", "f1", "f2", "d1", "d2", "data", "loading", "slept")]
+    valid(z3.And([was == v for _, v, was in left]), [r.inputs["rst"] == 1])
+    return 0
+
+
 def lively(src):
     r = load(src)
     easy = {"rst": 0, "run": 1, "fast": 1, "h_req": 0, "events": 255}
@@ -230,7 +239,8 @@ if __name__ == "__main__":
     p.add_argument("--old")
     src, old = vars(p.parse_args()).values()
     load(src)
-    jobs = [("fresh", fresh, (src,)), ("effect: between instructions", between, (src,)), ("lively", lively, (src,))]
+    jobs = [("fresh", fresh, (src,)), ("effect: between instructions", between, (src,)), ("lively", lively, (src,)),
+            ("restart", restart, (src,))]
     jobs += [(f"effect: {n}", effect, (src, k)) for k, n in enumerate(OPS)]
     jobs += [(f"control: {c}", control, (src, c)) for c in BREAK]
     jobs += [("slow: the same as before the change", slow, (src, old))] if old else []

@@ -4,12 +4,14 @@ set_global_assignment -name DEVICE 10M50DAF484C7G
 set_global_assignment -name TOP_LEVEL_ENTITY de10_lite
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name VERILOG_INPUT_VERSION SYSTEMVERILOG_2005
-set_global_assignment -name VERILOG_MACRO "BOOT_LENGTH=155"
+set_global_assignment -name VERILOG_MACRO "BOOT_LENGTH=376"
+set_global_assignment -name VERILOG_MACRO "BOOT_SECOND=155"
 set_global_assignment -name VERILOG_MACRO "SYNTHESIS=1"
 set_global_assignment -name SEARCH_PATH .
 set_global_assignment -name SDC_FILE braavos.sdc
 set_global_assignment -name VERILOG_FILE de10_lite.v
 set_global_assignment -name VERILOG_FILE loader.v
+set_global_assignment -name VERILOG_FILE loft_judge.v
 set_global_assignment -name VERILOG_FILE fpga_cells.v
 set_global_assignment -name VERILOG_FILE ../../src/project.v
 set_global_assignment -name VERILOG_FILE ../../src/braavos_host_spi.v

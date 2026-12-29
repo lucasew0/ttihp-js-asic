@@ -1,6 +1,6 @@
 # The chip in your browser
 
-Open [`index.html`](index.html) (download it first; GitHub shows only its text). It is one file of 0.9 MB, needs no installation and no server, and runs the chip's own Verilog, clock by clock.
+**[Open the page](https://lucasew0.github.io/ttihp-js-asic/try/)**, or download [`index.html`](index.html) and open that. It is one file of 0.9 MB, needs no installation and no server, and runs the chip's own Verilog, clock by clock.
 
 ![The page: a protocol made up by the visitor, the program that the device sends, and the chip's answer](page.png)
 

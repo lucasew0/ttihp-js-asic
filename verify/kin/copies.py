@@ -18,7 +18,7 @@ def born(seed, i, messages=4, slowest=1000, skip=0):
     r = random.Random(f"born {seed} {i}")
     b = Row(3, pair(seed, i, slowest), skip=skip)
     b.load()
-    b.clock(420000)
+    b.clock(600000)
     b.sim.closed = 1
     out = []
     for _ in range(messages):

@@ -1315,7 +1315,7 @@ Without it damage can go round for ever from three chips on, and the last right 
 
 | | flips | nothing noticed | well again | never |
 |---|---|---|---|---|
-| ring | 400 | 220 | 180 | **0** |
+| ring | 400 | 220 | 180 | 0 (but see the correction, 60b: some bits can) |
 | ring without the rule | 200 | 107 | 85 | 8 |
 | one chip alone | 200 | 98 | 5 | 97 (31 with wrong answers, 66 with damage that waits) |
 
@@ -1333,3 +1333,74 @@ poured rubbish into its neighbour for ever (it now works out from the address it
 
 Limits: simulation only, and in one computer: no real wires, no power-up noise. One flip at a time; two chips swapped for blank ones at once are fine, but if the same 32 words are wrong in every chip nobody can help. Within the ring every chip has the same program, and a new version loaded into one chip is healed away again, so all have to be stopped first. A chip that is started anew forgets what its work had in memory. The sum finds any single flipped bit, but not every
 combination. Four pins and one engine go into it. The ring heals from damage, not from an attacker: whoever reaches the wires can rewrite everything. The first chip still needs a computer once.
+
+### Correction to "Chips that load and heal each other" (Dec 28 2026): the check could be switched off, 60b-two-checks.patch (after 60)
+
+**What was wrong.** The rule "nobody hands on what he has not checked" stood in one place of the program, and the check is a part of the program too. If the bit that turns over switches off just that check (one bit makes of "if the sum is wrong, leave it out" a "never leave it out"), the damaged chip hands on its damage, and the next chip has no check either. The mistake lives on like a mutation, in a ring that seems well. Our random flips had missed it
+(400 of 400 healed); another round of tests that turned over every bit of the checking code found four such bits. `walk.py` could not see it, because it takes the rule for granted.
+
+**Looking for all of them.** `mutant.py` is a quick model of three chips that runs the very words of the program, with all engine-0 traffic, and turns over *every* bit of the image, each with the chips at different points of their rounds. It showed more than we knew:
+
+* the check, or a loop's end, switched off (what the tests had found);
+* a word that changes between the look and the sending: it goes out unchecked, and if the three chips are at just the right places it runs once round the ring ahead of every check, until all three have it and nobody may hand on the right one;
+* a copying loop that copies nothing: 32 zeros had the sum 0, and that was a right sum;
+* the sum of the last part was in that part itself, so if the highest bit of that sum turned over, both sides of the comparison changed by the same.
+
+One the model did not show, and the Verilog did: a flipped bit in an address sets a flag of the engine that nothing ever clears; the program looked at that flag by mistake, took it for a word left over, and began anew for ever, long after its words were healed, with a sign of life all the time (5 of 6 moments in one ring). The program looks only at the queues now, and the model counts needless new beginnings as ill (74 of 100 with the fault, 0 without).
+
+**The repair.** A part is copied first, and only the copy is sent. Two checks, in two places, that share nothing: one while copying, one just before each eight words go out, taken from where they are really sent from, and both must agree. The sum weighs every place differently and is not 0 for zeros. No part has its own sum in it. Nothing is written to a neighbour but parts of the program and the one switch that stops and starts it.
+
+| every bit of the image, five moments each (quick model) | flips | never well again |
+|---|---|---|
+| before | 30,720 | 248 (one bit at 5 of 5 moments) |
+| now | 35,840 | 22, all but two in the loop that does the sending |
+
+What is left is a matter of the moment, not of the bit: when a word of the sending loop itself turns over in the middle of sending, rubbish reaches the neighbour before anybody can look, and sometimes that neighbour then spoils the third. About 1 flip in 1,600 in the program. **So "never" is not 0, as this file said before; it is rare.**
+
+On the Verilog, with new seeds: any stored bit of the chip, 400 flips with the program before its last change of one word and 400 with the final one: 800 of 800 rings well again (at most ten messages until all was well). The bits that the model called worst: in the old program 10 of 18 trials never healed in one ring, and none of 69 in another ring whose chips stood differently to each other; with the new program every one of the 528 bits in the code that sends, once each: 2 not well within 14 messages, and one of these two gets well later. (Swaps and made-up protocols below: before the last change of one word.)
+
+| | before | now |
+|---|---|---|
+| image | 384 to 416 words | 416 to 448 words, and 43 for the copy and the variables: at most 491 of 512 |
+| a round | 1.8 ms | 2.6 ms |
+| two of three chips swapped for blank ones | 8 to 12 ms | 13 to 20 ms (64 of 64, the third made no mistake meanwhile) |
+| made-up protocols, 160 pairs of 40 to 1,000 ns | 156 right | 154 right (624, 626 and 620 of 640 messages: first chip, copy, copy of the copy) |
+| 160 pairs of 40 to 150 ns | 146 right | 150 right (615, 614, 613 of 640) |
+| a clock of its own for each chip, 40 pairs | 34 right | 35 right (152, 150, 147 of 160 messages) |
+
+**Rules, from this round:** a check that protects the program has to protect itself, so there must be two that share nothing; check the copy that you send, not the original; no sum inside what it sums up; zeros must not be right. And for tests: random flips say how often something happens, only turning over every bit says whether it can.
+
+Limits: the quick model leaves out the chips' own work and the shape of the wires, and tries five moments for each bit, not all. Several flips at once, or noise on the wires between the chips, are not covered: with ten spikes on those wires in a row 3 of 80 rings of the old program never healed. Not measured again yet for the new one.
+
+### Does a listener hear every message? (Dec 28 2026) kept, tests: 61-hear.patch (after 60b)
+
+**Idea.** The same question that a contest entry asks about sending (MarcosAsh/protocol-emulator starts no program whose deadlines it cannot prove; see also idea 18), but about *listening*. Whether a chip that emulates protocols hears a device depends on things that nobody can choose: where in a clock an edge falls, how far the device's own clock is off, how much its edges shake. Our made-up protocol tests draw these at random and send some messages. Here nothing is drawn.
+
+**What it does** (`verify/hear/`). The device may send any bits, begin at any moment, also between two clocks, shift every single edge by up to 5 % of the shortest pulse, and be off by up to 1.5 % in speed (3 % where the length of a pulse is the bit), at nine speeds in that range. The check follows our listener's program clock by clock through *all* of this. All times are counted from now on, so a situation that comes back is recognised, and what holds for one message holds for any number of them.
+The answer is either "proved", or a message that is heard wrongly, bit by bit and edge by edge. Seven kinds of protocol: asynchronous, start bit and data, Manchester, pulse width, pulse distance, data with a clock, and two data wires with a clock. Most answers take less than a second.
+
+**The strict made-up protocol test had been too kind.** 350 listeners made by our own recipe for new random protocols with pulses of 40 to 150 ns:
+
+| | listeners | proved | refused | of these, 20 random messages all right | another setting proved |
+|---|---|---|---|---|---|
+| asynchronous | 50 | 30 | 20 | 18 | 3 |
+| start bit and data | 50 | 36 | 14 | 9 | 4 |
+| Manchester | 50 | 41 | 9 | 8 | 4 |
+| pulse width | 50 | 47 | 3 | 2 | 0 |
+| pulse distance | 50 | 47 | 3 | 3 | 3 |
+| clock and data | 50 | 50 | 0 | | |
+| clock and two data wires | 50 | 31 | 19 | 14 | 0 |
+| **all** | **350** | **282** | **68** | **54** | **14** |
+
+So 54 of 68 weak listeners would have passed as good. Slower ones, 40 to 1,000 ns: 46 of 51 proved, 3 refused, 2 with too many situations to finish.
+
+**How fast BRAAVOS can listen for certain** (shortest pulse, from this table): six clocks (100 ns) or more: 123 of 126, and the other three with another setting; five to six: 35 of 36; four to five: 46 of 51; three to four: 44 of 70; below three: 34 of 67. With a clock wire beside one data wire every one of 50 was proved, down to 40 ns. Two data wires need four clocks, since the second is looked at one clock later.
+
+**Is the answer right?** The search has its own fast copy of the bit-engine. On 315 ways through it, 233,000 clocks, the golden model was in the same state at every step. 20 refused messages were played into the Verilog chip: it heard the same wrong bit all 20 times. And 26 changed programs that the check calls harmless were right on the chip in all of 520 random messages. Every other change we made to a listener (no fresh start of the clock at the first edge, one tick too long, the wrong edge, 8 % too fast) is refused.
+**A real weakness of ours, repaired.** In idea 60 a listener for a slow pulse-distance protocol had missed messages now and then, and we did not know when. The check gave the answer in seconds: if the device is up to 3 % fast, the next mark is over before the program is back to wait for it. On the chip, that listener heard 40 of 40 messages of such a device wrongly, and 0 of 40 after looking a little earlier (a tick of 11.0 instead of 12.1 clocks). Of 56 other slow listeners of this kind, 5 missed messages of a 3 % fast device, and none with the new setting. The recipe in `teach/` is not changed yet; `hear.settings` has the better one.
+
+**A setting that is proved.** `certain(protocol)` tries settings near the one of our recipe until one is proved, so a device's lesson (idea 58) can be chosen by proof and not by trying. For 14 of the 68 there was one, for example 5.754 clocks instead of 5.738. A listener that follows every edge also inside an asynchronous word did not help: at three clocks a bit, one clock of doubt about every edge is the limit itself.
+
+**Not new in parts:** proving that a serial receiver hears its sender: Moore (Manchester code, 1993), Brown and Pike (8N1 and biphase mark, with invariants written by hand), Vaandrager and others (biphase mark with a timed model checker), Schmaltz (FlexRay). Among the contest entries MarcosAsh/protocol-emulator proves the bits of two receivers, USB at any sampling phase and 10BASE-T with jitter and drift, each with a proof of its own. What we have not seen is one check that does it without any help for whatever program and protocol it is given. No first is claimed.
+
+Limits: a model of the sender, not a real one: no spikes, no slow edges, no doubt in the input flip-flops. Nine speeds, not every one between. The device leaves three bit times of rest between messages, and a listener that has to be started anew is assumed to be ready by then. Only listening (sending: idea 18), only one engine, only the instructions that our listeners use. Slow protocols with long messages take too long for some kinds.

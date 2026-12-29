@@ -10,7 +10,7 @@ import sys
 
 from row import Row, flip, pair
 
-PAUSE = 60000                           # clocks between two messages: a chip needs about twice as long for a round
+PAUSE = 80000                           # clocks between two messages: a chip needs about twice as long for a round
 
 
 class Patient:

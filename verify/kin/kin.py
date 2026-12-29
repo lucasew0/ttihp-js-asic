@@ -8,6 +8,8 @@ Being born and being healed is the same thing: a neighbour that shows no sign of
   image     one block of the SRAM is all there is to a chip: code, the programs and settings of its engines, the answers of its own work, and a sum for
             every 32 words. A chip unpacks its engines from it, and does so again in every round
   rule      nobody hands on 32 words whose sum is wrong. Without that rule (`trust=True`) a mistake can walk round the ring for ever
+            The look at the sum can be switched off by a flipped bit itself, and then hands itself on. So there are two that share nothing, and what goes
+            out is the copy that both have looked at. `mutant.py` turns over every bit to see whether any can still copy itself
   work      meanwhile the chip is some device: engine 1 hears messages in one made-up protocol, engine 2 answers in another one. The answer is one of
             four, chosen by all bits of the message
 
@@ -188,33 +190,43 @@ round:  li   r5, LIST
         li   r5, 0x8079
         call burst
 alive:  ldi  r4, 0
-part:   mov  r3, r4
+part:   mov  r1, r4
+        andi r1, {inside}
+        bne  again
+        mov  r3, r4                     ; a copy is added up, and what goes out is the copy: a word that changes after the look must not slip through
         ldi  r2, {part}
-        ldi  r5, 0
+        ldi  r5, 1                      ; (not 0, or else nothing but zeros would be right)
+        ldi  r6, 0
+        li   r7, COPY
 sum:    ld   r1, [r3]
+        st   r1, [r7]
         add  r5, r1
+        add  r6, r5
         addi r3, r3, 1
+        addi r7, r7, 1
         addi r2, r2, -1
         bne  sum
+        add  r6, r6
+        add  r5, r6
+        li   r6, VARS
         mov  r1, r4
         shri r1, 5
-        li   r3, SUMS
-        add  r3, r1
+        li   r3, SUM0
+        sub  r3, r1
         ld   r1, [r3]
         sub  r1, r5
         {rule}
-four:   mov  r1, r4                     ; from a place in the program to the same place, whatever has become of r4
+        mov  r5, r4
+        li   r4, COPY
+four:   call burst
+        addi r5, r5, 8
+        mov  r1, r5                     ; the end follows from the address, whatever has become of it
         andi r1, 7
         bne  again
-        mov  r1, r4
-        shri r1, 5
-        cmpi r1, {parts}
-        bcc  again
-        mov  r5, r4
-        call burst
-        mov  r1, r4
-        andi r1, 31
+        mov  r1, r5
+        andi r1, {inside}
         bne  four
+        mov  r4, r5
         b    next
 bad:    st   r0, [r6+STATE]             ; not from me: somebody has to heal me first
         ldi  r1, {part}
@@ -244,10 +256,11 @@ burst:  st   r7, [r6+LINK]
         li   r1, 1000
         st   r1, [r6+PATIENCE]
         in   r1, STATUS0
-        shri r1, 5                      ; a word left in one of the queues, or the last message is not over
+        shri r1, 8                      ; a word left in one of the queues, or the last message is not over. (Not the flags before that: one can stay set)
         cmpi r1, 0
         bne  again
-        ldi  r1, 1
+{second}
+plain:  ldi  r1, 1
         out  r1, CTRL0
         ld   r1, [r6+CMD]
         out  r1, TX0
@@ -290,8 +303,56 @@ behind: in   r1, RX1
         ldi  r1, 1
         out  r1, CTRL1
 """
+# The look at the sum is a part of the program too. If the bit that has flipped switches off just that look, the damaged chip would hand on its damage and
+# the next one had no look either. So there are two, in two places, with nothing in common, and no single bit can switch off both
+SECOND = """
+        ld   r1, [r6+CMD]
+        cmpi r1, 2
+        bne  plain                      ; only a question
+        mov  r1, r5
+        shri r1, 5
+        cmpi r1, {parts}
+        bcs  look
+        li   r1, 0x8079                 ; not a part of the program: then only the switch
+        sub  r1, r5
+        bne  again
+        b    plain
+look:   ldi  r2, 0
+        ldi  r7, 0
+        mov  r1, r5
+        andi r1, {inside}
+        mov  r3, r4
+        sub  r3, r1                     ; (from where the words will be taken, not from where they ought to be)
+minus:  ld   r1, [r3]
+        sub  r2, r1
+        add  r7, r2
+        addi r3, r3, 1
+        mov  r1, r3
+        andi r1, {inside}
+        bne  minus
+        add  r7, r7
+        add  r2, r7
+        mov  r1, r5
+        shri r1, 5
+        li   r3, SUM0
+        sub  r3, r1
+        ld   r1, [r3]
+        add  r1, r2
+        cmpi r1, {empty}
+        bne  again
+"""
 SHIFT = R.shift_cfg(tx_bits=0, rx_bits=0, tx_lsb=False, rx_lsb=False, autopull=True, autopush=False)
 OUT = [R.uo(0), R.uo(1), R.uo(2), R.uo(3)]      # W1, W2, W3 of the answering engine, and the lane that it keeps for itself
+
+
+WEIGHTS = [2 * (PART - i) + 1 for i in range(PART)]
+EMPTY = 2 * PART + 1                                            # the sum of nothing but zeros
+
+
+def weigh(words):
+    """The sum of a part. Every place counts differently, or else a program that copies all words one place further would not be noticed, and all weights are
+    odd, so that every single bit counts"""
+    return EMPTY + sum(a * b for a, b in zip(WEIGHTS, words)) & 0xFFFF
 
 
 def engine(e, prog, div, frac, shift, code, lanes, see, side):
@@ -305,8 +366,9 @@ def taught(e, w, wires):
     return engine(e, (0, w[10:10 + n], 0, w[1]), *w[2:7], ways, w[7] >> 4 & 15), w[7] & 15
 
 
-def image(hear, say, answers, trust=False):
-    """(words that never change, names). `hear`, `say`: lessons of the two protocols, `answers`: four messages as words"""
+def image(hear, say, answers, trust=False, once=False):
+    """(words that never change, names). `hear`, `say`: lessons of the two protocols, `answers`: four messages as words. For comparison: `trust`, nobody looks at
+    the sums; `once`, only in one place"""
     h = assemble(HAND)
     own = engine(0, (h.origin, h.words, h.start, h.wrap_target << 8 | h.wrap), 2, 0, SHIFT, 0, R.lane_cfg({i: {"oe"} for i in range(3)}), (0, 0, 0, R.uio(7)), 1)
     one, up1 = taught(1, hear.words, [R.uio(0), R.uio(1), R.uio(2), 31, 31, 31, 31, 31])
@@ -332,30 +394,35 @@ def image(hear, say, answers, trust=False):
     e = [R.eng(i, 0) & 0xFF for i in range(4)]
     ports = dict(GCTRL=R.G_CTRL, CTRL0=e[0], CTRL1=e[1], CTRL2=e[2], **{f"STATUS{i}": e[i] + R.E_STATUS for i in range(3)}, TX0=e[0] + R.E_TXFIFO, RX0=e[0] + R.E_RXFIFO,
                  RX1=e[1] + R.E_RXFIFO, BITS1=e[1] + R.E_YCNT, TX2=e[2] + R.E_TXFIFO)
-    names["VARS"] = 0
+    names["VARS"] = names["COPY"] = 0
 
     def build(parts, gap):
-        text = FIRMWARE.format(count=count, over=count + 1, all=count << 5, pull=assemble("pull").words[0], part=PART, parts=parts, rule="nop" if trust else "bne  bad",
+        text = FIRMWARE.format(count=count, over=count + 1, all=count << 5, pull=assemble("pull").words[0], part=PART, parts=parts, inside=PART - 1, rule="nop" if trust else "bne  bad", second="" if trust or once else SECOND.format(parts=parts, inside=PART - 1, empty=EMPTY),
                                again=AGAIN if hear.listen else "", say="\n".join(f"        ld   r1, [r3+{i}]\n        out  r1, TX2" for i in range(words)))
-        data = [("LIST", lines), ("ANSWERS", [w for a in answers for w in a + [0] * (4 - words)]), ("STOP", [0] * 7 + [0x2F0]), ("START", [0] * 7 + [0x500]), ("GAP", [0] * gap),
-                ("SUMS", [0] * parts)]
+        # (the switch is the last of eight words, and what is written to the seven addresses before it does nothing)
+        data = [("LIST", lines[:-7]), ("STOP", lines[-7:-6]), ("START", lines[-6:] + [0x2F0, 0x500]), ("GAP", [0] * gap),
+                ("SUMS", [0] * (parts - 1)), ("SUM0", [0]), ("ANSWERS", [w for a in answers for w in a + [0] * (4 - words)])]
         for name, ws in data:
             text += f"\n{name}:\n" + "\n".join(f".word {w}" for w in ws)
         return basm(text, origin=0, consts={**ports, **names})
 
     parts, gap = 1, 0
-    while True:                         # the sums, and one free word for the sum of the last part itself, have to be in the last part
-        names["VARS"] = parts * PART
+    while True:
+        # the sums, the last part's first. That one is the last word of the part before, and all others are in the last part: the sum of a part must
+        # never be in the part itself. If its highest bit turned over there, the sum and what it is compared with would change by the same
+        names["COPY"] = parts * PART
+        names["VARS"] = names["COPY"] + PART
         code, labels = build(parts, gap)
-        if len(code) + 1 > parts * PART:
+        room = (parts - 1) * PART - 1 - labels["SUMS"]
+        if room < 0 or len(code) + 1 > parts * PART:
             parts, gap = parts + 1, 0
-        elif labels["SUMS"] < (parts - 1) * PART:
-            gap += (parts - 1) * PART - labels["SUMS"]
+        elif room:
+            gap += room
         else:
             break
     code += [0] * (parts * PART - len(code))
     for k in range(parts - 1):
-        code[labels["SUMS"] + k] = sum(code[k * PART:(k + 1) * PART]) & 0xFFFF
-    code[-1] = -sum(code[(parts - 1) * PART:-1]) & 0xFFFF
-    assert parts * PART + len(VARS) <= 512
+        code[labels["SUM0"] - k] = weigh(code[k * PART:(k + 1) * PART])
+    code[-1] = -weigh(code[-PART:]) * pow(WEIGHTS[-1], -1, 0x10000) & 0xFFFF      # (its sum is 0, or else the last two would have to know each other)
+    assert names["VARS"] + len(VARS) <= 512
     return code, {**labels, **ports, **names, "PARTS": parts}

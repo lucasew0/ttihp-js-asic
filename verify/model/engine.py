@@ -159,15 +159,7 @@ class Engine:
         return wires ^ inv
 
     def lane_out(self):
-        """(out, oe). Open drain: a 0 pulls low, a 1 lets go; the pin is never driven high."""
-        out = oe = 0
-        for i in range(4):
-            level = bit(self.s.lanes, i)
-            od = bit(self.cfg.lane, 4 * i)
-            invert = bit(self.cfg.lane, 4 * i + 1)
-            out = out | (pick(od, 0, level ^ invert) << i)
-            oe = oe | (pick(od, level ^ 1, bit(self.cfg.lane, 4 * i + 3)) << i)
-        return out, oe
+        return lane_pins(self.s.lanes, self.cfg.lane)
 
     # -- time ----------------------------------------------------------------------------------
     def ticking(self):
@@ -653,9 +645,22 @@ class Engine:
         self.advance_divider(lin, act.resync, was_running, lin_h, field_(instr, 4, 2))
         self.s.lin_d = lin
         self.control(was_running, we, addr, data, g_start, g_stop)
+        self.leaving = self.s.lanes, self.cfg.lane      # for the pins, which see a register write a clock later
         if we:
             self.write(addr, data, act.events)
         return act
+
+
+def lane_pins(lanes, cfg_lane):
+    """(out, oe). Open drain: a 0 pulls low, a 1 lets go; the pin is never driven high."""
+    out = oe = 0
+    for i in range(4):
+        level = bit(lanes, i)
+        od = bit(cfg_lane, 4 * i)
+        invert = bit(cfg_lane, 4 * i + 1)
+        out = out | (pick(od, 0, level ^ invert) << i)
+        oe = oe | (pick(od, level ^ 1, bit(cfg_lane, 4 * i + 3)) << i)
+    return out, oe
 
 
 def without_extras(instr):

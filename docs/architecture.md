@@ -143,10 +143,10 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
   edge restarts the tick, and IN samples, to half a clock. The sample is then one clock old. This
   counts on a clock that is high for half its period. The chip's own inputs from its output-only pins keep
   whole clocks.
-- Each output pin has two flops of its own, one for each clock edge, and the choice of the engine and lane
-  comes before them (`braavos_halfedge.v`). What a program does to a lane shows at the pin right after the rising
-  edge, as if there were one flop. What a write to PINSEL, LANECFG, GUARD or the lanes in PC changes shows half
-  a clock later.
+- Each output pin has flops of its own, for both clock edges, and the choice of the engine and lane comes before
+  them (`braavos_halfedge.v`). What a program does to a lane shows at the pin right after the rising edge, as if
+  there were one flop. What a write to PINSEL, LANECFG, GUARD or the lanes in PC changes reaches the pin one clock
+  after the register.
 
 ## 5. Mid-plane
 

@@ -26,6 +26,8 @@ make COCOTB_TEST_MODULES=test_can                 # one protocol
 make COCOTB_TEST_MODULES=test_can COCOTB_TEST_FILTER=arbitration
 python -m pytest test_models.py                   # the models
 make GATES=yes                                    # gate level: the basic tests and test_parts.py by default
+python delays.py RUN/final OUT                    # the gates of a layout with their real delays, loading them takes 6 minutes:
+make DELAYS=OUT/slow.sdf CLOCK_HIGH=55            # slow corner, clock high for 55 % of its period (Icarus 13)
 ```
 
 `sudo apt install sigrok-cli` adds a second opinion on the USB, CAN, JTAG, SWD and PS/2 waveforms; without it those

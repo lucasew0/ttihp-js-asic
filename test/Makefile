@@ -11,10 +11,25 @@ PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_half
 # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
 # SIM also skips the macro's blackbox declaration in src/sram_bb.v.
 SRAM_MODEL = $(PWD)/sram_model/RM_IHPSG13_1P_512x16_c2_bm_bist.v $(PWD)/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+ifneq ($(DELAYS),)
+
+# make DELAYS=DIR/slow.sdf [CLOCK_HIGH=55]: gates with the delays of their layout, see delays.py
+export GATES = yes
+export CLOCK_HIGH SDF_DELAYS = 1
+SIM_BUILD				= sim_build/delays
+COMPILE_ARGS += -DSIM -DGL_TEST -DSDF -gspecify -Ttyp
+COCOTB_PLUSARGS += +sdf=$(abspath $(DELAYS)) -sdf-warn
+VERILOG_SOURCES += $(dir $(DELAYS))cells.v $(dir $(DELAYS))netlist.v
+
+else
+
 VERILOG_SOURCES += $(SRAM_MODEL)
 COMPILE_ARGS += -DFUNCTIONAL -DSIM
 
-ifneq ($(GATES),yes)
+endif
+
+ifneq ($(DELAYS),)
+else ifneq ($(GATES),yes)
 
 # RTL simulation:
 SIM_BUILD				= sim_build/rtl

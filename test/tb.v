@@ -6,8 +6,10 @@
 module tb ();
 
   initial begin
+`ifndef SDF
     $dumpfile("tb.fst");
     $dumpvars(0, tb);
+`endif
     #1;
   end
 
@@ -33,6 +35,12 @@ module tb ();
   always @(raw) late <= #(`UNSURE / 1000.0) raw;
   always @(posedge clk) hold <= #1 $random(seed);
   wire [15:0] seen = (hold & late) | (~hold & raw);
+`elsif SDF
+  // Inputs change a fifth of a clock after the edge, as src/config.json tells the layout tools
+  wire [15:0] seen;
+  assign #(3.333) seen = {uio_in, ui_in};
+  reg [8*400:1] sdf;
+  initial if ($value$plusargs("sdf=%s", sdf)) $sdf_annotate(sdf, user_project);
 `else
   wire [15:0] seen = {uio_in, ui_in};
 `endif

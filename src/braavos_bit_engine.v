@@ -40,7 +40,9 @@ module braavos_bit_engine (
     output wire [3:0]  lane_out,    // level and output enable of each lane, as the registers have them
     output wire [3:0]  lane_oe,
     output wire [3:0]  lane_level,  // the level alone
-    output wire [3:0]  lane_first,  // the level that each lane takes at the next clock edge, a late one the level it keeps
+    output wire [3:0]  lane_next,   // the level that each lane takes at the next clock edge,
+    output wire        lane_stay,   // unless a WAIT goes on, which is known last of all,
+    output wire [3:0]  lane_late,   // or the lane changes half a clock later
                                     // for half a clock; without what a register write changes at that edge
     output wire [3:0]  lane_od,     // stand still during a transfer: open drain,
     output wire [3:0]  lane_inv,    // turned over,
@@ -162,7 +164,7 @@ module braavos_bit_engine (
   // ------------------------------------------------------------------
   wire [3:0] l_od, l_invo, l_invi, l_oe;
   reg  [3:0] lane_n;
-  wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_n;
+  wire [3:0] lane_d_n = (csr_we && csr_addr == 5'd15) ? csr_wdata[3:0] : lane_stay ? lane_val : lane_n;
   genvar gi;
   generate
     for (gi = 0; gi < 4; gi = gi + 1) begin : g_lane
@@ -172,10 +174,12 @@ module braavos_bit_engine (
       assign l_oe[gi]     = cfg_lane[4*gi + 3];
       assign lane_oe[gi]  = l_od[gi] ? ~lane_val[gi] : l_oe[gi];
       assign lane_out[gi] = l_od[gi] ? 1'b0 : (lane_val[gi] ^ l_invo[gi]);
-      assign lane_first[gi] = (cfg_late[gi] | (cfg_half & frac_acc[7])) ? lane_val[gi] : lane_n[gi];
+      assign lane_late[gi] = cfg_late[gi] | (cfg_half & frac_acc[7]);
     end
   endgenerate
   assign lane_level = lane_val;
+  assign lane_next = lane_n;
+  assign lane_stay = (op == OP_WAIT) & ~wait_true;
   assign lane_od  = l_od;
   assign lane_inv = l_invo;
   assign lane_pp  = l_oe & ~l_od;
@@ -407,9 +411,8 @@ module braavos_bit_engine (
     end
 
     if (issue) begin
-      // Side-set (on the first phase of an instruction; WAIT only when it completes)
-      if (ss != 2'b00 && op != OP_JMP && op != OP_LD && phase == 1'b0 &&
-          (op != OP_WAIT || wait_true)) begin
+      // Side-set (on the first phase of an instruction; WAIT only when it completes: see lane_stay)
+      if (ss != 2'b00 && op != OP_JMP && op != OP_LD && phase == 1'b0) begin
         case (ss)
           2'b01: lane_n[cfg_ss[1:0]] = 1'b0;
           2'b10: lane_n[cfg_ss[1:0]] = 1'b1;

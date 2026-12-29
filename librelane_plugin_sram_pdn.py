@@ -16,6 +16,9 @@ Improvements vs. v0.1 librelane_plugin_sram_pdn.py:
 To use with LibreLane, copy this file alongside `odb_stripes_v02.py`,
 `irdrop_lef_v02.py`, and `irdrop_db_v02.tcl` into the repository root (or rename
 to `librelane_plugin_sram_pdn.py` replacing v0.1).
+
+Two steps have nothing to do with the SRAMs: PullPinBuffers runs right after OpenROAD.GlobalPlacement and
+LiftAntennaWires right after OpenROAD.RepairAntennasPostDRT.
 """
 import os
 import site
@@ -28,7 +31,7 @@ from librelane.state import DesignFormat, State
 from librelane.steps import Step, StepException
 from librelane.steps.klayout import KLayoutStep
 from librelane.steps.odb import OdbpyStep
-from librelane.steps.openroad import IRDropReport
+from librelane.steps.openroad import DetailedRouting, IRDropReport
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -96,6 +99,28 @@ class ExtendPowerStripes(OdbpyStep):
         if self.config["EXTEND_STRIPES_SRAM_ALL_COLUMNS"]:
             cmd += ["--sram-all-columns"]
         return cmd
+
+
+@Step.factory.register()
+class LiftAntennaWires(DetailedRouting):
+    """
+    Cures what the diodes of OpenROAD.RepairAntennasPostDRT can't: a long Metal2
+    wire on a gate whose diode sits beside it. The router reaches the diode on
+    Metal3, too late for Metal2, however many diodes are added. The wire's long
+    part moves to Metal4 (antenna_lift.tcl) and the net is routed again. Does
+    nothing if the antenna check passes.
+    """
+
+    id = "Project.LiftAntennaWires"
+    name = "Move Wires That Fail the Antenna Check to a Higher Layer"
+
+    config_vars = DetailedRouting.config_vars + [
+        Variable("ANTENNA_LIFT_ROUNDS", int, "Rounds of moving wires and routing again, at most.", default=4),
+        Variable("DRT_ANTENNA_REPAIR_MARGIN", int, "The margin to over fix antenna violations.", units="%", default=10),
+    ]
+
+    def get_script_path(self):
+        return os.path.join(HERE, "antenna_lift.tcl")
 
 
 @Step.factory.register()

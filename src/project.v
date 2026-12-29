@@ -207,9 +207,10 @@ module tt_um_lucasew0_braavos (
   wire [3:0]  e_out   [0:3];
   wire [3:0]  e_oe    [0:3];
   wire [3:0]  e_loe   [0:3];         // the same without lanes that a guard has taken off
-  wire [3:0]  e_val [0:3], e_first [0:3], e_od [0:3], e_inv [0:3], e_pp [0:3];     // for the pins, see the engine
+  wire [3:0]  e_val [0:3], e_next [0:3], e_late [0:3], e_od [0:3], e_inv [0:3], e_pp [0:3];     // for the pins, see the engine
   wire [19:0] e_isel  [0:3];
   wire [3:0]  e_lin   [0:3];
+  wire [3:0]  e_stay;
   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
   reg  [3:0]  g_start, g_stop;
   wire [3:0]  sum_tx0, sum_tx1, sum_rx0, sum_rx1, txs_v, rxs_v;     // checksum bits from each CRC unit, and used ones
@@ -252,7 +253,7 @@ module tt_um_lucasew0_braavos (
                    | grd_go[me]
                    ), .g_stop(g_stop[me]),
           .pc_o(e_pc[ge]), .running(e_running[ge]), .run_store(e_run_s[ge]), .instr(e_instr[ge]),
-          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_level(e_val[ge]), .lane_first(e_first[ge]), .lane_od(e_od[ge]), .lane_inv(e_inv[ge]), .lane_pp(e_pp[ge]), .lane_in_sel(e_isel[ge]),
+          .lane_in(e_lin[ge]), .lane_in_h(e_lin_h[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_level(e_val[ge]), .lane_next(e_next[ge]), .lane_stay(e_stay[ge]), .lane_late(e_late[ge]), .lane_od(e_od[ge]), .lane_inv(e_inv[ge]), .lane_pp(e_pp[ge]), .lane_in_sel(e_isel[ge]),
           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
           .rx_head(f_head[9*ge +: 9]), .rx_take(f_take[me]), .tx_clear(f_clear[me]), .tx_put(f_put[me]), .tx_answer(bus_rdata),
@@ -315,7 +316,8 @@ module tt_um_lucasew0_braavos (
   // write changes at a pin (PINSEL, LANECFG, GUARD, the lanes in PC) shows after the falling edge: the bus is too late for
   // the rising one.
   wire [15:0] all_val   = {e_val[3],   e_val[2],   e_val[1],   e_val[0]};
-  wire [15:0] all_first = {e_first[3], e_first[2], e_first[1], e_first[0]};
+  wire [15:0] all_next  = {e_next[3],  e_next[2],  e_next[1],  e_next[0]};
+  wire [15:0] all_late  = {e_late[3],  e_late[2],  e_late[1],  e_late[0]};
   wire [15:0] all_od    = {e_od[3],    e_od[2],    e_od[1],    e_od[0]};       // open drain
   wire [15:0] all_inv   = {e_inv[3],   e_inv[2],   e_inv[1],   e_inv[0]};
   wire [15:0] all_pp    = {e_pp[3],    e_pp[2],    e_pp[1],    e_pp[0]};       // always driven
@@ -329,14 +331,19 @@ module tt_um_lucasew0_braavos (
       wire       on1   = pinsel[gp][4] & ~rst;
       wire       quiet = e_quiet[sel[3:2]];
       wire       od    = all_od[sel], pp = all_pp[sel], inv = all_inv[sel] & ~od;
-      wire       level = all_val[sel] ^ inv, first = all_first[sel] ^ inv;
+      wire       level = all_val[sel] ^ inv;
+      // The lane's level right after the rising edge comes last, at the end of the longest paths of the chip. So what the pin
+      // shows is worked out for both levels, `low` and `high`, and the level only chooses.
+      wire       next  = (all_late[sel] | e_stay[sel[3:2]]) ? all_val[sel] : all_next[sel];
       if (gp < 8) begin : g_io
-        braavos_halfedge u_out (.clk(clk), .first(on1 & (quiet | ~od & first)), .second(pinsel[gp][4] & ~od & level), .pin(uio_out[gp]));
-        braavos_halfedge u_oe  (.clk(clk), .first(on1 & ~quiet & ~all_held1[sel] & (pp | od & ~first)),
+        braavos_halfedge u_out (.clk(clk), .level(next), .low(on1 & (quiet | ~od & inv)), .high(on1 & (quiet | ~od & ~inv)),
+                                .second(pinsel[gp][4] & ~od & level), .pin(uio_out[gp]));
+        braavos_halfedge u_oe  (.clk(clk), .level(next), .low(on1 & ~quiet & ~all_held1[sel] & (pp | od)), .high(on1 & ~quiet & ~all_held1[sel] & pp),
                                 .second(pinsel[gp][4] & ~all_held[sel] & (pp | od & ~level)), .pin(uio_oe[gp]));
       end else begin : g_o
         // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
-        braavos_halfedge u_uo  (.clk(clk), .first(on1 & (quiet | all_held1[sel] | first | ~od & ~pp)),
+        braavos_halfedge u_uo  (.clk(clk), .level(next), .low(on1 & (quiet | all_held1[sel] | inv | ~od & ~pp)),
+                                .high(on1 & (quiet | all_held1[sel] | ~inv | ~od & ~pp)),
                                 .second(pinsel[gp][4] & (all_held[sel] | level | ~od & ~pp)), .pin(uo_proto[gp-8]));
       end
     end

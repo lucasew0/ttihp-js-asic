@@ -183,7 +183,9 @@ KEPT shows the place inside the channel's memory, without the bit that names the
 
 The feeder (`src/braavos_feeder.v`, CSR 0xC0) moves words between the SRAM and the engines' queues on its own: four channels, each
 with an engine, a direction, an address and a count, or an endless ring. A word takes 5 clocks. It uses the bus only when neither the host nor the
-byte-engine wants it, so it never delays them. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
+byte-engine wants it, so it never delays them. With fetch ahead on, a long row of writes to memory takes nearly every
+clock of the bus (98 % measured) and the feeder then moves one word in 100 clocks instead of one in 5 or 6. Any other mix of instructions leaves it a word in
+14 clocks or better, enough for one lane at a bit a clock. So put something else, or a `waitev`, between long rows of writes while the feeder has to keep up. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
 
 A channel can also **look things up**: a word that its engine receives is an address, and the word of memory at that place is in a TX queue
 3 clocks later, without the byte-engine. That is enough for a device with registers whose answer begins half a clock after the address, for a

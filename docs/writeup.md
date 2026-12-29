@@ -45,7 +45,7 @@ in, hands over a full byte, and moves its own clock when an edge comes early or 
 [the file](../examples/usb-mouse/engine0.bit). With 13 instructions that watch for the end of a packet, 8 that send, and 234 words for the byte-engine it is a
 [mouse](../examples/usb-mouse) that a USB host written by somebody else finds, asks for its descriptors and recognises.
 
-For a bus from a page of text to a checked wave, see [the first demo](../demos/1-spec-to-wire/README.md). [All 22 programs](../examples).
+For a bus from a page of text to a checked wave, see [the first demo](../demos/1-spec-to-wire/README.md); to write your own, [six steps](first-program.md). [All 22 programs](../examples).
 
 ## 4. Five techniques
 
@@ -54,7 +54,8 @@ Each one is there because a protocol failed without it, or needed a trick that w
 ### A stuffed bit repeats the instruction
 
 USB and CAN insert an extra bit after a row of equal ones. A program that counts data bits would have to notice each of them, in the middle of a loop with exact timing.
-Here the coder simply makes the instruction happen again. The program counts data bits and never learns about the stuffed ones.
+Here a small circuit between the program and the pin inserts it: it holds the `out` instruction for one bit longer, or on the way in repeats the `in` and throws the extra bit away. The program counts data bits
+and never learns about the stuffed ones.
 
 The hard part was the time. The loop also has a jump, and the repeated instruction does not repeat the jump. So the engine measures how many ticks pass from one bit to the next
 and makes the extra bit last as long. That works for loops of 2 to 32 ticks, sending and receiving.
@@ -148,4 +149,5 @@ A test that cannot fail proves nothing.
 - **Big programs.** 32 instructions for each engine, 1 KB for the processor and its data. The mouse with its tables fills 476 of 512 words.
 - **Slow answers from the processor.** As a JTAG target the chip follows 500 kHz, as an SWD target 700 kHz. Everything that a table or a lookup can answer is faster.
 - **Ethernet at the edge of the standard.** 10BASE-T is received with edges up to 8 ns early or late. The standard allows 13.5.
-- **Ease.** The programs were written by an AI that knew the chip. That a stranger finds it easy is not shown. The [first demo](../demos/1-spec-to-wire/README.md) is made so that you can try.
+- **Ease.** An AI session that knew nothing of the chip programmed the bus of the [first demo](../demos/1-spec-to-wire/README.md) from [our guide](first-program.md), without the Verilog, and was right [at the first
+  try](../examples/unseen/README.md): 4,000 of 4,000 exchanges. That is one bus and one try, by the same AI model that helped us. No person outside the team has tried yet.

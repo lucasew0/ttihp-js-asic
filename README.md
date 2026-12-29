@@ -61,7 +61,8 @@ word:   out l0 0 [1]                ; every bit begins with 0.5 us low
         jmp x-- word
 ```
 
-**[From a page of rules to a program, in six steps](docs/first-program.md)** shows how to write your own; its example runs in a second. There are
+**[From a page of rules to a program, in six steps](docs/first-program.md)** shows how to write your own; its example runs in a second. We gave these pages, without the Verilog,
+to a new AI session that knew nothing of the chip. It made the chip a sensor on the bus above [at the first try](examples/unseen/README.md), 4,000 of 4,000 exchanges right. There are
 [22 more programs](examples) for UART, SPI, I2C, USB, Ethernet, CAN, JTAG, SWD and PS/2, all taken out of our 110 tests. [All instructions and registers](docs/registers.md),
 [how each part behaves](docs/architecture.md).
 
@@ -174,7 +175,7 @@ The speed is close to what is needed, so small changes must be measured again. C
 - Three of the 45 drawn protocols are not at full speed or complete: LPC runs at 3 MHz instead of 33, the DCF77 time signal 1,000 times too fast to save simulation time, and AC'97 lacks
   the codec's data line. Many were tried in one role only; the [list](docs/protocols.md) says which.
 - USB and CAN need a transceiver on the board, I2C needs pull-ups.
-- The programs were written by an AI that knew the chip. That somebody else could write them as easily is not shown.
+- An AI that knew the chip wrote the programs. An AI that did not know it wrote [one more](examples/unseen/README.md) from the documentation. No person outside the team has tried yet.
 
 ## How we used AI
 

@@ -43,7 +43,8 @@ program goes on at `.wrap_target` without losing a tick. Count along: 2 + 2 + 1 
 .wrap
 ```
 
-`wait` stops until something happens. `resync` starts the tick anew at that moment, so a sender that is a little fast or slow is followed bit by bit.
+`wait` stops until something happens. For `fall` and `rise` only an edge counts that comes while it waits, so the program has to be back in time. `resync` starts the tick anew at that moment:
+the first instruction after it runs one tick after the edge, the second two ticks, and so on. So a sender that is a little fast or slow is followed bit by bit.
 
 ## 5. Choose the settings
 
@@ -69,7 +70,7 @@ Each line is one or two SPI writes, the same on a real chip. What you may need f
 | Several wires | lanes 0 to 3, `lane_in(lane 0, lane 1)` in `lanein0`, lanes 2 and 3 in `lanein1`, one PINSEL for each output |
 | A clock beside the data | `side 0`, `side 1` on any instruction, for the lane in `sscfg` |
 | NRZI, Manchester, stuffed bits | `code=R.code_cfg(tx="nrzi", rx="nrzi", stuff_n=6, ones_only=True, ...)`, then `in l0 dec` |
-| A checksum | unit 0 or 1: width, polynomial, start value ([registers](registers.md)); `out l0 tsr crc` feeds it, `out l0 sum` sends it, `in l0 sum` and `jmp badsum` check it |
+| A checksum | unit 0 or 1: width, polynomial, start value ([below](#when-a-message-has-check-bits)); `out l0 tsr crc` feeds it, `out l0 sum` sends it, `in l0 sum` and `jmp badsum` check it |
 | Answer at once if the last bits are X | a reflex slot: `R.reflex(count, mask, match, value)`, then `out l0 reflex` |
 | Highest bit first | `tx_lsb=False`, `rx_lsb=False` |
 | Bits closer than about 4 clocks | half-clock pins, `R.FRAC_HALF_IN`, and one `in` in a loop of its own as in [`examples/usb-mouse`](../examples/usb-mouse) |
@@ -103,7 +104,35 @@ loop:   waitev 0x02                     ; sleep until engine 1 has a word
 ```
 
 Assemble it with `braavos.byteasm.assemble`, write the words to address 0 and add `0x100` to the start command. [`demos/1-spec-to-wire`](../demos/1-spec-to-wire/README.md)
-does this for a bus with addresses, registers and check bits.
+is a whole sensor made that way, with addresses, registers and check bits.
+
+Good to know: `in` and `ld` set the zero flag like a calculation, so `in r2, CRC0` and then `bne bad` needs no comparison. `cmpi` and `andi` take 0 to 255. The bits of `waitev` stand
+at the end of [registers.md](registers.md). An event stays until its cause is gone: a queue has to be read, and the flag that `irq` sets is cleared with `out r7, E0_FLAGS` and bit 3 in r7.
+
+## When a message has check bits
+
+A checksum unit watches the bits of one engine. This one follows what engine 1 receives, 7 bits, x^7 + x^3 + 1, starting at 1111111:
+
+```python
+b.write(R.glob(R.CRC0), [R.crc_cfg(7, engine=1, rx=True),        # width, whose bits, received ones
+                         0x09, 0,                                # x^3 + 1, low and high half; the highest power is left out
+                         0x7F, 0])                               # the start value, low and high half
+```
+
+In the program `crcinit rx` loads the start value, and `in l0 crc` takes a bit into the word and into the checksum. Let the check bits go through `in l0 crc` too. Then the unit's VALUE (`CRC0 = 0x95` for the byte-engine) is
+0 if the message is good. To send, use the other unit with `rx=False`: `crcinit tx`, `out l0 tsr crc` for the data, `out l0 sum` for the check bits.
+
+## When a new message may break off an old one
+
+`undo rx` empties the queue of received words and forgets the bits of a word that has begun; it leaves the queue for sending alone. `crcinit rx` starts the checksum again. That is all it takes.
+
+If the bit itself tells whether it is data or the start of something new, look at the wire twice with `jmp pin l0` and store the bit afterwards. Point a second lane at the same pin
+with `"inv_in"`: while the wire is high, `in l0` stores a 1 and `in l1` a 0. [This receiver](../examples/unseen/mine.bit) does both.
+
+## Does this page work?
+
+We gave it, with the examples and without the Verilog, to an AI session that knew nothing of the chip, together with [a bus that it had never seen](../demos/1-spec-to-wire/SPEC.md). Its program was right at the first try.
+[What it wrote, and what it found missing here](../examples/unseen/README.md).
 
 ## What usually goes wrong
 

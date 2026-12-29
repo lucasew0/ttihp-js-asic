@@ -78,12 +78,12 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
 | op | name | arg | meaning |
 |---|---|---|---|
 | 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine), 11 late (data came for an OUT that had been waiting; asking clears it), 12 a received checksum bit was wrong | branch |
-| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; an edge that came before the WAIT does not count; `resync` restarts the tick: the instruction after it runs a whole tick later, or half a tick in half mode (4.5) |
 | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC; [0] with src 0: the next bit of the checksum instead of TSR | drive one bit time |
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC; [0] compare with the next bit of the checksum instead of storing | sample one bit into RSR, evaluate reflex table |
 | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
 | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
-| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP, 8 KEEP and 9 UNDO the message (a0 tx, a1 rx; section 6) |
+| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx: the bits and the count of a word that has begun), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP, 8 KEEP and 9 UNDO the message (a0 tx, a1 rx; section 6) |
 | 7 | (reserved, NOP) | | |
 
 ### 4.2 Line coding (zero-cycle stream modifiers)
@@ -165,7 +165,7 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 ## 6. Byte-engine
 
-16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle: 5 clocks for a
+16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N (LD and IN set Z and N too), multi-cycle: 5 clocks for a
 plain instruction. With fetch ahead on (GCTRL bit 11) a plain instruction takes about 1.3 clocks, a read 4 to 5, a write 2
 and a taken branch about 5. Two writes to a CRC unit's FEED can then come closer together than the 8 clocks that a byte
 needs, so wait or read its busy bit. An instruction that the host or the feeder overwrites while it
@@ -187,7 +187,7 @@ With HOLD the first two feeder channels treat **a message as something that happ
 ring) remember in KEPT where the last good message ended. After a good message the engine says `keep`, and KEPT moves past it. After a bad or a refused one
 it says `undo`: its queue is emptied and the channel goes back to KEPT, so a damaged message leaves nothing behind and a refused one is sent again,
 without the byte-engine. Words that were fetched ahead for the next message are no obstacle. A message must be shorter than the ring. DONE of
-channel 0 only says that the last word has left the memory; let the program raise IRQ after `keep`. Without HOLD, `undo` just empties the queues. Programs: `verify/undo/`.
+channel 0 only says that the last word has left the memory; let the program raise IRQ after `keep`. Without HOLD, `undo rx` empties the queue of received words and forgets the bits of a word that has begun, and `undo tx` does the same for sending; neither touches the other direction or a checksum. Programs: `verify/undo/`.
 The principle is old: AT&T's PROVE chip kept a channel's new state apart until its packet proved valid (Krishnakumar and others, IEEE
 Transactions on Communications 42(8), 1994).
 
@@ -207,8 +207,8 @@ Feeder, lookups, HOLD, guards, twins and fetch ahead are off after reset.
 | 8 | B cond, off8 | eq ne cs cc mi pl always |
 | 9 | JAL rd, addr9 | |
 | 10 | JR rs | |
-| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer |
-| 12 | CMPI rd, imm8 | flags only |
+| 11 | WAITEV mask8 | sleep while none of these is so ([bits](registers.md)): RX data (per engine), TX space, mailbox, reflex IRQ, timer |
+| 12 | CMPI rd, imm8 | flags only; imm8 is 0 to 255 |
 | 13 | ANDI rd, imm8 | |
 | 14 | SHI rd, imm | shift by constant |
 | 15 | HALT / NOP | |

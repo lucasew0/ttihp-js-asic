@@ -58,6 +58,11 @@ def glob(off):
     return CSR_BASE + off
 
 
+def crc_cfg(width, engine=0, rx=False, reflect=False, invert=False):
+    """CFG of a checksum unit that follows the bits an engine sends (or receives) with `crc` in the instruction"""
+    return (width - 1) | int(reflect) << 5 | 1 << 6 | engine << 7 | int(rx) << 9 | int(invert) << 12
+
+
 def shift_cfg(tx_bits=8, rx_bits=8, tx_lsb=True, rx_lsb=True, autopull=True, autopush=True):
     return ((tx_bits & 15) | ((rx_bits & 15) << 4) | (int(tx_lsb) << 8) | (int(rx_lsb) << 9)
             | (int(autopull) << 10) | (int(autopush) << 11))

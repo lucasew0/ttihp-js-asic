@@ -4,7 +4,7 @@ let wasm;
 const CSN = 1 << 6, SCK = 1 << 7, MOSI = 1 << 5;
 const eng = (e, off) => 0x8000 + 0x20 * e + off;
 const E = { START: 1, DIV: 3, SHIFT: 5, LANEIN0: 8, STATUS: 11, PC: 15 };
-const G = { CTRL: 0x8080, PINSEL: 0x8082, CRC0: 0x8090, CRC1: 0x80a0, MBOX: 0x80b0, MBOX_STAT: 0x80b1 };
+const G = { CTRL: 0x8080, PINSEL: 0x8082, CRC0: 0x8090, CRC1: 0x80a0, MBOX: 0x80b0, MBOX_STAT: 0x80b1, HOST_IRQ: 0x80b2 };
 const pinsel = (e, lane) => 0x10 | e << 2 | lane;
 
 class SpiHost {                                         // needs clocks(n, ui) and `miso`; five clocks are half a period
@@ -242,7 +242,7 @@ class End extends SpiHost {
   ticks() { return [0, 1, 2, 3].map(e => this.read(eng(e, E.DIV))); }                // clocks an eighth of a bit takes, wire by wire
 }
 
-const OPEN = 4, LOG = 1 << 16;
+const OPEN = 4, LOG = 1 << 16, DARK = 12000;                                          // a loss of power takes 0.2 ms
 class Link {
   constructor(firmware) {
     this.p = wasm._two_make();
@@ -256,7 +256,10 @@ class Link {
     this.ends = [new End(this, 0), new End(this, 1)];
     this.ends[1].load(firmware);
     this.ends[0].load(firmware);
-    this.sent = [[], []]; this.got = [[], []]; this.count = [0, 0];
+    this.sent = [[], []]; this.got = [[], []]; this.count = [0, 0]; this.firmware = firmware;
+    this.next = [0, 0]; this.seen = [0, 0]; this.gone = 0; this.right = true;                   // the judge's
+    this.said = [-1, -1];                       // messages up to this number may go down with a chip's power
+    this.fallen = -1; this.until = 0; this.told = true;
   }
   plug() {
     const pack = (l, n) => l.reduce((a, v, i) => (a | v << n * i) >>> 0, 0);
@@ -273,7 +276,14 @@ class Link {
   }
   // Both hosts: put a message of two words in if there is room, take out what has come. A message is its number, so every loss shows
   step(talking = true) {
+    if (this.fallen >= 0 && this.n >= this.until) {                                             // the power is back: its host loads it again
+      wasm._two_power(this.p, 0); this.run(5);
+      this.ends[this.fallen].load(this.firmware);
+      this.fallen = -1;
+    }
+    if (!this.told && this.fallen < 0 && this.ends[this.other].read(G.HOST_IRQ)) { this.told = true; this.said[this.other] = this.count[this.other]; }
     this.ends.forEach((end, i) => {
+      if (i === this.fallen) return;
       const stat = end.read(G.MBOX_STAT);
       if (talking && (stat & 7) <= 2) {
         const m = this.count[i]++, w = [m >> 16 & 0xffff, m & 0xffff];
@@ -283,6 +293,25 @@ class Link {
       for (let k = 0; k < 16 && end.read(G.MBOX_STAT) & 0x80; k++) this.got[1 - i].push(end.read(G.MBOX));
     });
   }
-  right() { return this.got.every((g, i) => g.every((w, k) => w === this.sent[i][k])); }     // got[i]: what end i has sent and the other one received
+  // One chip loses its power. What it has said and what is on its way to it may be lost, but nothing that the other host says after it was told
+  pull(i) {
+    this.other = 1 - i;
+    this.ends[this.other].write(G.HOST_IRQ, 0);
+    if (this.got[this.other].length % 2) this.got[this.other].pop();                            // half a message is none
+    this.judge();
+    wasm._two_power(this.p, 1 << i); this.ui[i] = CSN;
+    this.fallen = i; this.until = this.n + DARK; this.told = false; this.said[i] = this.count[i];
+  }
+  // got[i]: what end i has said and the other one received. The numbers must follow each other
+  judge() {
+    this.got.forEach((g, i) => {
+      for (; this.seen[i] + 1 < g.length; this.seen[i] += 2) {
+        const m = g[this.seen[i]] * 65536 + g[this.seen[i] + 1];
+        if (m > this.next[i] && m <= this.said[i]) this.gone += m - this.next[i]; else if (m !== this.next[i]) this.right = false;
+        this.next[i] = m + 1;
+      }
+    });
+    return this.right;
+  }
   drop() { wasm._two_drop(this.p); wasm._free?.(this.log); }
 }

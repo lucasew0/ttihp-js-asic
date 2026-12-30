@@ -3,7 +3,6 @@
     python demos/6-in-your-browser/run.py         needs Node and Verilator, 1 min"""
 
 import ast
-import glob
 import importlib.util
 import json
 import multiprocessing
@@ -44,7 +43,8 @@ def texts():
     """Every text in the project's Python files, whether it is a program or not, and the names that the byte-engine's programs use"""
     names = {n: v for n, v in vars(R).items() if type(v) is int}
     found = {open(os.path.join(HERE, "../1-spec-to-wire", f)).read() for f in ("loft.bit", "loft.byte")}
-    for f in sum((glob.glob(os.path.join(ROOT, d, "**/*.py"), recursive=True) for d in ("sw", "test", "verify", "demos")), []):
+    files = [os.path.join(at, f) for d in ("sw", "test", "verify", "demos") for at, _, fs in os.walk(os.path.join(ROOT, d)) for f in fs if f.endswith(".py")]
+    for f in (f for f in files if os.path.join("cores", "ip") not in f):                # not other people's, which verify/cores/fetch.sh brings
         found |= {n.value for n in ast.walk(ast.parse(open(f, encoding="utf-8").read())) if isinstance(n, ast.Constant) and isinstance(n.value, str) and "\n" in n.value}
     return [[t, {**names, "ADDRESS": 5}] for t in sorted(found)]
 
@@ -69,10 +69,10 @@ def one_visit(job):
 
 
 def talk(job):
-    """The page's Link.step, on the native simulation"""
-    turns, plugs = job
+    """The page's Link.step and Link.pull, on the native simulation"""
+    turns, plugs, pulls = job
     link = Link()
-    edges, sent, got, count, begin = [[], [], [], []], [[], []], [[], []], [0, 0], link.n
+    edges, sent, got, count, begin, falls = [[], [], [], []], [[], []], [[], []], [0, 0], link.n, []
     last = [link.sim.level]
 
     def tick(n):
@@ -86,8 +86,27 @@ def talk(job):
             last[0] = v
     link.tick = tick
 
+    ends, power = (link.a, link.b), dict(fallen=-1, until=0, told=True, other=0)
+
+    def pull(i):
+        ends[1 - i].write(R.glob(R.HOST_IRQ), 0)
+        del got[1 - i][len(got[1 - i]) & ~1:]
+        link.sim.off = 1 << i
+        falls.append((i, count[i]))
+        power.update(fallen=i, until=link.n + 12000, told=False, other=1 - i)
+
     def step(talking=True):
-        for i, end in enumerate((link.a, link.b)):
+        if power["fallen"] >= 0 and link.n >= power["until"]:
+            link.sim.off = 0
+            link.clocks(5)
+            ends[power["fallen"]].load(power["fallen"])
+            power["fallen"] = -1
+        if not power["told"] and power["fallen"] < 0 and ends[power["other"]].read(R.glob(R.HOST_IRQ)):
+            power["told"] = True
+            falls.append((power["other"], count[power["other"]]))
+        for i, end in enumerate(ends):
+            if i == power["fallen"]:
+                continue
             if (end.read(R.glob(R.MBOX_STAT)) & 7) <= 2 and talking:
                 w, count[i] = [count[i] >> 16 & 0xFFFF, count[i] & 0xFFFF], count[i] + 1
                 end.write(R.glob(R.MBOX), w[0])
@@ -97,20 +116,32 @@ def talk(job):
             while k < 16 and end.read(R.glob(R.MBOX_STAT)) & 0x80:
                 got[1 - i].append(end.read(R.glob(R.MBOX)))
                 k += 1
-    for net_a, net_b, rate, stuck in plugs:
+    for (net_a, net_b, rate, stuck), i in zip(plugs, pulls):
         link.plug(net_a, net_b)
         link.rates(rate)
         link.sim.stuck = stuck
+        if i >= 0:
+            pull(i)
         for _ in range(turns):
             step()
     link.plug(*GOOD[:2])
     link.rates(GOOD[2])
     link.sim.stuck = 0
-    for _ in range(2000):
-        if all(len(s) == len(g) for s, g in zip(sent, got)):
+    for _ in range(4000):
+        if power["told"] and power["fallen"] < 0 and all(s[-1:] == g[-1:] for s, g in zip(sent, got)):
             break
         step(False)
-    return [[s == g for s, g in zip(sent, got)], got, link.n - begin, edges]
+    gone, right = 0, True                               # what went down with the power is one piece for each fall, said before it
+    for i in (0, 1):
+        came = [a << 16 | b for a, b in zip(got[i][::2], got[i][1::2])]
+        holes = [(a + 1, b) for a, b in zip([-1, *came], came) if b != a + 1]
+        limits = [n for who, n in falls if who == i]
+        for a, b in holes:
+            while limits and limits[0] < b:             # that loss of power has cost nothing in this direction
+                limits.pop(0)
+            right &= bool(limits) and bool(limits.pop(0))
+        gone += sum(b - a for a, b in holes)
+    return [right, gone, got, link.n - begin, edges]
 
 
 def main():
@@ -128,7 +159,7 @@ def main():
         want.append([regs[n], []] if fine else None)
     same = [c for c in loft.MISTAKES.values() if set(c) <= {"bits", "code"}]
     planted = [[c.get("bits", loft.BITS), c.get("code", loft.BYTES)] for c in same]
-    cables = [[60, PLUGS]]
+    cables = [[60, PLUGS, [-1] * 4], [250, [GOOD, PLUGS[1], GOOD, GOOD], [-1, 0, -1, 1]]]
     jobs = dict(texts=programs, protocols=protocols, visits=visits, loft=[[[loft.BITS, loft.BYTES], requests], *[[p, requests[:60]] for p in planted]], cable=cables)
     Socket()                                            # compile once
     Link.make(None)
@@ -150,9 +181,9 @@ def main():
     r.line(sum(map(near, ours[1], page["visits"])), len(visits), "devices plugged in: every edge of the chip in the same half clock as in the native simulation")
     r.line(sum(a == b for a, b in zip(page["loft"][0], want)), len(want), "requests on the Loft bus: the answer, or the silence, that SPEC.md wants")
     r.line(sum(a != want[:60] for a in page["loft"][1:]), len(planted), "planted mistakes in the Loft programs are noticed by the page's judge")
-    a, b = ours[2][0], page["cable"][0]
-    r.line(int(a == b), 1, f"cable cut, grounded, slow and swapped: {sum(map(len, a[3])):,} edges of the wires and {sum(map(len, a[1])):,} words as in the native simulation")
-    r.line(sum(b[0]), 2, "directions in which every word arrived once and in order")
+    for a, b, text in zip(ours[2], page["cable"], ("cable cut, grounded, slow and swapped", "each chip once without power")):
+        r.line(int(a == b), 1, f"{text}: {sum(map(len, a[4])):,} edges of the wires and {sum(map(len, a[2])):,} words as in the native simulation")
+        r.line(int(b[0]), 1, "every message arrived once and in order" + (f", but for {b[1]} that went down with the power" if b[1] else ""))
     r.end()
 
 

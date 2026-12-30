@@ -6,7 +6,7 @@ number of states covers an endless talk. Only the program's own comparisons go t
 
   who      "ask": the messages come from the asking chip, in its questions, and the answers say what has arrived. "answer": the other way round
   pins     of the asking chip, of the answering chip. Any one may hear any other one: cables are pulled and plugged elsewhere
-  w, m     messages under way at most, numbers (the program: 8 and 32)
+  w, m     messages under way at most, numbers (the program: 4 and 32)
   patient  whoever gives up waiting has waited until nothing of that talk is on the way any more. The only thing taken for granted about time"""
 
 import argparse
@@ -116,6 +116,8 @@ class Model:
                     else:
                         rx, n = self.take(s.rx, says)
                         out.append(("asker hears", (p, q), self.ask(s._replace(rx=rx), p, n)))
+                    if not (s.tx if self.asks else any(x is not None for x in s.rx)):       # it has only just begun and does not listen yet
+                        out.append(("asker ignores", (p, q), self.ask(s, p, None)))
         for q in range(self.pins[1]):
             t = s
             if not self.asks:
@@ -136,12 +138,14 @@ class Model:
                     ends = [(lo, tx, s.rx, n) for n, tx in self.load(lo, tx, q)]
                 for lo, tx, rx, n in ends:
                     out.append(("answerer hears", (p, q), State(lo, tx, rx, deaf, s.answ[:q] + ((p, n),) + s.answ[q + 1:])))
+                if not (any(x is not None for x in s.rx) if self.asks else s.tx):
+                    out.append(("answerer ignores", (p, q), s._replace(ques=deaf, answ=s.answ[:q] + ((p, None),) + s.answ[q + 1:])))
         return out
 
 
     def situation(self, s, name, pins, t):
         """In words what the program meets in this step: every kind of thing that can happen to it"""
-        if name.startswith("host") or not pins:
+        if name.startswith("host") or "ignores" in name or not pins:
             return name
         i = len(pins) - 1 if name.startswith("answerer") else 0
         me, sends = pins[i], name.startswith("answerer") != self.asks

@@ -193,7 +193,7 @@ function drawLoft(a) {
 
 // ------------------------------------------------------------------------------------------- 3. two chips on a cable
 const STATES = { good: "good", long: "long and slow", cut: "cut", ground: "touches ground" };
-let link = null, running = false, wireState = ["good", "good", "good", "good"], order = [0, 1, 2, 3], ticks = [32, 32, 32, 32], frame = 0, began = 0, clocks0 = 0;
+let link = null, running = false, wireState = ["good", "good", "good", "good"], order = [0, 1, 2, 3], ticks = [32, 32, 32, 32], frame = 0, began = 0, clocks0 = 0, victim = 0;
 
 function applyWires() {
   if (!link) return;
@@ -228,7 +228,10 @@ function drawWires() {
   }
   if (!link) return;
   const arrived = link.got[0].length + link.got[1].length >> 1;
-  text($("arrived"), arrived.toLocaleString("en")); text($("lost"), link.right() ? "0" : "yes"); $("lost").className = link.right() ? "" : "bad";
+  text($("arrived"), arrived.toLocaleString("en")); const right = link.judge();
+  text($("lost"), right ? "0" : "yes"); $("lost").className = right ? "" : "bad"; text($("gone"), link.gone.toLocaleString("en"));
+  $("power").disabled = !running || !link.told;
+  text($("power"), link.fallen >= 0 ? "Without power" : link.told ? "Pull one chip's power" : "Finding each other again");
   text($("working"), wireState.filter(s => s === "good" || s === "long").length + " of 4");
   text($("time"), `${(link.n / 60000).toFixed(1)} ms`);
 }
@@ -244,7 +247,7 @@ function turn() {
 function toggle(on) {
   running = on;
   text($("run"), on ? "Pause" : "Go on");
-  if (!on) return;
+  if (!on) return drawWires();
   if (!link) { link = new Link(FIRMWARE.cable); applyWires(); }
   began = performance.now(); clocks0 = link.n;
   requestAnimationFrame(turn);
@@ -289,6 +292,7 @@ function start() {
   buildWires(); drawWires();
   $("run").addEventListener("click", () => toggle(!running));
   $("swap").addEventListener("click", () => { const r = new Random(`${performance.now()}`); for (let i = 3; i; i--) { const j = r.below(i + 1); [order[i], order[j]] = [order[j], order[i]]; } applyWires(); drawWires(); });
+  $("power").addEventListener("click", () => { link.pull(victim ^= 1); drawWires(); });
   $("mend").addEventListener("click", () => { wireState = wireState.map(() => "good"); applyWires(); drawWires(); });
   new IntersectionObserver(l => { if (running && !l.at(-1).isIntersecting) toggle(false); }).observe($("cable"));
   for (const id of ["lessonWave", "talkWave", "loftWave"]) resized.observe($(id));

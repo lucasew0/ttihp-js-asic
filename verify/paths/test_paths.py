@@ -62,8 +62,8 @@ def test_chips_keep_to_the_rules(what, seed):
         assert set(m) <= set(kinds) | {"not clear"}
 
 
-@pytest.mark.parametrize("text", ["st r0, [r3]", "cmpi r1, 8", "andi r3, 7"])
-def test_an_instruction_less(text):
-    """The first such instruction left out: the model objects"""
-    at = min(a for a, t in study.follow.places().items() if t == text)
+@pytest.mark.parametrize("text, n", [("st r0, [r3]", 1), ("cmpi r1, 4", 1), ("andi r3, 3", 0)])
+def test_an_instruction_less(text, n):
+    """Such an instruction left out (`n` of the same come before it): the model objects"""
+    at = sorted(a for a, t in study.follow.places().items() if t == text)[n]
     assert study.nop((at, 1))[1]

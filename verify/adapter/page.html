@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk to any device</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; color: #1b1f23; background: #fff }
+  textarea, input { font: 14px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid #8a9199; border-radius: 4px; background: inherit; color: inherit }
+  button { font: inherit; padding: .4rem 1rem; margin: .5rem .5rem .5rem 0; border: 1px solid #0b57a4; border-radius: 4px; background: #0b57a4; color: #fff }
+  button:disabled { background: #69727b; border-color: #69727b }
+  pre { font: 14px/1.5 ui-monospace, monospace; border: 1px solid #c3c9cf; border-radius: 4px; padding: .5rem; min-height: 8rem; max-height: 24rem; overflow: auto; margin: 0 }
+  label { display: block; margin-top: 1rem; font-weight: 600 }
+  @media (prefers-color-scheme: dark) { body { background: #14171a; color: #e6e8ea } }
+</style>
+</head>
+<body>
+<h1>Talk to any device</h1>
+<p>The chip speaks no protocol until this page sends it one. Paste a driver (made by <code>adapter.py</code>), connect, and the device's messages appear below.</p>
+<label for="driver">Driver</label>
+<textarea id="driver" rows="6" spellcheck="false"></textarea>
+<button id="connect">Connect</button><span id="state" role="status">Not connected</span>
+<label for="words">Say to the device (words in hex)</label>
+<input id="words" spellcheck="false" placeholder="1a2b 3c4d">
+<button id="say" disabled>Send</button>
+<label for="heard">Messages from the device</label>
+<pre id="heard" tabindex="0"></pre>
+<script>
+"use strict"
+// The driver: { load: [[address, value], ...], before: [...], word: address, after: [...], tag: address, peek: address, count: words in a message, part: words in a report }
+const $ = id => document.getElementById(id)
+let device, driver, parts = [], next = 0
+
+async function write(pairs, driverItself) {               // two writes fit into a report; an odd one is filled up with one that changes nothing
+  if (pairs.length % 2) pairs = [...pairs, driver.nothing]
+  for (let i = 0; i < pairs.length; i += 2)
+    await device[driverItself ? "sendFeatureReport" : "sendReport"](0, new Uint8Array(new Uint16Array([...pairs[i], ...pairs[i + 1]]).buffer))
+}
+
+function heard(data) {                      // up to three words, and which part of which message this is
+  const tag = data.getUint16(6, true), part = tag & 15, number = tag >> 4 & 0x7ff
+  if ((number - next & 0x7ff) >= 1024) return               // from before
+  if (part === 0) { parts = []; next = number }
+  if (number !== next || part * driver.part !== parts.length) return
+  for (let i = 0; i < driver.part; i++) parts.push(data.getUint16(2 * i, true).toString(16).padStart(4, "0"))
+  if (parts.length === driver.count) { $("heard").textContent += parts.join(" ") + "\n"; parts = [] }
+}
+
+$("connect").onclick = async () => {
+  try {
+    driver = JSON.parse($("driver").value)
+    if (!device) [device] = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x1209, productId: 2 }] })
+    if (!device) return
+    if (!device.opened) await device.open()
+    parts = []
+    await write([[driver.peek, 2 * driver.tag]], true)      // reports from before may still wait: begin far ahead of their numbers
+    next = ((await device.receiveFeatureReport(0)).getUint16(0, true) >> 4) + 512 & 0x7ff
+    await write(driver.load.map(([a, v]) => [a, a === driver.tag ? next << 4 : v]), true)
+    device.oninputreport = e => heard(e.data)
+    $("state").textContent = "Connected, the chip has its driver"
+    $("say").disabled = !driver.word
+  } catch (e) { $("state").textContent = "Failed: " + e.message }
+}
+
+$("say").onclick = async () => {
+  try {
+    $("state").textContent = "Sending"
+    const words = $("words").value.trim().split(/\s+/).map(x => parseInt(x, 16))
+    if (words.length > 4 || words.some(x => !(x >= 0 && x < 65536))) throw new Error("one to four words of up to four hex digits")
+    await write([...driver.before, ...words.map(w => [driver.word, w]), ...driver.after])
+    $("state").textContent = "Sent"
+  } catch (e) { $("state").textContent = "Failed: " + e.message }
+}
+</script>
+</body>
+</html>

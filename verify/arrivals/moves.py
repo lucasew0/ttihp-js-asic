@@ -70,8 +70,8 @@ async def old(h, payload):
     return True
 
 
-def trial(seed, i, movements=60, send=None, calm=False):
-    """-> (movements sent, received, thrown away by the computer, configured anew, what is wrong)"""
+def trial(seed, i, movements=60, send=None, calm=False, anew=0.04, rest=3000):
+    """-> (movements sent, received, thrown away by the computer, configured anew, what is wrong). `anew`: how often it is, `rest`: clocks between two movements at most"""
     r, h, side = random.Random(f"{seed}/{i}"), Host(), None
     side, send = Beside(h.b), send or fw.send_report
     given, got, state = [], [], dict(toggle=0, thrown=0, anew=0)
@@ -79,7 +79,7 @@ def trial(seed, i, movements=60, send=None, calm=False):
 
     async def hands():
         for k in range(1, movements + 1):
-            for _ in range(r.randrange(0, 3000)):
+            for _ in range(r.randrange(0, rest)):
                 await tick()
             while not await send(side.host, k.to_bytes(4, "little")):
                 pass
@@ -98,11 +98,11 @@ def trial(seed, i, movements=60, send=None, calm=False):
     idle = 0
     while idle < 5:
         what = r.random()
-        if not calm and what < 0.04:
+        if not calm and what < anew:
             before = len(given)
             configure()
             lost |= {before, before + 1, len(given), len(given) + 1}
-        elif what < 0.12:
+        elif what < anew + 0.08:
             assert h.read(descriptor(1, 18)) == fw.DEVICE_DESC
         ack = r.random() > 0.1
         p = h.in_(endpoint=1, ack=ack)

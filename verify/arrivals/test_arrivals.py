@@ -56,6 +56,13 @@ def test_keys_at_any_moment(i):
     assert not keys.trial("test", i, 8)[-1]
 
 
+def test_the_mouse_is_configured_again_and_again():
+    """The host's half of the repair. With fewer configurations its mistake doesn't show (found by another session of this project)"""
+    often = dict(movements=60, anew=0.35, rest=20000)
+    assert not any(moves.trial("test", i, **often)[-1] for i in range(2))
+    assert any(moves.trial("test", i, send=moves.old, **often)[-1] for i in range(2))
+
+
 def test_the_mouse_as_it_was(monkeypatch):
     """control"""
     new = "        st   r0, [r0+REPORT]        ; one that still waits"

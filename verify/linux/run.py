@@ -108,7 +108,7 @@ class Bridge:
                 data = b"" if inward else self.take(length)
                 if ep == 0:
                     status, got = self.control(head[40:48], data)
-                    self.reply(seq, status, got)
+                    self.reply(seq, status, got, None if inward else len(data))
                 else:
                     self.waiting.append((seq, ep, length))
                     self.opened = self.opened or time.time()

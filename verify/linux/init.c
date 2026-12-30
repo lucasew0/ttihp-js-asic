@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/hidraw.h>
 #include <linux/input.h>
 #include <linux/reboot.h>
 #include <net/if.h>
@@ -79,6 +80,38 @@ int main(void) {
         printf("BENCH typed %s", text);
     }
     show("/proc/bus/input/devices", "inputs");
+    printf("BENCH end\n");
+    sleep(1);
+    reboot(LINUX_REBOOT_CMD_POWER_OFF);
+#endif
+#ifdef SCRIPT                                           /* a program that talks through plain 8-byte reports: /dev/hidraw0 */
+    static const struct { char what; unsigned char data[8]; } script[] = {
+#include SCRIPT
+    };
+    int raw = -1;
+    for (int i = 0; i < 10 * SECONDS && raw < 0; i++) { usleep(100000); raw = open("/dev/hidraw0", O_RDWR); }
+    printf("BENCH hidraw %s\n", raw < 0 ? "FAILED" : "ok");
+    for (unsigned i = 0; i < sizeof script / sizeof *script; i++) {
+        unsigned char report[9] = {0};                  /* the first byte is the report's number: 0, there is only one */
+        struct pollfd in = {.fd = raw, .events = POLLIN};
+        memcpy(report + 1, script[i].data, 8);
+        if (script[i].what == 'w' && write(raw, report, 9) != 9) printf("BENCH write FAILED\n");
+        if (script[i].what == 'f' && ioctl(raw, HIDIOCSFEATURE(9), report) != 9) printf("BENCH feature FAILED\n");
+        if (script[i].what == 's') usleep(1000 * (report[1] | report[2] << 8));
+        if (script[i].what == 'p') {                    /* peek: a feature report */
+            int n = ioctl(raw, HIDIOCGFEATURE(9), report);
+            printf("BENCH peek %d", n);
+            for (int k = 1; k < 9; k++) printf("%s%02x", k == 1 ? " " : "", report[k]);
+            printf("\n");
+        }
+        for (int k = 0; script[i].what == 'r' && k < report[1]; k++) {
+            unsigned char got[64];
+            int n = poll(&in, 1, SECONDS * 1000) > 0 ? read(raw, got, sizeof got) : -1;
+            printf("BENCH report %d ", n);
+            for (int j = 0; j < n; j++) printf("%02x", got[j]);
+            printf("\n");
+        }
+    }
     printf("BENCH end\n");
     sleep(1);
     reboot(LINUX_REBOOT_CMD_POWER_OFF);

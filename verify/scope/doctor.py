@@ -9,7 +9,8 @@ from copper import R1, RD, RS
 from scope import CLOCK_NS, STEPS, TURN
 
 SLOW = [(4 * k + 3) / TURN for k in range(STEPS)]
-WORDS = "fine", "flat", "high too low", "low too high", "rises too slowly"
+WORDS = "fine", "flat", "high too low", "low too high", "rises too slowly", "rises slowly"
+LINE = 0.45, 0.75                       # part of the shortest pulse in which the wire rises to 90 %; what is measured can be 40 % off, so between them nothing is sure
 
 
 def mixed(wire, mean, slow):
@@ -72,8 +73,8 @@ class Doctor:
                 out |= dict(tau=self.tau(t, p.tick, low))
                 break
         # (a wire that hardly gets above the middle does not start the picture at its edge, so nothing can be said about how slowly it rises)
-        if out["tau"] is not None and high > 0.65 and 2.3 * out["tau"] > 0.6 * pulse:
-            return out | dict(word="rises too slowly")
+        if out["tau"] is not None and high > 0.65 and 2.3 * out["tau"] > LINE[0] * pulse:
+            return out | dict(word="rises too slowly" if 2.3 * out["tau"] > LINE[1] * pulse else "rises slowly")
         return out | dict(word="low too high" if low > 0.2 else "high too low" if high < 0.8 else "fine")
 
     def tau(self, t, tick, low, ends=None):

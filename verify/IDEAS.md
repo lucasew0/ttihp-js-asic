@@ -2115,7 +2115,7 @@ With the pause that `soon.py` works out: **0 wrong of 1,203 moments**. The few t
 
 **Not new:** worst-case execution time is a field of its own since the 1980s. New to us; no first claimed.
 
-## The chip sees the shape of the signal (Dec 30 2026): works in simulation, firmware and four cheap parts, 89-scope.patch
+## The chip sees the shape of the signal (Dec 30 2026): works in simulation, firmware and four cheap parts, 89-scope.patch and 89b-scope.patch
 
 **Idea.** A protocol chip sees zeros and ones. When a device doesn't answer, the reason is often in between: a pull-up resistor that is too weak, a device that runs on 1.8 V, two outputs that fight for a wire. People then fetch an oscilloscope. Here the chip is one. Files: `verify/scope/`.
 
@@ -2125,26 +2125,26 @@ With the pause that `soon.py` works out: **0 wrong of 1,203 moments**. The few t
 
 **It measures itself first.** At which voltage a pin changes is different for every chip, and so are the parts. Once for a board the chip holds the wire low, then high, then switches it to and fro, and so finds its own level, its hysteresis and how slowly the mixture follows.
 
-**The diagnosis** (`doctor.py`) is worked out on a computer from the pictures: how high, how low, how slowly it rises, and one of five words: fine, flat, high too low, low too high, rises too slowly.
+**The diagnosis** (`doctor.py`) is worked out on a computer from the pictures: how high, how low, how slowly it rises, and a word: fine, flat, high too low, low too high, rises slowly, rises too slowly.
 
 **The wire** (`copper.c`) is a model of the physics, run clock by clock beside the chip's Verilog: resistors 1 to 5 % off, capacitors 20 to 30 %, pin levels between 42 and 58 % of the supply, hysteresis up to 6 %, noise, 30 to 250 pF on the wire. The program knows none of these numbers.
 
-**Results.** Fresh made-up devices with made-up protocols (pulses of 1.5 to 12 µs) on made-up wiring, a new chip and board for every seven. The programs were frozen before this last round:
+**Results.** Fresh made-up devices with made-up protocols (pulses of 1.5 to 12 µs) on made-up wiring, a new chip and board for every seven. The programs were frozen before this last round, and the bench is the repaired one (with the first one it had been 140 of 140, which does not count):
 
 | | right word |
 |---|---|
-| 140 devices: good pull-up, good driver, pull-up too weak, nobody there, device of a lower voltage, somebody holds the wire down, somebody holds it up | 140 of 140 |
-| the same on the merged v0.1 | 28 of 28 |
-| control (one version earlier): pin levels not measured but taken for half the supply | 25 of 28, and voltages are up to 0.23 of the supply off |
-| control (one version earlier): the slow voltage gets no time to settle | 13 of 28 |
+| 140 devices: good pull-up, good driver, pull-up too weak, nobody there, device of a lower voltage, somebody holds the wire down, somebody holds it up | 138 of 140 |
+| the same on the merged v0.1 | 27 of 28 |
+| control: pin levels not measured but taken for half the supply | 28 of 28, and voltages up to 0.21 of the supply off |
+| control: the slow voltage gets no time to settle | 13 of 28 |
 
-Where the device drives both levels, the voltages are within 0.02 of the supply (half of them) and 0.07 (the worst). The time constant of a pull-up is right within 40 % for nine in ten.
+Where the device drives both levels, half of the voltages are within 0.01 to 0.02 of the supply and the worst one is 0.07 off.
 
-**Four mistakes on the way,** each found by looking at what did not fit, after 138 and 139 of 140 had already been right:
-- *An old edge taken for a new one.* `wait rise` compares with the last level that the engine has seen, and that was before it was stopped. A test of the chip's own parts said 471 ns where 202 was true. The engine now waits for low and then for high. **Worth knowing for every program that stops and starts an engine.**
-- *A noisy edge the other way* can look like a rise for one clock. The low level must now be seen twice.
-- *A rare low bit* is seen at some of the 47 steps and missed at others. The first version took the first step as the answer and once called a good wire bad; now the lowest one counts.
-- *A device of 1.8 V* at an input that changes at 58 % of the supply hardly starts the picture. Nothing is said about its rise any more.
+The three misses are the same one: a pull-up so weak (or a wire so long) that the voltage never gets to where an ordinary pin sees a 1. No edge starts a picture then, and the answer is "high too low". That is true for what the pin sees, but it is not the reason.
+
+**Near the line** (asked for by another reader of these results): 60 pull-ups with which the wire takes 0.3 to 1.0 of the shortest pulse to rise. What is measured can be 40 % off, so one word for each side was a guess there. Now everything between 0.45 and 0.75 is called "rises slowly". Of the 43 wires that really take 0.45 or more, 41 were called slow, one "fine" (at 0.55) and one "high too low". Of the 17 faster ones 10 were called fine, 6 "rises slowly" and one "high too low". "Rises too slowly" was never said below 0.49. 55 of 59 measurements are within -30 and +40 %, the worst is 73 % too long.
+
+**A mistake of our bench.** The first version of these notes warned that an engine which is stopped and started takes an old edge for a new one. That is wrong: the chip always compares a pin with the clock before. The true cause of one odd point in most pictures was the bench: while the host talked to the chip, the chip's clock went on for some 500 ticks and the simulated wire's did not. 41 of 54 pictures had such a point, 0 of 54 have it since the wire goes on, and the program is simple again.
 
 **Not new:** a comparator with a moving level and many repeated looks is how sampling oscilloscopes work, and FPGA hobbyists have built scopes from input pins and a pulsed output before; the big chips have it as "eye scan" in their fast receivers. New to us is that a chip that speaks any protocol can also say why the wire doesn't. We found nothing like it in the descriptions of the other contest entries (not all of their files were read). No first claimed, no code borrowed.
 

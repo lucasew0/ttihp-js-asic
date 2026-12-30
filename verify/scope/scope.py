@@ -41,9 +41,7 @@ CURVE = """
 .wrap
 """
 OWN = {"low": "set l0=0\n", "high": "set l0=1\n", "both": "set l0=1\nld x 255\na: jmp x-- a\nset l0=0\nld x 255\nb: jmp x-- b\n"}
-# (not `wait rise`: that compares with the last level the engine has seen, before it was stopped, and may see an edge that is long over)
-# The level before the edge must be seen twice, 8 clocks or more apart: a noisy edge the other way can look like one
-EDGES = dict(rise="wait low l1 [{n}]\nwait low l1\nwait high l1", fall="wait high l1 [{n}]\nwait high l1\nwait low l1", free="nop")
+EDGES = dict(rise="wait rise l1", fall="wait fall l1", free="nop")
 
 FIRMWARE = """
         b    main
@@ -153,6 +151,7 @@ class Picture:
 
 class Scope(Board):
     def __init__(self, wire, chip=CHIP, settle=1350):
+        self.w = None
         super().__init__(chip, TOP, uio_in=0, ena=1)
         self.w = wire
         self.code, self.names = image(settle)
@@ -163,9 +162,13 @@ class Scope(Board):
         self.write(R.glob(R.G_PINSEL + SLOW), [R.pinsel(3, 0)])
         self.write(R.eng(3, 0), [1])
 
-    def run(self, clocks):
-        self.w.run(self.sim, clocks, self.n * CLOCK_NS, LOOK, SENSE, SLOW)
-        self.n += clocks
+    def clock(self, n=1):
+        """The wire goes on whenever the chip does, also while the host talks"""
+        if self.w is None:
+            return super().clock(n)
+        self.sim.ui_in = self.spi | self.ui
+        self.w.run(self.sim, n, self.n * CLOCK_NS, LOOK, SENSE, SLOW)
+        self.n += n
 
     def curve(self, edge="rise", div=1, down=False, chip=None):
         """-> Picture, or None if there was no edge. `chip`: what the chip itself does with the wire, see OWN (engine 0)"""
@@ -178,14 +181,13 @@ class Scope(Board):
         self.write(R.glob(R.G_CTRL), 0x200)
         self.write(R.glob(R.G_CTRL), 0x400)              # from the beginning
         self.write(R.eng(1, 0), [0])
-        self.setup_engine(1, bitasm(CURVE.format(edge=EDGES[edge].format(n=min(7, 7 // div)))), div=div, shift=R.shift_cfg(rx_bits=0, rx_lsb=True),
+        self.setup_engine(1, bitasm(CURVE.format(edge=EDGES[edge])), div=div, shift=R.shift_cfg(rx_bits=0, rx_lsb=True),
                           lanein0=R.lane_in(R.uio(SENSE), R.uio(LOOK)))
         self.write(R.eng(1, R.E_PC), [0])
         self.write(self.names["EDGE"], [1, int(down)])
         self.write(R.glob(R.G_CTRL), 0x100)
-        self.sim.ui_in = self.spi
         while True:
-            self.run(20000)
+            self.clock(20000)
             if not self.read(R.glob(R.BE_STAT)) >> 9 & 1:
                 break
         if not self.read(self.names["EDGE"]):

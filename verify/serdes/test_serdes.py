@@ -60,6 +60,45 @@ def test_chip_streams_8b10b_on_the_wire(seed):
     assert max(len(r) for r in bits.replace("01", "0 1").replace("10", "1 0").split()) <= 5
 
 
+def every_case():
+    """A byte stream in which each of the 256 bytes is sent from both running disparities, in blocks, each starting after a comma (positive)."""
+    flip = next(b for b in range(256) if ref.enc_byte(b, 1)[1] == -1 and ref.enc_byte(b, -1)[1] == 1)
+    blocks, block, rd, seen = [], [], 1, set()
+    for want in (1, -1):
+        for b in range(256):
+            for x in ([flip] if rd != want else []) + [b]:
+                block.append(x)
+                seen.add((x, rd))
+                rd = ref.enc_byte(x, rd)[1]
+            if len(block) > 90:
+                blocks, block, rd = blocks + [block], [], 1
+    assert len(seen) == 512
+    return blocks + [block]
+
+
+def test_every_byte_from_both_disparities():
+    for block in every_case():
+        got, rd = serdes.encode_to_sram(block), 1
+        for b, sym in zip(block, got, strict=True):
+            want, rd = ref.enc_byte(b, rd)
+            assert sym == int(want, 2), (b, rd)
+
+
+def test_somebody_elses_codec_agrees():
+    """Ola Groettvik's encdec8b10b 1.0 from PyPI (MIT, not part of this repository; skipped when it is not installed). Its words have bit a last."""
+    other = pytest.importorskip("encdec8b10b").EncDec8B10B
+    for rd in (-1, 1):
+        for b in range(256):
+            sym, new = ref.enc_byte(b, rd)
+            assert other.enc_8b10b(b, int(rd > 0)) == (int(new > 0), int(sym[::-1], 2)), (b, rd)
+        assert other.enc_8b10b(0xBC, int(rd > 0), 1)[1] == int(ref.enc_comma(rd)[0][::-1], 2)
+    # and it reads the chip's own line, comma first
+    for block in every_case():
+        bits = serdes.stream_wire(block)
+        read = [other.dec_8b10b(int(bits[i:i + 10][::-1], 2)) for i in range(0, len(bits), 10)]
+        assert read == [(1, 0xBC)] + [(0, b) for b in block]
+
+
 def test_control_a_chip_that_does_not_track_disparity_is_caught():
     """The control, on the chip: with the flip bits left out of its tables the same program sends a wrong,
     unbalanced line. So the tests above can fail, and the disparity logic is what passes them."""

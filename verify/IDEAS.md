@@ -1798,14 +1798,16 @@ Limits: the `test/` SWD target model in simulation, single lost/doubled edges at
 | question | answer |
 |---|---|
 | the Python codec: round-trip of a stream with every byte three times; run length; digital sum | all right; runs <= 5; sum stays in a window of 6 (DC-balanced) |
-| chip byte-engine symbols vs the Python codec, every byte value at least once | identical (3 blocks of 120; not every byte at both disparities) |
+| chip byte-engine symbols vs the Python codec, every byte value at least once | identical, also for each of the 256 bytes from both disparities (512 cases) |
+| our codec and the chip's line vs somebody else's codec (encdec8b10b 1.0 by Ola Groettvik, PyPI, MIT; read first, not copied here) | 512 of 512 symbols and the comma the same; it reads the chip's line back to the bytes sent, 512 of 512 cases |
+| control: two entries of our table swapped | chip and our codec still agree, the outside codec does not (480 of 512) |
 | chip streamed out of uio5 vs what the Python codec would send | identical, bit for bit, over two random streams of 40 bytes; begins with the comma |
 | the wire's digital sum, and its longest run | window of 6; longest run 5 (the 8b/10b (0,4) guarantee) |
 | control, on the chip: the same program with the disparity bits left out of its tables | wrong line, digital sum runs away (window > 20): the balance is the disparity logic, not luck |
 
 **What it shows.** The chip emits a genuine SerDes physical-coding-sublayer stream, self-clocking and DC-balanced, with no dedicated hardware: ordinary bit- and byte-engines and a few tables. The wire equals the Python codec bit for bit. The control (disparity ignored) is badly unbalanced, so the running-disparity logic is doing the work.
 
-**Corrected Dec 29 2026.** The first text called the codec independent and said the chip would work with real 8b/10b silicon. Neither was shown: the chip's tables come from that codec, so an error in the transcribed tables would not show as a difference, and no other 8b/10b implementation has read this line. The first control was worked out in Python and never ran on the chip.
+**Corrected Dec 29 2026.** The first text called the codec independent and said the chip would work with real 8b/10b silicon. Neither was shown: the chip's tables come from that codec, so an error in the transcribed tables would not show as a difference. Since then an outside codec has confirmed the tables and read the chip's line (Dec 30); no real 8b/10b hardware has. The first control was worked out in Python and never ran on the chip.
 
 Limits: RTL simulation; 7.5 Mbit/s on an ordinary pin, far below PCIe, SATA or Gigabit Ethernet, so it is their code and not their link; one comma at the start and no other control symbols; build-then-stream (the symbols are built in SRAM then streamed, so a bounded block per run, not yet an endless live stream); the device-player engine is borrowed as the streamer while sending; the receiver (10b->8b, comma word-alignment, disparity check and recovery after a bit slip) is not built. No first claimed: 8b/10b is a 1983 standard and SerDes PCS blocks are everywhere; what is ours is doing it in this emulator's firmware.
 

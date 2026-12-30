@@ -1,9 +1,22 @@
 # Reports of the layout
 
-**The chip on this branch, commit `e091730`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52661520188)): layout, precheck, antenna, layout against netlist, and 27 of 27 tests on the gates passed.
-Slow corner at 60 MHz: 0.23 ns are left; at the outputs 2.53, 1.69 and 0.86 ns with the clock high for 45, 50 and 55 % of its period. Hold in the fast corner: 0.20 ns.
-With the real delays of that layout 80 of 81 tests passed ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52695389793): slow at 55 and 45 %, fast at 55 %). The one that did not, `test_always_late`
-at slow 45 %, found an edge on the half clock 0.48 ns beside its ideal place, where it allows 0.40. The rest of this page is about the commit before the repair.
+**The chip on this branch, commit `4cc7978`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52785334355)): layout, precheck, antenna, layout against netlist, and 27 of 27 tests on the gates passed.
+Its Verilog is that of `e091730`. The layout differs in two repairs and in how close the cells stand. GitHub's layouts at 60 MHz, what is left in ns:
+
+| | `1773146` | `e091730`, faults of the restart repaired | `4cc7978`, layout repaired too |
+|---|---|---|---|
+| inside the chip, slow corner | 0.50 | 0.23 | **0.77** |
+| outputs, slow corner, clock high for 45 / 50 / 55 / 60 % | 2.56 / 1.72 / 0.89 / 0.06 | 2.53 / 1.69 / 0.86 / 0.03 | **2.90 / 2.07 / 1.23 / 0.40** |
+| hold, fast corner | 0.06 | 0.20 | 0.16 |
+| the two clock edges at a pin, apart at worst | 0.62 | 0.88 | **0.12** |
+| highest clock, slow corner | 61.8 MHz | 60.8 MHz | **62.9 MHz** |
+
+- With the real delays of the layout 81 of 81 tests passed ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52830937049): slow at 55 and 45 %, fast at 55 %). `e091730` passed 80 ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52695389793)).
+- [`hold_twice.tcl`](../../hold_twice.tcl): the tool slows signals that arrive too early with delay cells of 0.6 ns. It had put them into the slowest paths as well, up to five in one. Now it leaves those paths alone.
+- [`odb_pin_buffers.py`](../../odb_pin_buffers.py) moves all flops of a pin's cell next to the pin, not two of three.
+- The cells stand at a density of 65 %, not 60 %. At 60 % the build hit GitHub's limit of six hours with one short left. The settings that we tried are on the branch `combined-undo-twins-margin-trials`.
+
+The rest of this page is about the commit before both repairs.
 
 **GitHub's build of commit `1773146`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52465921585)): the numbers are near the end of the log of its job "gds". Layout, precheck and viewer passed.
 Commits `d485dad` and `c1fb5f1` hold the same circuit: after synthesis their netlist is the same, line for line.

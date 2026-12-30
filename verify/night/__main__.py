@@ -35,22 +35,22 @@ KINDS = {
 }
 # The same tests on other chips: (folder with the Verilog, folder with the tests and the model). The half-clock chip has those pins off,
 # as model/ describes it. The combined chips have newer models, which know guards, feeder and undo; the learner stays off. flgtmodel is
-# combined-undo-twins before it got flops at the pins.
-CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "flgtmodel")}
+# combined-undo-twins before it got flops at the pins. margin is that chip with its restart faults repaired.
+CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "flgtmodel"), "margin": ("margin", "margin")}
 CHIPS = {c: v for c, v in CHIPS.items() if all(os.path.isdir(os.path.join(versions.ROOT, d)) for d in v if d)}
 SAME = ("chip", "engine", "lines", "memories", "writers", "mailboxes", "starts")
 KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}
-for c in ("twins", "flgt"):                              # these chips and their model are slower
-    if c in CHIPS:
-        KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130),
-                  f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130),
-                  f"{c}-mailboxes": ("fuzz -k test_mailboxes", 1, 30, 80), f"{c}-starts": ("fuzz -k test_start_stop", 1, 60, 100)}
-KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
-KINDS |= {f"{c}-programs": ("fuzz -k test_calculations", 2, 800, 110) for c in ("twins", "flgt") if c in CHIPS}
-KINDS |= {f"{c}-restart": ("fuzz -k test_restart", 2, 400, 60) for c in ("twins", "flgt") if c in CHIPS}
+NEW = [c for c in CHIPS if c != "half"]
+for c in NEW:                              # these chips and their model are slower
+    KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130),
+              f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130),
+              f"{c}-mailboxes": ("fuzz -k test_mailboxes", 1, 30, 80), f"{c}-starts": ("fuzz -k test_start_stop", 1, 60, 100)}
+KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in NEW}
+KINDS |= {f"{c}-programs": ("fuzz -k test_calculations", 2, 800, 110) for c in NEW}
+KINDS |= {f"{c}-restart": ("fuzz -k test_restart", 2, 400, 60) for c in NEW}
 # Every other batch is one of the longer tests, most of them on the newest chips
 ROUND = [k for other in [f"{c}-{k}" for k in (*SAME[1:], "programs", "restart") for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]
-often = [k for k in ("twins-parts", "flgt-chip", "chip", "flgt-parts", "twins-chip") if k in KINDS]
+often = [k for k in ("margin-parts", "flgt-chip", "chip", "twins-parts", "margin-chip", "flgt-parts", "twins-chip") if k in KINDS]
 ROUND = [often[i // 2 % len(often)] if k is None else k for i, k in enumerate(ROUND) if k is None or k in KINDS]
 SLOTS = [tuple(ROUND), ("gates", "dirty"), ()]       # (): the other versions
 if not versions.LIST:

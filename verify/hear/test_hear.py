@@ -76,3 +76,16 @@ def test_a_slow_listener_that_was_not_back_in_time():
     assert check(p, old).word == "refuted" and check(p, new).word == "proved"
     p.off, p.jitter = 0.03, 0.05 * p.pulse
     assert chip(p, old, random.Random(244), 6) and not chip(p, new, random.Random(244), 20)
+
+
+@pytest.mark.parametrize("i", range(12))
+def test_two_data_wires_fast(i):
+    """Below about 55 ns the second data wire was looked at too late. Now both are taken early, except where the first bits are out before the first
+    edge: those must be refused"""
+    p = Protocol("two wires", 16 * i + 6, (40, 46))
+    lesson = Lesson(p)
+    assert check(p, lesson).word == ("refuted" if p.first else "proved")
+    edge = f"wait {'rise' if p.take else 'fall'} l1"
+    assert (edge in lesson.lines) == bool(p.first)
+    lesson.lines = [edge if x.startswith("wait") else x for x in lesson.lines]
+    assert check(p, lesson).word == "refuted"                      # as it was before

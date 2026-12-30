@@ -433,7 +433,8 @@ class Singer(Board):
         """What the device puts on the wires for these messages, in clocks"""
         p, out, t = self.lesson.p, [], 100
         for bits in messages:
-            wave = [(t + max(0, round(x / CLOCK_NS)), v) for x, v in p.wave(bits, r)]
+            begin = r.random()                                          # it knows nothing of our clock
+            wave = [(t + max(0, math.ceil(x / CLOCK_NS + begin)), v) for x, v in p.wave(bits, r)]
             t = wave[-1][0] + round((3 * p.period / CLOCK_NS) + pause * 60e6)
             out += wave
         return out, t

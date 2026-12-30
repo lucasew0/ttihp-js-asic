@@ -1,13 +1,19 @@
 """Made-up devices speak, a phone is held to the chip, and what the phone's page is told is compared with what the device said.
 
   python3 phone.py SEED 0 40          the device speaks, then the phone comes
-  python3 phone.py SEED 0 40 busy     the device goes on speaking all the time while the phone reads again and again"""
+  python3 phone.py SEED 0 40 busy     the device goes on speaking all the time while the phone reads again and again
 
+Before that the listener is asked for its proof (hear/hear.py). A device that it can't promise to hear is refused, not played."""
+
+import os
 import random
 import sys
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../hear"))
 from nfctag import FIELD, LOAD, Tag  # isort: skip  (first: it sets the paths)
+from hear import check
 from lesson import Lesson
+from lib.board import CLOCK_NS
 from made_up import Protocol
 from reader import Reader, Wrong, url
 
@@ -33,10 +39,11 @@ class Table:
             self.tag.wire(self.plan.pop(0)[1])
 
     def say(self, n, start=None):
-        """The device says n messages -> them, and how many us it takes"""
+        """The device says n messages -> them, and how many us it takes. It knows nothing of our clock, so it begins anywhere between two ticks"""
         ms = [self.p.message(self.rnd) for _ in range(n)]
         plan, end = self.tag.device(ms, self.rnd)
-        self.plan += [(t + (start or self.tag.ns), v) for t, v in plan]
+        begin = (start or self.tag.ns) + self.rnd.uniform(0, CLOCK_NS)
+        self.plan += [(t + begin, v) for t, v in plan]
         return ms, end / 1000
 
     def shown(self):
@@ -80,8 +87,11 @@ def busy(seed, i, change=()):
 
 if __name__ == "__main__":
     seed, a, b = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    good, err, waits, news = 0, [], [], 0
+    good, refused, err, waits, news = 0, [], [], [], 0
     for i in range(a, b):
+        if check(*talker(seed, i)[:2], limit=10).word == "refuted":
+            refused.append(f"{talker(seed, i)[0].family} {talker(seed, i)[0].pulse:.0f} ns")
+            continue
         try:
             t, ok, n = (busy if "busy" in sys.argv else quiet)(seed, i)
         except Wrong as e:
@@ -93,4 +103,4 @@ if __name__ == "__main__":
         if t:
             err += t.phone.err
             waits += t.phone.waits
-    print(f"{good} of {b - a}; answers begin {min(err):.0f} to {max(err):.0f} ns after their moment, {min(waits)} to {max(waits)} bit times after the question; {news} messages")
+    print(f"{good} of {b - a - len(refused)}, refused {len(refused)} {refused}; answers begin {min(err):.0f} to {max(err):.0f} ns after their moment, {min(waits)} to {max(waits)} bit times after the question; {news} messages")

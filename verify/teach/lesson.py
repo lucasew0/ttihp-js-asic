@@ -186,8 +186,12 @@ class Lesson:
         return [".wrap_target", f"ld x {p.size - 1}", f"b: {edge} resync", "nop [3]", "in l0", "jmp x-- b", edge, ".wrap"], look / 5.5
 
     def rx_sync(self):
-        two = ["in l2"] if self.p.lanes == 3 else []
-        return [".wrap_target", f"wait {'rise' if self.p.take else 'fall'} l1", "in l0", *two, ".wrap"], 1
+        """The second data wire is looked at two to three clocks after the edge. If it may have changed by then, both wires are taken early, right after
+        the edge that changes them. A device that has its first bits out before the first edge can't be heard like that: it needs about 55 ns"""
+        two, edge = ["in l2"] if self.p.lanes == 3 else [], self.p.take
+        if two and not self.p.first and 0.89 * self.p.pulse + self.p.delay < 3.3 * CLOCK:
+            edge = 1 - edge
+        return [".wrap_target", f"wait {'rise' if edge else 'fall'} l1", "in l0", *two, ".wrap"], 1
 
     rx_sync2 = rx_sync
 

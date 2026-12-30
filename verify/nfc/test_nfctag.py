@@ -35,6 +35,13 @@ def test_a_device_speaks_and_the_phone_shows_it(i):
     assert right and all(0 <= x <= 400 for x in t.phone.err) and set(t.phone.waits) == {9}
 
 
+@pytest.mark.parametrize("i", [314, 447])
+def test_two_fast_data_wires(i):
+    """42 and 48 ns. Such devices were sometimes misheard, one bit on the second data wire, until the listener took both wires early"""
+    t, right, _ = phone.quiet("two wires", i)
+    assert right and t.p.family == "sync2" and phone.check(t.p, t.lesson).word == "proved"
+
+
 @pytest.mark.parametrize("i", (0,))
 def test_never_half_a_message(i):
     _, right, news = phone.busy("bz", i)

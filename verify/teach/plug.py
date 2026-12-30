@@ -1,6 +1,7 @@
 """A device is plugged into the chip. The chip and its host know nothing about it; what it is comes out of the wire."""
 
 import os
+import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,10 +37,10 @@ class Socket(Board):
         s.uio_in = 0xF0 | self.level[0] | self.level[1] << 1 | self.level[2] << 2
 
     def play(self, events, after=0.0):
-        """The device does this from now on; returns when it is over"""
-        t = self.ns + after
+        """The device does this from now on; returns when it is over. It knows nothing of our clock: it begins at any moment between two ticks"""
+        t = self.ns + after + vars(self).setdefault("chance", random.Random(0)).uniform(0, CLOCK_NS)
         self.plan = [(t + x, v) for x, v in events]
-        self.clock(int((after + (events[-1][0] if events else 0)) / CLOCK_NS) + 2)
+        self.clock(int((after + (events[-1][0] if events else 0)) / CLOCK_NS) + 3)
 
     def teach(self, words, rest):
         """A lesson, and then the wires as they rest in the protocol that was taught"""

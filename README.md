@@ -180,6 +180,8 @@ The speed is close to what is needed, so every change must be measured again. [R
 
 - Simulation only. No analog effects, no cable, ideal pull-ups. An [FPGA version](fpga/de10_lite) with two demos and a guide passes in simulation; nobody has run it on a board yet.
 - 32 instructions for each engine, 1 KB of memory for code and data together. A USB mouse with its tables fills 477 of the 512 words.
+- **A known fault:** if the host starts the byte-engine again on exactly the clock at which its program halts, the byte-engine says that it runs and does nothing; one clock earlier, a start with a reset is lost.
+  Stopping and starting it again helps. [Repaired in the next version](https://github.com/lucasew0/ttihp-js-asic/commit/e091730), which is not the one described here.
 - 10BASE-T is received with edges up to 8 ns early or late; the standard allows 13.5 ns. As a JTAG target the chip follows 500 kHz and fails at 600, as an SWD target 700 kHz and fails at 850.
 - Three of the 45 drawn protocols are not at full speed or complete: LPC runs at 3 MHz instead of 33, the DCF77 time signal 1,000 times too fast to save simulation time, and AC'97 lacks
   the codec's data line. 12 are only sent; the [list](docs/protocols.md) says which.

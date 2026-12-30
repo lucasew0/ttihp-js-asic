@@ -2039,3 +2039,34 @@ The proofs of ideas 59 and 65 hold again for the changed programs, and so do the
 - Not repaired: idea 58 and those that build on it (68, 72, 74). They should be safe if the device teaches them again when it is plugged in, as it is meant to; one that is only cut off and comes back without its lesson is misread there.
 
 **Not new:** forgetting a half message after silence is as old as Modbus RTU, which calls it a frame timeout. No first claimed. New here is only that we had not asked.
+
+## Any old monitor shows what an unknown device says (Dec 30 2026): works in simulation, firmware only, 87-screen.patch
+
+**Idea.** The chip listens to a device whose protocol it was taught and draws what it hears on a monitor with a VGA socket: the last seven messages, the newest one inverted at the bottom, 60 pictures a second. No computer, no display controller, no picture memory: a picture has 38 KB, the program and its data have 1 KB together. After sound (62) and a phone (83) this is the third way to see what the chip hears, and the only one that shows it live. Files: `verify/screen/`.
+
+![A picture as the strict monitor takes it from the pins](screen/picture.png)
+
+**How.** A picture of 640 x 480 points is 525 lines of 31.78 µs. One engine makes the two pulses that keep the monitor in step and wants one word for every 15 lines. One waits for the picture's beginning and shifts out the points of the letters. The byte-engine draws while the beam runs: as each strip of the letters goes out four times, it works out the next one from the device's words and a table of the 16 figures. The other two engines listen to the device and notice when it is silent (idea 86). 370 to 468 of 512 words, all four engines. The pins are those of the usual VGA board for Tiny Tapeout chips (Tiny VGA Pmod, on uio), the device is at ui0 to ui2.
+
+**Never half a message.** A message gets a place of its own while it comes in, and between two pictures the places are swapped. If more than one message comes within a picture (17 ms), only the last one is shown; nobody could read the others.
+
+**The monitor** (`screen/monitor.py`) is strict. It gets nothing but the changes of the pins: every line within 0.5 % of the standard and all of them alike, both pulses as long as they must be and on the same edge, exactly 525 lines, black outside the picture. Then it looks at the colours 25.175 million times a second by its own count. A reader compares every point of every letter with the drawn figures; one wrong point is a complaint.
+
+**Results** (Verilog, made-up devices of all seven kinds with pulses of 40 ns to 4 µs, about 8 pictures each, every picture read):
+
+| | |
+|---|---|
+| devices with pauses of 0.1 to 30 ms: every picture shows the last messages in order, the newest at most a picture late | 28 of 28 |
+| devices that never stop (20 to 60 µs between messages): whatever is shown was said, whole and in order | 28 of 28 |
+| broken off in the middle now and then, back after 3 ms | 28 of 28 |
+| noise on the device's wires: the picture stays in step | 28 of 28 |
+| messages of six words without a pause (longer than any made-up one) | 3 of 3 |
+| merged v0.1, all four | 28 of 28 (7 devices) |
+
+**Controls.** Lines 0.8 % too long, 510 lines instead of 525, a message written into the place that is being drawn, one wrong bit in the choice of a figure: all noticed.
+
+**Mistakes on the way.** The first version drew 256 points in every line. A device that never stopped cost so much time that single lines came late and points were missing, a few in a picture. Now the points are as wide as the messages allow, so short messages have large letters and less to draw, and words are handed over in pairs. The monitor also complained about our own drawing of the figures, where two looked alike.
+
+**Not new:** small terminals that show a serial line on a VGA monitor are common ([ASCII Video Terminal](https://geoffg.net/terminal.html), [chibiterm](https://hackaday.com/2016/05/13/chibiterm-is-a-tiny-low-cost-vga-terminal)), and many Tiny Tapeout chips draw on VGA with hardware made for it. New to us is that a protocol chip without any picture hardware does it by program beside listening to a protocol that it was taught. No first claimed, no code borrowed.
+
+**Limits.** Simulation, no real monitor. The timing is from the usual tables, not from the standard's text. The chip's pins need the resistors of such a board. Seven or eight words a message only with pauses between them; without any, the picture breaks up. A listener that counts time (NRZ, Manchester, asynchronous) takes the rest of a broken-off message for bits, so such a message may appear once with a wrong end. A stored bit that turns over can shift the picture until the chip is loaded again. Lessons come from a host here, not from the device.

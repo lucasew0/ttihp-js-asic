@@ -16,12 +16,14 @@ from lib.rtl import Rtl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "src")
+CELLS = os.path.join(HERE, "..", "gates", "cells.v")
 
 
-def pin(src, broken):
+def pin(src, broken, cells=False):
+    """`cells`: as the layout gets it, with the factory's own multiplexers and XOR"""
     with tempfile.TemporaryDirectory() as d:
         exe = os.path.join(d, "check")
-        subprocess.run(["iverilog", "-g2012", "-o", exe] + ["-DBROKEN"] * broken
+        subprocess.run(["iverilog", "-g2012", "-o", exe] + ["-DBROKEN"] * broken + ["-DSCL_sg13cmos5l_stdcell", CELLS] * cells
                        + [os.path.join(src, "braavos_halfedge.v"), os.path.join(HERE, "pin.v")], check=True)
         out = subprocess.run(["vvp", "-n", exe], capture_output=True, text=True, check=True).stdout
     errors, late = map(int, re.search(r"errors (\d+), late changes (\d+)", out).groups())
@@ -70,7 +72,8 @@ if __name__ == "__main__":
     p.add_argument("--src", default=SRC)
     p.add_argument("--old")
     a = p.parse_args()
-    jobs = [("a pin follows its lane, late ones by half a clock", pin, (a.src, False)), ("control: a late change is seen", pin, (a.src, True))]
+    jobs = [("a pin follows its lane, late ones by half a clock", pin, (a.src, False)), ("control: a late change is seen", pin, (a.src, True)),
+            ("the same, built from the factory's cells", pin, (a.src, False, True))]
     if a.old:
         jobs += [("switched off, the engine is the one it was", same_when_off, (a.old,)), ("control: switched on, it differs", loose, (a.old,))]
     sys.exit(0 if run_jobs(jobs) else 1)

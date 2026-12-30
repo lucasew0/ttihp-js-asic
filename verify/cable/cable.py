@@ -271,7 +271,7 @@ cut:    ld   r1, [r6+HB]                ; only the asking end's pin
 crc:    out  r3, CRCVAL
         ldi  r4, H
         ldi  r2, 3
-crc1:   ld   r1, [r4]
+crc1:   ld   r1, [r4]                   ; (the checksum unit needs 8 clocks a byte. With fetch ahead, idea 14, there would have to be a wait here)
         out  r1, FEED
         shri r1, 8
         addi r4, r4, 1
@@ -525,7 +525,7 @@ FLOOD = (("""        in   r1, BOXES
         in   r1, BOX
         st   r1, [r3+8]
 """, """        ld   r1, [r0+OUT]
-        st   r1, [r3+8]
+        st   r1, [r3+4]
         st   r1, [r3+8]
         addi r1, r1, 1
         st   r1, [r0+OUT]

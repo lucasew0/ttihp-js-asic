@@ -67,6 +67,22 @@ int main(void) {
     int n = sprintf(line, "0 %d 65538 1", s), fd = open("/sys/devices/platform/vhci_hcd.0/attach", O_WRONLY);   /* 1: low speed */
     printf("BENCH attach %s\n", write(fd, line, n) == n ? "ok" : "FAILED");
     close(fd);
+#ifdef TEXT                                             /* what somebody who types into this Linux's screen gets: lines of text */
+    int tty = open("/dev/tty1", O_RDONLY | O_NOCTTY);
+    struct pollfd key = {.fd = tty, .events = POLLIN};
+    printf("BENCH text %s\n", tty < 0 ? "FAILED" : "ok");
+    while (poll(&key, 1, SECONDS * 1000) > 0) {
+        char text[256];
+        int k = read(tty, text, sizeof text - 1);
+        if (k <= 0) break;
+        text[k] = 0;
+        printf("BENCH typed %s", text);
+    }
+    show("/proc/bus/input/devices", "inputs");
+    printf("BENCH end\n");
+    sleep(1);
+    reboot(LINUX_REBOOT_CMD_POWER_OFF);
+#endif
     int e = -1;
     for (int i = 0; i < SECONDS && e < 0; i++) { 
         sleep(1);

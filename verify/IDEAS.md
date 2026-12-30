@@ -2245,4 +2245,39 @@ Voltages read from the screen are at most 0.03 of the supply off (110 of them, w
 
 **Also repaired: the reader of 91.** Another run with fresh devices found a sound 2.2 V device that was called slow. Below 0.7 of the supply there is hardly any rise to measure, so the reader no longer names a rise time there. The chip and its program are unchanged.
 
+**Checked again by another thread of ours** with its own seeds and judge: 0 of 16 before, 64 of 64 after. It also found that the program feeds the checksum unit too fast if the chip fetches its instructions ahead (idea 14): 1 of 16 cables wrong. A chip with that idea needs a small wait there.
+
 **Limits.** Simulation only. A real chip without power also pulls its wires down through its protection diodes; here it lets go of them. Its host must load it again before it can say anything.
+
+## The chip as a USB keyboard that types what an unknown device says (Dec 30 2026), firmware only, 93-typist.patch
+
+**Idea.** Plug the chip into any computer, open any editor, and every message of a device with a protocol that nobody has heard of appears as a line of text: `096d`, Enter. No driver, no app, no serial program, also on a computer where one may not install anything. Bar code scanners do it like this ("keyboard wedge"). Joins 58 (the device's lesson makes the listener) and our low-speed USB mouse.
+
+**Built** (`verify/typist/`), no chip change, 512 words. All four engines: USB receiver, end-of-packet detector, USB sender, and the listener. It asks for a USB transceiver, as the mouse does.
+
+**The USB program is new, because the old one left no room.** Our mouse keeps every packet ready to send, already stuffed and with its checksum: 439 words for the smallest keyboard, without any listener. Now the descriptors are plain bytes. The engine stuffs by itself, and the checksum unit that checks what comes in makes the checksum of what goes out, while the receiver rests. USB, listener, queue and typing together need about 470 words, and the rest is a queue for 44 messages of one word or 11 of four. It also answers requests of any length as the standard says; the old program refused short ones.
+
+**Results in simulation**, with a computer that checks every packet and bit time and asks as Linux does:
+
+| | right |
+|---|---|
+| the device begins at any moment of the computer's questions (17 fresh devices, two messages 20 µs apart) | 4,667 of 4,667 moments |
+| pauses: every message is a line, in order | 14 of 14 devices, 164 lines |
+| it never stops: whole messages are left out, no line is wrong | 14 of 14, 363 lines |
+| pulled out in the middle of a message, back 2.5 ms later | 14 of 14 |
+| 3 ms of noise on its wires, then messages | 14 of 14 |
+| the first two on the merged v0.1 | 1,372 of 1,372 moments, 14 of 14 devices |
+| 28 situations with difficult computers (resets, lost and damaged packets, a clock 1.5 % off) | 28 of 28 |
+| **a real Linux kernel** (unchanged Ubuntu 6.8 in QEMU, its USB transfers carried out on the simulated wires): the lines that a program reads from its text console | 5 of 5 devices, 44 lines |
+
+Controls: without the part that notices a broken-off message, without letting go of a key before the same one comes again, and with a look at the device when an answer is due, the tests fail.
+
+**Speed.** One key each time the computer asks, about every 8 ms: a word of the device takes 32 to 64 ms, and 8 ms more for Enter. That is for messages now and then, not for a stream.
+
+**About a dozen mistakes of the program, nearly all of one kind.** The first version typed the first devices correctly and passed all 28 difficult computers. Then the device was made to begin at every moment of the computer's questions, one after the other (`moment.py`, the chip's state is kept and restored). USB wants an answer within 6.5 bit times and the receiver ready again within two, and a fast device brings four words in 2 µs. Each look at the device takes up to 4 µs, so the program now knows at each place whether there is time for one. The slowest answer is now 4.5 bit times.
+
+**A mistake of the bench.** The pause between two messages was counted from the last edge. A message that ends like the wire at rest is longer than that (88 had said so already).
+
+**Limits.** Simulation only, no real computer, no real transceiver. Hexadecimal digits come out right on American and German keyboards, not on French ones, where digits need Shift. It types into whatever window is open. After its messages the device must rest 20 µs, and a message that was broken off is noticed after 1 to 2 ms, by the computer's keep-alive. A host has to load program and lesson first.
+
+**What is known already.** Keyboard wedges are old, and so are small boards that turn a serial line into keys. Two other entries of this contest had a simulated USB device accepted by a Linux kernel before (we had the mouse). A protocol chip that types what a device with an unknown protocol says is new to us, but we don't claim to be the first.

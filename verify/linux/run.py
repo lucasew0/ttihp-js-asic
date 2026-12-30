@@ -30,8 +30,8 @@ SUBMIT, UNLINK, RET_SUBMIT, RET_UNLINK = 1, 2, 3, 4
 EPIPE, ECONNRESET, EPROTO = -32, -104, -71
 
 
-def image(folder, port, seconds):
-    """The initial RAM disk: one program and the modules."""
+def image(folder, port, seconds, *flags):
+    """The initial RAM disk: one program and the modules. `flags`: for the compiler"""
     root = os.path.join(folder, "root")
     os.makedirs(root)
     names = []
@@ -39,7 +39,7 @@ def image(folder, port, seconds):
         (packed,) = glob.glob(f"{KERNEL}/lib/modules/*/kernel/drivers/**/{m}.ko.zst", recursive=True)
         subprocess.run(["zstd", "-dq", packed, "-o", f"{root}/{m}.ko"], check=True)
         names.append(f'"/{m}.ko"')
-    subprocess.run(["gcc", "-static", "-O1", f"-DPORT={port}", f"-DSECONDS={seconds}", "-DMODULES=" + ",".join(names), os.path.join(HERE, "init.c"),
+    subprocess.run(["gcc", "-static", "-O1", f"-DPORT={port}", f"-DSECONDS={seconds}", "-DMODULES=" + ",".join(names), *flags, os.path.join(HERE, "init.c"),
                     "-o", f"{root}/init"], check=True)
     with open(f"{folder}/initrd", "wb") as f:
         subprocess.run(["cpio", "-o", "-H", "newc", "--quiet"], cwd=root, input="\n".join(sorted(os.listdir(root))).encode(), stdout=f, check=True)
@@ -126,11 +126,11 @@ class Bridge:
                 time.sleep(0.02)
 
 
-def linux(reports=(), seconds=20, talk=lambda *_: None, **clock):
+def linux(reports=(), seconds=20, talk=lambda *_: None, bridge=Bridge, flags=(), **clock):
     """Boots, plugs the chip in, moves the mouse. `clock`: how bad the computer's is. Returns (what the kernel and init printed, the control transfers)."""
     door = socket.create_server(("127.0.0.1", 0))
     with tempfile.TemporaryDirectory() as folder:
-        initrd = image(folder, door.getsockname()[1], seconds)
+        initrd = image(folder, door.getsockname()[1], seconds, *flags)
         (kernel,) = glob.glob(f"{KERNEL}/boot/vmlinuz-*")
         with open(f"{folder}/console", "w") as out:
             q = subprocess.Popen(["qemu-system-x86_64", "-nographic", "-no-reboot", "-m", "256", "-kernel", kernel, "-initrd", initrd,
@@ -139,13 +139,13 @@ def linux(reports=(), seconds=20, talk=lambda *_: None, **clock):
         try:
             door.settimeout(180)
             link, _ = door.accept()
-            bridge = Bridge(link, reports, talk, **clock)
-            bridge.serve()
+            port = bridge(link, reports, talk, **clock)
+            port.serve()
             q.wait(60)
         finally:
             q.kill()
             q.wait()
-        return open(f"{folder}/console", errors="replace").read(), bridge.log
+        return open(f"{folder}/console", errors="replace").read(), port.log
 
 
 def moves(text):

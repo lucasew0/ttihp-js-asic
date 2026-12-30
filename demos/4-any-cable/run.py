@@ -1,7 +1,7 @@
-"""Two chips on four wires that may be swapped, cut, shorted or pulled while they talk.
+"""Two chips on four wires that may be swapped, cut, shorted or pulled while they talk, or lose their power.
 
-    python demos/4-any-cable/run.py              30 cables that chance made up, and 6 with a chip that lacks one idea
-    python demos/4-any-cable/run.py --seed 99    30 others: any number gives new ones
+    python demos/4-any-cable/run.py              40 cables that chance made up, and 9 with a chip that lacks one idea
+    python demos/4-any-cable/run.py --seed 99    40 others: any number gives new ones
     python demos/4-any-cable/run.py --picture    draw wave.svg again
 
 The program is verify/cable/cable.py, the wires are verify/cable/cable.v, and study.py there draws the cables."""
@@ -19,6 +19,7 @@ from study import one  # noqa: E402
 
 WHAT = dict(plug="cables plugged in any order, some wires open, shorted, touching or slow",
             pull="cables pulled out and changed five or more times during the talk", cut="good cables of which one to three wires are cut for good")
+POWER = "cables on which a chip loses its power one to three times and comes back"
 
 
 def picture(path):
@@ -73,14 +74,19 @@ def main():
         return picture(os.path.join(HERE, "wave.svg"))
     Link.make(None)                                     # compiles once, before several processes want it
     r = Report(f"Any cable will do, seed {a.seed}, in simulation of the Verilog of two chips")
-    jobs = [(w, a.seed + i, None) for w in WHAT for i in range(a.count)] + [("cut", a.seed + i, "return") for i in range(6)]
+    jobs = [(w, a.seed + i, None) for w in WHAT for i in range(a.count)] + [("back", a.seed + i, None) for i in range(a.count)]
+    jobs += [("cut", a.seed + i, "return") for i in range(6)] + [("back", a.seed + i, "bell") for i in range(3)]
     with multiprocessing.Pool() as pool:
         rows = pool.map(one, jobs, chunksize=1)
-    control = rows[3 * a.count:]
+    back, control, deaf = rows[3 * a.count:4 * a.count], rows[4 * a.count:][:6], rows[4 * a.count + 6:]
     for w, text in WHAT.items():
         part = [x for x in rows[:3 * a.count] if x[0] == w]
         r.line(sum(x[2] for x in part), len(part), f"{text}: {sum(sum(x[3]['words']) for x in part):,} words, each once and in order")
+    falls = [x for row in back for x in row[3]["log"]]
+    r.line(sum(x[2] for x in back), len(back), f"{POWER} ({len(falls)} times in all): the other host is told, and all that is said after that arrives. "
+           f"At most {max(x['lost'] for x in falls)} words that were under way are gone")
     print(f"  control: a program that does not send a lost message again gets {sum(x[2] for x in control)} of {len(control)} cut cables right")
+    print(f"  control: a program that does not listen for a chip that has begun anew gets {sum(x[2] for x in deaf)} of {len(deaf)} right after a loss of power")
     r.end()
 
 

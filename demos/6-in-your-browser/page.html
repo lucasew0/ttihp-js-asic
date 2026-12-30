@@ -112,9 +112,9 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;p
 
 <section class="band" id="cable">
   <h2>Cut the cable while two chips talk</h2>
-  <p>Four wires, two chips, and neither knows how they are plugged. Every wire finds its own speed. Cut wires, ground them or swap them: as long as one still works, every message arrives once and in order.</p>
-  <div class="row"><button class="main" id="run" type="button">Start talking</button><button id="swap" type="button">Swap the plugs</button><button id="mend" type="button">Mend everything</button></div>
-  <dl><div><dt>Messages arrived</dt><dd id="arrived">0</dd></div><div><dt>Lost, doubled or out of order</dt><dd id="lost">0</dd></div><div><dt>Working wires</dt><dd id="working">0</dd></div><div><dt>Time on the chip</dt><dd id="time">0 ms</dd></div></dl>
+  <p>Four wires, two chips, and neither knows how they are plugged. Every wire finds its own speed. Cut wires, ground them or swap them: as long as one still works, every message arrives once and in order. Pull a chip's power, and its host has to load it again: the other chip notices and tells its host, and only messages that were on their way are gone.</p>
+  <div class="row"><button class="main" id="run" type="button">Start talking</button><button id="swap" type="button">Swap the plugs</button><button id="power" type="button" disabled>Pull one chip's power</button><button id="mend" type="button">Mend everything</button></div>
+  <dl><div><dt>Messages arrived</dt><dd id="arrived">0</dd></div><div><dt>Lost, doubled or out of order</dt><dd id="lost">0</dd></div><div><dt>Gone with the power</dt><dd id="gone">0</dd></div><div><dt>Working wires</dt><dd id="working">0</dd></div><div><dt>Time on the chip</dt><dd id="time">0 ms</dd></div></dl>
   <div class="wires" id="wires"></div>
   <span class="dev" hidden></span><span class="chip" hidden></span><span class="bad" hidden></span>
   <p class="note" id="slow"></p>

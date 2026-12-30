@@ -2,7 +2,7 @@
 or two, that leads exactly there; what a chip hears must have been said by the other one and must not be over by then. The first step without a
 rule stops the walk (`Objection`), long before a host might notice.
 
-The full size: four pins to an end, eight messages under way, 32 numbers; one model for each direction. What the model can not see (which pin of
+The full size: four pins to an end, four messages under way, 32 numbers; one model for each direction. What the model can not see (which pin of
 the other end was heard) it keeps open: it holds every state that fits."""
 
 import collections
@@ -18,7 +18,7 @@ from lib.sim import Sim  # noqa: E402
 from rules import DONE, WAITS, Model, Wrong  # noqa: E402
 
 MARKS = "served", "next", "late", "good", "send"
-SIZE, NUMBERS = 8, 32
+SIZE, NUMBERS = 4, 32
 
 
 class Objection(Exception):
@@ -38,7 +38,7 @@ class Direction:
                 return False
             if number is False:
                 return True
-            said = s.ques[pins[0]][0] if name == "answerer hears" else s.answ[pins[1]][1]
+            said = s.ques[pins[0]][0] if name.startswith("answerer") else s.answ[pins[1]][1]
             return said is number if None in (said, number) else (said + self.count - number) % NUMBERS == 0
         out = {}
         for s in self.states:
@@ -81,7 +81,7 @@ class Watched(Link):
         n, s = self.a.names, self.sim
         for i, m in enumerate(MARKS):
             setattr(s, f"mark{i}", n[m])
-        self.peek = [n[x] for x in ("BS", "HS", "RN", "H")] + list(range(n["TXS"], n["TXS"] + 24)) + list(range(n["RXS"], n["RXS"] + 24)) + [n["WIRES"] + 8 * e + i for i in (0, 5, 6) for e in range(4)]
+        self.peek = [n[x] for x in ("BS", "HS", "RN", "H")] + list(range(n["TXS"], n["TXS"] + 12)) + list(range(n["RXS"], n["RXS"] + 12)) + [n["WIRES"] + 8 * e + i for i in (0, 5, 6) for e in range(4)] + [n["NEW"]]
         self.ways = Direction("ask"), Direction("answer")
         self.serves, self.events = 0, {"a": [], "b": []}
         self.last = {x: self.memory(x) for x in "ab"}
@@ -114,8 +114,11 @@ class Watched(Link):
             raise Objection(f"clock {self.n}, chip {chip}: there is no wire {pin}")
         pin = int(pin)
         if name in ("late", "good", "send"):
-            h = self.memory(chip)[3] if name == "good" else None
-            self.events[chip].append((name, h))
+            now = self.memory(chip)
+            h = now[3] if name == "good" else None
+            if h is not None and h & 63 == 1 and not now[-1]:
+                raise Objection(f"clock {self.n}, chip {chip}: begins anew")
+            self.events[chip].append((name, h if name != "good" or not now[-1] else h | 0x10000))
             return
         before, now = self.last[chip], self.memory(chip)
         self.last[chip] = now
@@ -133,17 +136,17 @@ class Watched(Link):
                             for d in self.ways:
                                 d.go("asks", pin)
                     elif what == "good":
-                        there = h >> 14
+                        there, new = h >> 14 & 3, h >> 16
                         if chip == "a" and there != pin:
                             raise Objection(f"pin {pin} takes an answer for pin {there}")
                         says = h & 31 if h & 32 else None, h >> 6 & 31 if h >> 11 & 1 else None           # a message, what has arrived
                         for d in self.ways:
-                            d.go(who + " hears", pin if chip == "a" else (there, pin), says[0 if d is gets else 1])
+                            d.go(who + (" ignores" if new else " hears"), pin if chip == "a" else (there, pin), says[0 if d is gets else 1])
             else:
                 if now[1] != before[1]:                         # a new message from the host: remember it
-                    place = 4 + before[1] % 8
+                    place = 4 + before[1] % SIZE
                     sends.go("host gives")
-                    sends.data[len(sends.data)] = now[place + 8], now[place + 16]
+                    sends.data[len(sends.data)] = now[place + 4], now[place + 8]
                 if now[2] != before[2]:
                     gets.go("host takes")
                     gets.count += 1
@@ -157,7 +160,7 @@ class Watched(Link):
 
     def speed(self, chip, pin, now):
         """The rules of `speeds.py`"""
-        div, says, ceil = getattr(self.sim, "div_" + chip) >> 8 * pin & 255, now[56 + pin] >> 12 & 3, now[60 + pin]
+        div, says, ceil = getattr(self.sim, "div_" + chip) >> 8 * pin & 255, now[32 + pin] >> 12 & 3, now[36 + pin]
         if div not in (1, 2, 4, 8, 16, 32):
             raise Objection(f"speed {div}")
         if chip == "a" and (says == 1 and ceil >= div or says == 2 and ceil != 2 * div):
@@ -166,32 +169,32 @@ class Watched(Link):
     def compare(self, chip, sends, gets, now):
         """The chip's memory against every state"""
         bs, hs, rn = now[:3]
-        txs, rxs, slots = now[4:28], now[28:52], now[52:56]
+        txs, rxs, slots = now[4:16], now[16:28], now[28:32]
         at = self.a.names["TXS"]
         c = sends.count
 
         def tx(s):
             if (s.lo + c - bs) % NUMBERS or (s.lo + len(s.tx) + c - hs) % NUMBERS:
                 return False
-            want, pins = [0] * 8, [0] * 4
+            want, pins = [0] * SIZE, [0] * 4
             for i, x in enumerate(s.tx):
                 n = s.lo + c + i
                 if x != DONE:
-                    want[n % 8] = n % NUMBERS | (0x100 if x == WAITS else 0x200)
-                    if (txs[n % 8 + 8], txs[n % 8 + 16]) != sends.data[n]:
+                    want[n % SIZE] = n % NUMBERS | 0x20 | (0x100 if x == WAITS else 0x200)
+                    if (txs[n % SIZE + 4], txs[n % SIZE + 8]) != sends.data[n]:
                         return False
                     if x != WAITS:
-                        pins[x] = at + n % 8
-            return txs[:8] == want and slots == pins
+                        pins[x] = at + n % SIZE
+            return txs[:4] == want and slots == pins
         sends.must(tx, "its messages to send are not where a rule would have them")
         c2 = gets.count
 
         def rx(s):
             for i, n in enumerate(s.rx):
-                k = (c2 + i) % 8
-                if (n is not None) != rxs[k] or n is not None and (rxs[k + 8], rxs[k + 16]) != gets.data[n + c2]:
+                k = (c2 + i) % SIZE
+                if (n is not None) != (rxs[k] > 0) or n is not None and (rxs[k + 4], rxs[k + 8]) != gets.data[n + c2]:
                     return False
-            return c2 % NUMBERS == rn
+            return c2 % NUMBERS == rn % NUMBERS
         gets.must(rx, "the messages that have arrived are not where a rule would have them")
 
 

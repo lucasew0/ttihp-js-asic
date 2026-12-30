@@ -21,7 +21,7 @@ from braavos.bitasm import assemble  # noqa: E402
 OUT = os.path.join(WORK, "browser")
 CABLE = os.path.join(HERE, "../../verify/cable/cable.v")
 PARTS = "page.html", "rules.js", "chip.js", "page.js"
-EXPORTS = "one_make one_drop one_edge two_make two_drop two_wires two_run two_out malloc free".split()
+EXPORTS = "one_make one_drop one_edge two_make two_drop two_wires two_power two_run two_out malloc free".split()
 
 
 def run(*a, **k):

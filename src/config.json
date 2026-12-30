@@ -16,6 +16,9 @@
   "//": "65 instead of 60: of six densities tried on GitHub's runner it needs the least wire. At 60 the build of this chip hit the six-hour limit.",
   "PL_TARGET_DENSITY_PCT": 65,
 
+  "//": "PL_WIRE_LENGTH_COEF - 0.2 instead of 0.25: of fourteen settings tried on GitHub's runner this has by far the fewest wires over the limit, 683.",
+  "PL_WIRE_LENGTH_COEF": 0.2,
+
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 16.667ns == 60MHz.",
   "CLOCK_PERIOD": 16.667,

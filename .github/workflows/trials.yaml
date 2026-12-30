@@ -18,14 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: d60, set: '{}' }
-          - { name: d57, set: '{"PL_TARGET_DENSITY_PCT": 57}' }
-          - { name: d63, set: '{"PL_TARGET_DENSITY_PCT": 63}' }
-          - { name: d65, set: '{"PL_TARGET_DENSITY_PCT": 65}' }
-          - { name: d68, set: '{"PL_TARGET_DENSITY_PCT": 68}' }
-          - { name: d72, set: '{"PL_TARGET_DENSITY_PCT": 72}' }
-          - { name: d60-coef15, set: '{"PL_WIRE_LENGTH_COEF": 0.15}' }
-          - { name: d60-hold10, set: '{"PL_RESIZER_HOLD_SLACK_MARGIN": 0.1}' }
+          - { name: d64, set: '{"PL_TARGET_DENSITY_PCT": 64}' }
+          - { name: d66, set: '{"PL_TARGET_DENSITY_PCT": 66}' }
+          - { name: d65-coef20, set: '{"PL_TARGET_DENSITY_PCT": 65, "PL_WIRE_LENGTH_COEF": 0.2}' }
+          - { name: d65-coef30, set: '{"PL_TARGET_DENSITY_PCT": 65, "PL_WIRE_LENGTH_COEF": 0.3}' }
+          - { name: d65-hold15, set: '{"PL_TARGET_DENSITY_PCT": 65, "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15}' }
+          - { name: d65-wire-only, set: '{"PL_TARGET_DENSITY_PCT": 65, "PL_ROUTABILITY_DRIVEN": false}' }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7

@@ -220,10 +220,12 @@ tone:   ld   r1, [r3]
         shri r5, 8
         ldi  r4, 4
         ldi  r3, 16
+        b    put
+spare:  jal  r6, ear                    ; (the queue is full, so there is time for the longer question)
 put:    jal  r6, poll
         in   r1, STATUS0
         andi r1, 0x40
-        bne  put
+        bne  spare
         li   r2, 0xFFFF
         cmpi r5, 16
         bcc  full
@@ -243,7 +245,6 @@ full:   out  r2, TX0
         st   r1, [r0+COUNT]
         bne  sample
 ; the next tones: 0 the beginning, then the bytes, then the end
-        jal  r6, ear
         ld   r1, [r0+CHUNKS]
         addi r1, r1, -1
         st   r1, [r0+CHUNKS]
@@ -346,7 +347,7 @@ heard:
         in   r1, RX1
         st   r1, [r2]
 {again}none:   jr   r6
-; the same, and is something unfinished? (While the sound is made this is asked only between two tones, there is no time for more)
+; the same, and is something unfinished? (While the sound is made this is asked only when its queue is full, or there would be no time)
 ear:    in   r1, STATUS1
         andi r1, 0x20
         bne  heard

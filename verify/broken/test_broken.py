@@ -17,6 +17,13 @@ def test_after_the_accident_every_message_is_right_again(kind):
         assert all(right), (p.name, p.family, right)
 
 
+def test_also_while_the_chip_sings():
+    """The device is back after 3 ms, in the middle of the song. The control asks only between two songs"""
+    assert all(all(cut("sing", "song", i, song=0.1)[1]) for i in range(3, 7))
+    seldom = dict(sing=[("spare:  jal  r6, ear ", "spare:  jal  r6, poll ")])
+    assert sum(not all(cut("sing", "song", i, seldom, song=0.1)[1]) for i in range(3, 7)) >= 2
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_without_the_repair_some_are_never_understood_again(kind):
     assert sum(not any(cut(kind, "back", i, BEFORE)[1]) for i in range(7)) >= 2

@@ -1,7 +1,7 @@
 """A device is pulled out in the middle of a message, or starts anew. Is it understood again when it comes back? And does the watcher for silence
 (teach/silence.py) that sees to it do any harm to a device that nobody pulls out?
 
-  python broken/broken.py cut shout|nfc|sing SEED 0 40 [before]    one message is broken off anywhere, five whole ones follow
+  python broken/broken.py cut shout|nfc|sing SEED 0 40 [before] [song 0.1]    one message is broken off anywhere, five whole ones follow
   python broken/broken.py whole shout|nfc|sing SEED 0 20 [hasty]   whole messages with pauses of any length between them
 
 `before`: the program without the repair. `hasty`: asks first for silence and then for something unfinished; then the first bit of a new message, which
@@ -22,7 +22,7 @@ from sing import Singer as Song  # noqa: E402
 from lib.board import CLOCK_NS  # noqa: E402
 
 BEFORE = dict(nfc=[("        beq  hush\n", "        beq  none\n")], shout=[("        beq  hush\n", "        beq  feed\n")],
-              sing=[("        bne  heard\n        in   r1, BITS1 ", "        bne  heard\n        b    none\n        in   r1, BITS1 ")])
+              sing=[("        bne  heard\n        in   r1, BITS1 ", "        bne  heard\n        b    none ")])
 QUIET = "        in   r1, LANES2                         ; and silence (teach/silence.py; asked second, or the first bit of a new one would be taken for old)\n"
 SUNG = QUIET[8:].replace("                         ;", "                 ;")
 HASTY = dict(nfc=[("hush:   in   r1, BITS1 ", "hush:   in   r1, LANES2\n        beq  none\n        in   r1, BITS1 "),
@@ -30,7 +30,7 @@ HASTY = dict(nfc=[("hush:   in   r1, BITS1 ", "hush:   in   r1, LANES2\n        
              shout=[("hush:   in   r1, BITS1 ", "hush:   in   r1, LANES2\n        beq  feed\n        in   r1, BITS1 "),
                     (QUIET + "        beq  feed\n", "")],
              sing=[("        bne  heard\n        in   r1, BITS1 ", "        bne  heard\n        in   r1, LANES2\n        beq  none\n        in   r1, BITS1 "),
-                   ("part:   " + SUNG + "        beq  none\n", "part:   nop\n")])
+                   ("part:   " + SUNG + "        beq  none\n", "part:\n")])
 
 
 class Bench:
@@ -83,10 +83,12 @@ class Bench:
         self.play(w[:k] + [(w[k][0], self.p.rest)])
 
 
-def cut(kind, seed, i, change=None, pause=3e-3, **k):
-    """Which of the five messages after the accident are right?"""
+def cut(kind, seed, i, change=None, pause=3e-3, song=0, **k):
+    """Which of the five messages after the accident are right? `song`: the singing chip has been at it for so many seconds"""
     t = Bench(kind, seed, i, change, **k)
-    assert kind == "sing" or t.message(), "not even before"       # (a song would begin)
+    if song or kind != "sing":
+        assert t.message(), "not even before"
+    t.idle(int(song * 60e6))
     t.cut()
     t.idle(int(pause * 60e6))
     return t.p, [t.message() for _ in range(5)]
@@ -103,11 +105,12 @@ def whole(kind, seed, i, change=None, messages=60, shortest=(40, 400), **k):
 
 if __name__ == "__main__":
     what, kind, seed, a, b = *sys.argv[1:4], int(sys.argv[4]), int(sys.argv[5])
+    song = float(sys.argv[sys.argv.index("song") + 1]) if "song" in sys.argv else 0
     change = BEFORE if "before" in sys.argv else HASTY if "hasty" in sys.argv else None
     if what == "cut":
         out = Counter()
         for i in range(a, b):
-            p, right = cut(kind, seed, i, change)
+            p, right = cut(kind, seed, i, change, song=song)
             out[p.family, "".join("x."[x] for x in right)] += 1
         good = sum(n for (_, x), n in out.items() if x == ".....")
         print(kind, f"understood from the first message on: {good} of {b - a}, never again: {sum(n for (_, x), n in out.items() if x == 'xxxxx')}",

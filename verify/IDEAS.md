@@ -1076,7 +1076,7 @@ It is sampling, not a proof: "never" means not within 60 messages, and only one 
 **Idea.** Every protocol says which wire goes where, how fast it runs and what a good wire is. Between two chips whose protocols are programs nobody has to say that. Plug up to four wires in, in any order. One may be broken, one may lie on ground, two may touch, one may be long and slow. The chips find out by themselves,
 run each wire as fast as that wire can take, and when somebody pulls one in the middle of a message, nothing is lost.
 
-**Built** (`verify/cable/`), no chip change, 511 of 512 words. Every pin has a bit-engine of its own, and every wire is a small link by itself: one end asks, the other replies, so it does not matter which pin meets which, and one wire is enough for both directions. A frame is 64 bits: header, two words, CRC-16. A wire
+**Built** (`verify/cable/`), no chip change, 511 of 512 words. (Later, idea 92: this first version did not notice when one of the chips lost its power and came back. The repaired one in the same place does, with half as many messages under way and a fifth less speed than in the table below.) Every pin has a bit-engine of its own, and every wire is a small link by itself: one end asks, the other replies, so it does not matter which pin meets which, and one wire is enough for both directions. A frame is 64 bits: header, two words, CRC-16. A wire
 starts at 0.23 Mbit/s and doubles its speed after eight good answers, up to 7.5; if it loses more than about one in nine it goes back. The byte-engine deals the host's messages out to the wires that answer, takes a message back from a wire that doesn't and gives it to another, and puts everything in order at the other end. A
 dead wire is asked again about every 2 to 3 ms, and only if it is quiet and high, so a pin that touches a busy one stays silent.
 
@@ -2168,7 +2168,7 @@ The true cause was the bench. It has two hands: one moves the wires, the other i
 
 Neither is a mistake by itself. The watcher finds two toy benches with the mistake and leaves a good one alone.
 
-**Result.** 51 test files, 293,000 times the host talked, 56 places listed and read by hand. None has the mistake of the oscilloscope: the host talks before the test begins, after it is over, or in a pause that the bench chose, and the benches in which it talks in the middle let the world go on. (Correction, found by a teammate's AI: the last part was believed, not checked. The watcher trusts every bench that has a hook for each clock, a recorder or a clock of its own, whatever the hook does. So the result holds only for benches without one. A stricter version is being tried.)
+**Result.** 51 test files, 293,000 times the host talked, 56 places listed and read by hand. None has the mistake of the oscilloscope: the host talks before the test begins, after it is over, or in a pause that the bench chose, and the benches in which it talks in the middle let the world go on. (Correction, found by a teammate's AI: the last part was believed, not checked. The watcher trusts every bench that has a hook for each clock, a recorder or a clock of its own, whatever the hook does. So the result holds only for benches without one. A stricter version, run over 39 test files, listed 44 more places. All were read: no second mistake.)
 
 **The other question: does an answer hang on how fast the host is?** `HOST=23` makes it almost five times slower. 23 test files were run that way. Tests failed in five of them:
 
@@ -2213,3 +2213,36 @@ Voltages read from the screen are at most 0.03 of the supply off (110 of them, w
 **Limits.** No real board and no real monitor were tried. A picture needs about 750 rising edges, so a wire with one message every millisecond gives one or two pictures a second, and a wire without any edge is shown as a line after 8 ms at a time. What happens once is not seen, and neither is ringing or anything faster than about 0.2 µs, because of the resistors at the pin. If the pin changes far from half the supply (at 0.35 or 0.65), no dashed lines appear and other resistors are needed.
 
 **What is known already.** Oscilloscopes with a VGA picture are a favourite project for FPGA boards, with a converter chip and a picture memory. Measuring with an input pin and a moving level is old too. A protocol chip that does both by program alone is new to us, but we don't claim to be the first.
+
+## One of two chips loses its power and comes back (Dec 30 2026): a real fault in ANY CABLE found and repaired, 92-again.patch
+
+**Question.** Five of our programs need two chips that work together. 90 found by luck that one of them never got going if the second chip was switched on later. So now for all of them: one end loses its power in the middle, comes back after 10 µs to 20 ms and is loaded again by its host. The other end still remembers the old conversation.
+
+| program | what happens |
+|---|---|
+| 81, the same moment | both beat together again and count the same beat, 10 of 10 (at most 24 ns apart) |
+| 70, two protocols on one wire | the one that comes back waits quietly, 8 of 8, whether the other one talks or not. Both hosts must begin the search for the middle again, then both find it |
+| 52, never twice | always comes back by itself. Of what each end says one word at most is missing: the first after the start, or the one that was on its way. The program fills the memory, so this becomes a rule for the host: the first word after a start should be one that it can do without |
+| 74, one chip teaches another | not tried: a lesson is said once and as a whole, the learner has to hear it again |
+| 54, any cable | **broken, 16 of 16.** One direction stays silent for ever, or messages are missing |
+
+**Why.** ANY CABLE counts its messages. The chip that comes back begins at 0, the other one goes on at, say, 11, and takes 0 for an old message that it already has. The chip itself is fine. As published with 54, it said "nothing may be lost" and tested every way of pulling wires, but never a chip without power.
+
+**The repair**, in the same 512 words. A chip that has just begun says so in the header instead of a message's number. Who hears that begins to count anew too and raises HOST_IRQ, so its host knows that the last words may be missing. Room came from giving each direction four messages under way instead of eight, and from shorter code.
+
+**The price** is speed: 0.63 Mbit/s each way with four good wires instead of 0.78. The first words also come 5 to 8 ms after the start instead of 2 to 3, because both ends must first hear each other.
+
+**It took three versions.** The first one said "I am new" until it was heard, and the second one simplified that. The model of these rules (`meet.py`: every loss, every order, a chip that loses its power at any moment, as often as it likes) and random cables refused them in turn: with a single slow wire the two never found each other, because the answer always came too late; and a chip that had heard the other one, but was not heard itself, already took messages from its host and lost them. Now a chip talks only when it knows that it was heard, and then waits until nothing old can still be on a wire.
+
+**Results.**
+
+- `meet.py`: all 43,559 states are right, with one wire that works they always find each other, and nobody begins anew for nothing. The program waits as long as five steps of the model's clock; with four it is wrong. Without any one of its three other ideas, or if a chip could be loaded at once, it is wrong too. The longest life of a frame was measured in the two chips and fits.
+- Random cables as in 54, one to three losses of power each: 160 of 160. On the merged v0.1 30 of 30. Control, a program that does not listen to "I am new": 0 of 4. What the one that comes back says arrives completely. Of what the other one says at most what the chips held is missing, and never anything said after HOST_IRQ.
+- The tests of 54 with fresh cables: 120 of 120 (wrong wires and spikes, pulled and plugged elsewhere, cut for good).
+- The proof of 59 (nothing on the wires can make the program write where it must not) and the rules of 55 beside the two chips hold for the new program, also at the start, which 55 had left out.
+
+**A mistake of my own bench, found on the way.** The first "loss of power" only stopped the byte-engine. It then went on in the middle of the program instead of at its beginning, and a good repair looked broken. Now the bench resets the chip.
+
+**Also repaired: the reader of 91.** Another run with fresh devices found a sound 2.2 V device that was called slow. Below 0.7 of the supply there is hardly any rise to measure, so the reader no longer names a rise time there. The chip and its program are unchanged.
+
+**Limits.** Simulation only. A real chip without power also pulls its wires down through its protection diodes; here it lets go of them. Its host must load it again before it can say anything.

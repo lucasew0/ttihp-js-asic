@@ -92,17 +92,19 @@ def fixed(role=0, change=()):
     return out
 
 
-PATIENCE = L.image(0)[2]["WIRES"] + 1
+PATIENCE, NEW = L.image(0)[2]["WIRES"] + 1, L.image(0)[2]["NEW"]
 
 
 def look(end):
-    """Three questions: is every speed one of those that the program knows, is every wire's patience a sensible number, and does the
-    byte-engine move? It can begin anew at any time, because
+    """Four questions: is every speed one of those that the program knows, is every wire's patience a sensible number, is what it thinks of the
+    other end something that it can think, and does the byte-engine move? It can begin anew at any time, because
     all that it has to remember is in the SRAM."""
     for e in range(4):
         if end.read(R.eng(e, R.E_DIV_INT)) not in (1, 2, 4, 8, 16, 32):
             end.write(R.eng(e, R.E_DIV_INT), L.SLOWEST)
         if end.read(PATIENCE + 8 * e) > 255:
             end.write(PATIENCE + 8 * e, 1)
+    if end.read(NEW) > 256:
+        end.write(NEW, 256)
     if len({end.read(R.glob(R.BE_STAT)) for _ in range(4)}) == 1:
         end.write(R.glob(R.G_CTRL), 0x500)

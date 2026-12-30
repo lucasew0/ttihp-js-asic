@@ -12,7 +12,9 @@ a pair; one of them is real and the other is noise, and which is which comes fro
   apart     the slave follows the master's clock at every message. After 64 slots without one it takes a slot in the future, waits there with
             its format, and moves on when that slot must be over
 
-Host: words to send go into the mailbox, words received come out of it. Nothing else is needed after the start."""
+Host: words to send go into the mailbox, words received come out of it. Nothing else is needed after the start. If one chip has to be loaded again
+while the other one goes on, the number of the slot must not go back, and in each direction one word may be missing: the first one after the start, or
+the one that was on its way (../again/back.py). So the first word should be one that the host can do without."""
 
 import os
 import sys

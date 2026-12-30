@@ -82,7 +82,7 @@ class Steered(Kept):
             elif name == "send" and self.path != "clear" and self.sim.div_a & 255 == 2:
                 self.asked += 1
             elif name == "served" and self.path != "clear" and self.asked and self.sent:
-                slower = self.last["a"][56] >> 13 & 1
+                slower = self.last["a"][32] >> 13 & 1
                 if slower or self.asked % 4 == 0:
                     self.plug((OPEN,) * 4, (0, OPEN, OPEN, OPEN))
                 if slower:

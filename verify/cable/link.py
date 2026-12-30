@@ -148,8 +148,8 @@ class Talk:
         self.sent, self.got = {"a": [], "b": []}, {"a": [], "b": []}
         self.rng = {"a": random.Random(r.random()), "b": random.Random(r.random())}
 
-    def step(self, talk=True):
-        for n in "ab":
+    def step(self, talk=True, only="ab"):
+        for n in only:
             end = getattr(self.link, n)
             if talk:
                 m = self.rng[n].getrandbits(32)

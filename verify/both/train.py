@@ -151,7 +151,7 @@ def image(rest):
 
 
 def begin(end):
-    """What the host does before the first message"""
+    """What the host does before the first message. If one end has lost its power, both hosts have to do it again"""
     end.write(R.eng(1, 0), [0])
     end.write(R.glob(R.G_PINSEL) + 4, [R.pinsel(3, 1), R.pinsel(3, 2)])
     end.setup_engine(3, assemble(".wrap_target\nin l0\n.wrap"), div=8, shift=R.shift_cfg(tx_bits=0, rx_bits=0, autopull=False, autopush=True), lanein0=R.lane_in(B.HEAR, B.HEAR))

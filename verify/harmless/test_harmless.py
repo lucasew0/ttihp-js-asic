@@ -134,10 +134,10 @@ def test_any_cable_begins_as_the_proof_assumes(role):
     assert all(a == b for i, (a, b) in enumerate(zip(ram[:used], w.code)) if i not in w.rules.data)
 
 
-def test_a_number_that_is_not_cut_to_eight_messages():
-    old = "        andi r3, 7\n        ldi  r1, TXS\n        add  r3, r1\n        in   r1, BOX\n        st   r1, [r3+8]"
+def test_a_number_that_is_not_cut_to_four_messages():
+    old = "        andi r3, 3\n        add  r3, r1\n"
     with pytest.raises(Broken) as e:
-        cable_rules.walk(change=((old, old.replace("7", "63", 1)),)).all()
+        cable_rules.walk(change=((old, old.replace("3\n", "63\n", 1)),)).all()
     assert e.value.what == "writes to a place that is not its own"
 
 

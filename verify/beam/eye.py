@@ -92,7 +92,8 @@ def verdict(wide, near, pulse):
     out = dict(high=high, low=low, tau=None)
     if high - low < 0.2:
         return out | dict(word="flat")
-    if high > 0.65:                                             # from half way up, where the picture begins, until it is nearly there
+    if high > 0.7:                                              # from half way up, where the picture begins, until it is nearly there. (Lower than that it
+                                                                # has hardly anything to rise: a sound device of 2.2 V was called slow once)
         there = next((c for c in range(POINTS) if near.high[c] >= high - 0.06), POINTS)
         out["tau"] = there * near.tick / math.log((high - 0.5) / 0.06)
         if 2.3 * out["tau"] > 0.6 * pulse:

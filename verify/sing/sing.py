@@ -175,6 +175,7 @@ tail:   ld   r1, [r3]
         bne  tail
         st   r0, [r5]
         st   r0, [r5+1]
+        jal  r6, ear
         ldi  r1, THIRDS                 ; how many times three bytes
         sub  r5, r1
         ldi  r4, 0
@@ -188,13 +189,11 @@ third:  addi r4, r4, 1
         st   r5, [r0+FROM]
         ld   r1, [r0+LEN]               ; and the length has a code of its own: three times and twice as much
         st   r1, [r5]
-        ldi  r2, 3
-        call mul
-        st   r3, [r5+1]
-        ld   r1, [r0+LEN]
-        ldi  r2, 2
-        call mul
-        st   r3, [r5+2]
+        mov  r2, r1
+        shli r2, 1
+        st   r2, [r5+2]
+        xor  r2, r1
+        st   r2, [r5+1]
 
 ; ------------------------------------------------------------------------------------------ the sound
         ldi  r1, 0
@@ -299,14 +298,14 @@ high:   ldi  r2, 40
 ; 16 tones: every even one of 32 or its neighbour above, by turns
 mark:   st   r7, [r0+LINK]
         ldi  r5, 0
-marks:  mov  r1, r5
+marks:  jal  r6, poll
+        mov  r1, r5
         ld   r2, [r0+STEP]
         add  r1, r2
         andi r1, 1
         add  r1, r5
         add  r1, r5
         call high
-        mov  r1, r5
         cmpi r5, 16
         bne  marks
         st   r5, [r0+N]
@@ -332,7 +331,7 @@ not:    shli r1, 1
 small:  shri r2, 1
         b    bits
 back:   ret
-; has engine 1 heard anything?
+; has engine 1 heard anything? Then all that waits is taken (soon/: a device that speaks again soon must not find the queue full or the listener stopped)
 poll:   in   r1, STATUS1
         andi r1, 0x20
         beq  none
@@ -374,13 +373,13 @@ WORDS_TOO = """        bne  part
 AGAIN = """        ld   r1, [r0+LEFT]
         addi r1, r1, -1
         st   r1, [r0+LEFT]
-        bne  none
+        bne  poll
         b    first                      ; the listener begins anew
 """
 COUNTED = """        ld   r1, [r0+LEFT]
         addi r1, r1, -1
         st   r1, [r0+LEFT]
-        bne  none
+        bne  poll
         ldi  r1, {count}
         st   r1, [r0+LEFT]
 """
@@ -402,8 +401,8 @@ def image(lesson, speed="normal", change=()):
     names |= dict(TEXT=names["MSG"] + 3, THIRDS=names["MSG"] - 2, REST=names["MSG"] + 36, LONG=names["ECCS"] - 1, GEN=names["PACE"], BEFORE=names["PACE"] - 1)
     names["NEXT"] = names["GEN"] + 1 - names["REST"]           # (at most 31, so that it fits into an instruction)
     assert at < 256
-    # The listener that counts the bits of a whole message (slow pulse distance) must not be started anew after each, but its words count
-    parts = (AGAIN, *WORDS_TOO) if lesson.listen else (COUNTED, *WORDS_TOO[:2], "") if lesson.p.family == "ppm" else ("", "        beq  none\n", "", "")
+    # The listener that counts the bits of a whole message must not be started anew after each, but its words count
+    parts = (AGAIN if lesson.listen else COUNTED, *WORDS_TOO[:2], WORDS_TOO[2] if lesson.listen else "")
     again, unfinished, first, empty = (x.format(count=lesson.p.count) for x in parts)
     text = FIRMWARE.format(count=lesson.p.count, words=WORDS, chunk=SPEEDS[speed] * FRAME, again=again, unfinished=unfinished, first=first, empty=empty)
     text = text.replace("        .data\n", "".join(f"        .word {w}\n" for w in data))

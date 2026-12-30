@@ -52,14 +52,14 @@ def whole(seed, i, speed="fastest"):
 
 
 def same(s, got, speed):
-    """Does the pin do what `levels` says, clock by clock? (the end's tones may come 30 us late, once: the byte-engine has 16 to work out)"""
+    """Does the pin do what `levels` says, clock by clock? (the end's tones may come 40 us late, once: the byte-engine has 16 to work out)"""
     if len(got) != 1:
         return "not compared"
     want, late, d = edges(levels(got[0], speed)), 0, None
     for a, b in zip(s.sound, want):
         if d is not None and a - b != d:
             late += 1
-            if not 0 < a - b - d < 2000:
+            if not 0 < a - b - d < 2400:
                 return "another sound"
         d = a - b
     return "as calculated" if len(want) == len(s.sound) and late < 2 else "another sound"

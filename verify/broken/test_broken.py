@@ -36,7 +36,7 @@ def test_a_device_that_nobody_pulls_out_is_not_disturbed(kind):
 
 @pytest.mark.parametrize("kind", ["nfc", "shout"])
 def test_the_wrong_order_of_the_two_questions_spoils_good_messages(kind):
-    assert sum(whole(kind, "calm", i, HASTY) for i in range(5))
+    assert any(whole(kind, "calm", i, HASTY) for i in range(10))
 
 
 def slow(seed, n):

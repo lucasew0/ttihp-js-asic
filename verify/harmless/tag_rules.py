@@ -77,8 +77,8 @@ def rules(words, at, count, pages):
         return z3.And(chars(s), within(s.reg(2), 1, 10))
 
     def put(s):
-        return z3.And(among(s.reg(1), *CELLS), z3.Or(z3.And(s.reg(7) == after_first, chars(s)), z3.And(s.reg(7) == after_cell, cells(s)),
-                                                     z3.And(s.reg(7) == after_end, s.reg(1) == 0, always(s))))
+        return z3.And(among(s.reg(3), *CELLS), z3.Or(z3.And(s.reg(6) == after_first, chars(s)), z3.And(s.reg(6) == after_cell, cells(s)),
+                                                     z3.And(s.reg(6) == after_end, s.reg(3) == 0, always(s))))
 
     def stores(a, value, loads):
         figures = [z3.And(within(x, HEX, HEX + 16), v == value) for x, v in loads]
@@ -106,9 +106,9 @@ def walk(count=1, again=True, change=(), code=None):
 
 
 if __name__ == "__main__":
-    for count in range(1, 7):
+    for count in map(int, sys.argv[1:] or range(1, 7)):
         for again in (False, True):
             w = walk(count, again)
             ways = w.all()
             left = set(range(len(w.code))) - set(w.rules.data) - w.instructions
-            print(count, again, len(w.code), "words,", len(w.instructions), "of the program,", sum(p for _, p in ways.values()), "paths, never reached:", sorted(map(w.place, left)))
+            print(count, again, len(w.code), "words,", len(w.instructions), "of the program,", sum(p for _, p in ways.values()), "paths, never reached:", sorted(map(w.place, left)), flush=True)

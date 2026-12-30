@@ -1942,7 +1942,7 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 
 **Not new:** an ATtiny84 has played such a tag in software with 4 resistors, 3 capacitors, a diode and a coil, and a Lumia phone read it ([SimpleNFC](https://github.com/Nonannet/simple-nfc), [Hackaday 2013](https://hackaday.com/2013/11/14/a-diy-nfc-tag)). That is also how it would be wired here. New to us is that the same chip listens to an unknown device meanwhile. No first claimed, no code borrowed.
 
-**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words (up to 512 since the repairs of ideas 84 and 86), 3 engines, and the last one since idea 86.
+**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words (485 to 512 since the repairs of ideas 84, 86 and 88), 3 engines, and the last one since idea 86.
 
 **Results.** The other side is a strict reader written from the standard, with its own crystal (up to 100 ppm off), edges that shake by 20 ns, the shortest pause it may make between questions, and a detector that takes half of the chip's own load for pauses.
 - Made-up protocols: the phone is told the last message, 215 of 215, each device beginning at a random moment within the chip's clock. Five more were refused beforehand, all with pulses of 45 to 81 ns: the proof of `hear/` says that a message of theirs could be misheard. (Corrected Dec 30, 83b-two-wires.patch: we first wrote 60 of 60. Another thread ran it with seeds of its own and got 58 of 60, with one wrong bit in two fast devices with two data wires. The listener is repaired, both are right now, and nothing is played any more that the proof refuses.)
@@ -2070,3 +2070,47 @@ The proofs of ideas 59 and 65 hold again for the changed programs, and so do the
 **Not new:** small terminals that show a serial line on a VGA monitor are common ([ASCII Video Terminal](https://geoffg.net/terminal.html), [chibiterm](https://hackaday.com/2016/05/13/chibiterm-is-a-tiny-low-cost-vga-terminal)), and many Tiny Tapeout chips draw on VGA with hardware made for it. New to us is that a protocol chip without any picture hardware does it by program beside listening to a protocol that it was taught. No first claimed, no code borrowed.
 
 **Limits.** Simulation, no real monitor. The timing is from the usual tables, not from the standard's text. The chip's pins need the resistors of such a board. Seven or eight words a message only with pauses between them; without any, the picture breaks up. A listener that counts time (NRZ, Manchester, asynchronous) takes the rest of a broken-off message for bits, so such a message may appear once with a wrong end. A stored bit that turns over can shift the picture until the chip is loaded again. Lessons come from a host here, not from the device.
+
+## How soon may a device speak again? Worked out from the machine code (Dec 30 2026): two faults found and repaired, 88-soon.patch
+
+**Idea.** The proofs of ideas 59 and 84 say that a program never does anything wrong, for every message at every moment. They say nothing about time, and the last faults we found (86, 87) were all about time. Aircraft makers have the longest time that a program can need worked out from its machine code, and don't trust a stopwatch ([worst-case execution time](https://en.wikipedia.org/wiki/Worst-case_execution_time), tools such as aiT). On a processor with caches that is hard. Our byte-engine has none: every instruction takes 4 clocks, loads take 6. So the number can be had exactly, and `verify/soon/soon.py` is a small file.
+
+**The question.** A device has said something. How long must it pause before it may speak again, whatever the chip is doing at that moment? The words of a message wait in the listening engine's queue. The program may just have looked and seen nothing, or be deep in some other work. `soon.py` first collects every state in which the program can be, then takes the longest way from each of them until all words are taken and the listener is started again.
+
+| | before | now |
+|---|---|---|
+| chip that sings to a phone (62), 1 to 4 words a message | 87 to 240 µs | 30 to 33 µs |
+| NFC tag (83) | 174 to 392 µs (at most) | 54 to 66 µs |
+| shouting chip (85) | 12 to 39 µs | the same |
+| monitor (87) | 12 to 30 µs | the same |
+
+**Two faults.** Our own tests had used pauses of 20 µs. They passed, because the bad moments are rare and nobody had aimed at them. So `pause.py` keeps the whole state of the simulated chip every few µs while it is at its busiest, and lets a device say two messages from each of these states on:
+
+- *The singing chip* works out its song's checksum and tones for up to 100 µs without looking at the device.
+- *The tag* waits up to 90 µs for the moment of its answer, with its queue full, and does not look at the device either.
+
+A listener that must be started again after each message then misses the beginning of the next one, and with it understands everything wrong until the device pauses for 137 µs (idea 86). Five fresh made-up devices with such listeners, 20 µs of pause, wrong of all moments:
+
+| device | singing, before | now | tag, before | now |
+|---|---|---|---|---|
+| 15 | 8 of 105 | 1 | 4 of 75 | 1 |
+| 22 | 130 of 228 | 0 | 70 of 75 | 1 |
+| 50 | 8 of 146 | 0 | 2 of 72 | 0 |
+| 57 | 9 of 225 | 0 | 1 of 76 | 0 |
+| 92 | 14 of 126 | 2 | 7 of 73 | 1 |
+
+With the pause that `soon.py` works out: **0 wrong of 1,203 moments**. The few that are still wrong at 20 µs are what the number says: 20 µs is less than it.
+
+**Repair, without a word more.** Both programs look at the device inside the places where they used to wait or work, and take everything that waits at once. The singing chip got the instructions back by multiplying by 2 and 3 with a shift, the tag by leaving out comparisons with zero after a load, which sets the flags anyway: 508 to 511 words, and 485 to 512. Both proofs (59 and 84) were done again and hold. The song is the same, only the pause before its last tones is about 40 µs long instead of 30, once.
+
+**A hole in the calculation itself.** The first version let the program start only from states in which no word had ever come, so everything that it does just after a message was missing. A test with an example worked out by hand showed it. The numbers above are from the repaired version; it changed them by at most 22 clocks, and now every single instruction of all four programs is among the states.
+
+**Controls.** Without the look in one of the two repaired places 20 µs are not enough. A loop that never ends, and one of which nobody said how often it can run, are refused.
+
+**A mistake in our bench:** a message that ends in zeros has its last edge long before its end. "20 µs after the last edge" could be in the middle of it. `pause.py` counts from the end.
+
+**Tests of idea 86.** All pass again except one control, which needed other devices: with the wrong order of its two questions the tag still spoils good messages (28 of 1,500), but by chance none of the five devices in that test any more. It now takes the first of ten that shows it.
+
+**Limits.** How often a loop runs without a look must be written down by hand (`programs()`), for 10 loops in four programs. Every branch may go both ways, so the number can be larger than the truth. The number is for messages that fit into the queue of four words, as all our made-up ones do. Not asked yet: the lamp (72), the phone (64), the cable (54) and the others. The merged v0.1 has the same byte-engine; tried there with two devices and the four programs, every moment right.
+
+**Not new:** worst-case execution time is a field of its own since the 1980s. New to us; no first claimed.

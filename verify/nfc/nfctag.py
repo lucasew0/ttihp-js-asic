@@ -319,9 +319,10 @@ halt_:  ldi  r1, 4
         b    wrong
 
 say:    jal  r7, begin
-end:    ldi  r1, 0
-        jal  r7, put
-gone:   in   r1, STATUS3                        ; until the last cell is out the engine hears itself
+end:    ldi  r3, 0
+        jal  r6, put
+gone:   jal  r7, poll
+        in   r1, STATUS3                        ; until the last cell is out the engine hears itself
         shri r1, 8
         andi r1, 7
         beq  out_
@@ -335,19 +336,18 @@ out_:   in   r1, RX0
 
 ; r4 characters from r5 on, with the 1 that begins every answer
 begin:  st   r7, [r0+LINK]
-        li   r1, 0xAA00
-        jal  r7, put
+        li   r3, 0xAA00
+        jal  r6, put
         b    chars
 more:   st   r7, [r0+LINK]
 chars:  ld   r3, [r5]
         ldi  r2, 9
-cells:  jal  r7, poll
-        li   r1, 0xAA00                         ; a 1 loads the field in the first half of a bit, a 0 in the second
-        st   r3, [r0+SAVE]
+cells:  st   r3, [r0+SAVE]                      ; a 1 loads the field in the first half of a bit, a 0 in the second
         andi r3, 1
+        li   r3, 0xAA00
         bne  is1
-        ldi  r1, 0xAA
-is1:    jal  r7, put
+        ldi  r3, 0xAA
+is1:    jal  r6, put
         ld   r3, [r0+SAVE]
         shri r3, 1
         addi r2, r2, -1
@@ -357,16 +357,17 @@ is1:    jal  r7, put
         bne  chars
         ld   r7, [r0+LINK]
         jr   r7
-put:    in   r3, STATUS3
-        andi r3, 0x40
+put:    jal  r7, poll                           ; (it may wait for 90 us, and a device that speaks again meanwhile must be heard, see soon/)
+        in   r1, STATUS3
+        andi r1, 0x40
         beq  room
-        in   r3, RX0
+        in   r1, RX0
         bne  put
-away:   ldi  r3, 2                              ; eight looks without a field: the reader is gone, and the engine would wait for the end of its
-        out  r3, CTRL3                          ; pause until the next one comes. Started anew it throws the answer away
+away:   ldi  r1, 2                              ; eight looks without a field: the reader is gone, and the engine would wait for the end of its
+        out  r1, CTRL3                          ; pause until the next one comes. Started anew it throws the answer away
         b    put
-room:   out  r1, TX3
-        jr   r7
+room:   out  r3, TX3
+        jr   r6
 
 ; r1: the byte in r2 with its parity (an odd number of ones)
 parity: mov  r1, r2
@@ -400,8 +401,7 @@ poll:   in   r1, STATUS1
         st   r1, [r5]
         ld   r5, [r0+HOLD]
         ld   r1, [r0+LEFT]
-        cmpi r1, 0
-        bne  none
+        bne  poll                               ; (all that waits is taken at once)
         ldi  r1, {count}
         st   r1, [r0+LEFT]
         st   r1, [r0+WAITING]

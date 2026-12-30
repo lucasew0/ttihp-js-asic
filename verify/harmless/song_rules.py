@@ -24,11 +24,12 @@ def table(length):
     return t
 
 
-def rules(words, at):
+def rules(words, at, count):
+    LEFT = at["LEFT"]
     TAIL, FROM, N, CHUNKS, COUNT, LEN, ECC, AT, END, LINK = (at[n] for n in "TAIL FROM N CHUNKS COUNT LEN ECC AT END LINK".split())
     TEXT, MSG, REST, GEN, PHASE, PACE, ECCS, RING = (at[n] for n in "TEXT MSG REST GEN PHASE PACE ECCS RING".split())
     end = PACE + 16
-    m_term, m_root, m_over, m_three, m_two = returns(words, at, "mul")
+    m_term, m_root, m_over = returns(words, at, "mul")
     marked = returns(words, at, "mark")
 
     def left(s):
@@ -66,9 +67,7 @@ def rules(words, at):
         return z3.And(coded(s), s.reg(2) == 3, z3.ULE(s.reg(4), 17), within(s.reg(5), 3, LONGEST + 20), 3 * s.reg(4) + s.reg(5) == s.at(LEN) + s.at(ECC) + 5)
 
     def bits(s):
-        begun = z3.And(coded(s), s.reg(5) == MSG, song(s), s.at(FROM) == MSG, z3.ULE(s.at(CHUNKS), 17))
-        return z3.Or(z3.And(s.reg(7) == m_term, term(s)), z3.And(s.reg(7) == m_root, root(s)), z3.And(s.reg(7) == m_over, over(s)),
-                     z3.And(z3.Or(s.reg(7) == m_three, s.reg(7) == m_two), begun))
+        return z3.Or(z3.And(s.reg(7) == m_term, term(s)), z3.And(s.reg(7) == m_root, root(s)), z3.And(s.reg(7) == m_over, over(s)))
 
     def sample(s):
         return z3.And(song(s), z3.Or(s.at(N) == 6, s.at(N) == 16))
@@ -86,6 +85,11 @@ def rules(words, at):
         put=lambda s: z3.And(sample(s), within(s.reg(4), 1, 5)),
         marks=lambda s: z3.And(song(s), z3.ULT(s.reg(5), 16), z3.Or(*(s.at(LINK) == a for a in marked))))
 
+    def counted(f):
+        """And of the message that is on its way 1 to `count` words are still to come: that ends the loop that takes them"""
+        return lambda s: z3.And(f(s), within(s.at(LEFT), 1, count + 1))
+    heads = {n: counted(f) for n, f in heads.items()}
+
     def stores(a, value, loads):
         """Everywhere but in the two tables of constants"""
         return z3.And(within(a, 1, end), z3.Not(within(a, ECCS, MSG)))
@@ -93,16 +97,17 @@ def rules(words, at):
     def loads(a, value, before, head):
         return z3.Implies(within(a, ECCS, ECCS + WORDS), value == table(4 * (a - ECCS + 1)))
 
-    return Rules(heads=heads, stores=stores, loads=loads, track=(at["HEAD"], TAIL, FROM, N, CHUNKS, COUNT, LEN, ECC, AT, END, LINK), data=range(1, end),
+    return Rules(heads=heads, stores=stores, loads=loads, track=(at["HEAD"], LEFT, TAIL, FROM, N, CHUNKS, COUNT, LEN, ECC, AT, END, LINK), data=range(1, end),
                  ports={at["TX0"]: None, at["CTRL1"]: lambda v: z3.ULT(v, 3)}, reads={at[n]: None for n in ("STATUS0", "STATUS1", "RX1", "BITS1", "LANES2")})
 
 
 def walk(lesson=None, speed="normal", code=None):
     """Without a lesson: a fast listener, which has to be started again after every message. That is the longest program"""
-    words, _, at = image(lesson or Lesson(Protocol("proof", 3, (60, 60))), speed)
+    lesson = lesson or Lesson(Protocol("proof", 3, (60, 60)))
+    words, _, at = image(lesson, speed)
     one = R.eng(1, 0) & 0xFF
     at |= dict(STATUS0=R.E_STATUS, TX0=R.E_TXFIFO, CTRL1=one, STATUS1=one + R.E_STATUS, RX1=one + R.E_RXFIFO, BITS1=one + 0x18, LANES2=one + 0x39)
-    return Walk(code or words, {k: v for k, v in at.items() if k.islower() and v < len(words)}, rules(words, at))
+    return Walk(code or words, {k: v for k, v in at.items() if k.islower() and v < len(words)}, rules(words, at, lesson.p.count))
 
 
 if __name__ == "__main__":

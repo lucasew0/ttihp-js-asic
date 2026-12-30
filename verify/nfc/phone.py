@@ -25,6 +25,12 @@ def talker(seed, i, shortest=(40, 4000)):
     return p, Lesson(p), random.Random(f"{seed}/{k}/talk")
 
 
+def sure(seed, i):
+    """Does the proof promise that the chip hears this device? (None: too many situations to finish)"""
+    word = check(*talker(seed, i)[:2], limit=10).word
+    return None if word == "unknown" else word == "proved"
+
+
 class Table:
     """The chip, a device and a phone"""
 
@@ -89,7 +95,7 @@ if __name__ == "__main__":
     seed, a, b = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     good, refused, err, waits, news = 0, [], [], [], 0
     for i in range(a, b):
-        if check(*talker(seed, i)[:2], limit=10).word == "refuted":
+        if sure(seed, i) is False:
             refused.append(f"{talker(seed, i)[0].family} {talker(seed, i)[0].pulse:.0f} ns")
             continue
         try:

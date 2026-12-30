@@ -41,7 +41,7 @@ go:     jmp  !doorbell send
         nop  [7]                                ; the last bit was a 1, its pause came half a bit later into the bit
         nop  [7]
 send:   out  l1 tsr
-        jmp  txavail send
+last:   jmp  txavail send                       ; (it is started here, see `away`)
         set  l1=0
         jmp  idle
 """
@@ -322,11 +322,13 @@ end:    ldi  r1, 0
 gone:   in   r1, STATUS3                        ; until the last cell is out the engine hears itself
         shri r1, 8
         andi r1, 7
+        beq  out_
+        in   r1, RX0
         bne  gone
-        in   r1, RX0
-        in   r1, RX0
-        in   r1, RX0
-        in   r1, RX0
+        ldi  r1, 2                              ; as at `away`
+        out  r1, CTRL3
+        b    gone
+out_:   in   r1, RX0
         jal  r1, fresh
 
 ; r4 characters from r5 on, with the 1 that begins every answer
@@ -355,8 +357,13 @@ is1:    jal  r7, put
         jr   r7
 put:    in   r3, STATUS3
         andi r3, 0x40
+        beq  room
+        in   r3, RX0
         bne  put
-        out  r1, TX3
+away:   ldi  r3, 2                              ; eight looks without a field: the reader is gone, and the engine would wait for the end of its
+        out  r3, CTRL3                          ; pause until the next one comes. Started anew it throws the answer away
+        b    put
+room:   out  r1, TX3
         jr   r7
 
 ; r1: the byte in r2 with its parity (an odd number of ones)
@@ -452,7 +459,7 @@ def image(site, uid, count=1, listen=False, change=()):
     names["TEXT"] = names["MEMORY"] + 16 + len(data) - 1 - 4 * count
     assert names["MEMORY"] < 256 and names["TEXT"] < 256 and names["HEX"] < 32
     ports = dict(STATUS0=R.E_STATUS, RX0=R.E_RXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=R.eng(1, R.E_STATUS) & 0xFF, RX1=R.eng(1, R.E_RXFIFO) & 0xFF,
-                 FLAGS3=R.eng(3, R.E_FLAGS) & 0xFF, STATUS3=R.eng(3, R.E_STATUS) & 0xFF, TX3=R.eng(3, R.E_TXFIFO) & 0xFF,
+                 CTRL3=R.eng(3, 0) & 0xFF, FLAGS3=R.eng(3, R.E_FLAGS) & 0xFF, STATUS3=R.eng(3, R.E_STATUS) & 0xFF, TX3=R.eng(3, R.E_TXFIFO) & 0xFF,
                  CRC=R.CRC0, POLY=R.CRC0 + 1, VALUE=R.CRC0 + 5, FEED=R.CRC0 + 7, PAGES=pages)
     text = FIRMWARE.format(count=count, again=AGAIN if listen else "").replace("        .data\n", "".join(f"        .word {w}\n" for w in ws_all))
     for old, new in change:
@@ -482,6 +489,7 @@ class Tag(Board):
         self.setup_engine(3, bitasm(answer), div=17, frac=179, shift=R.shift_cfg(tx_bits=0, tx_lsb=False), lanecfg=R.lane_cfg({1: {"oe"}}),
                           sscfg=R.SS_DPLL_HALF, **field)
         self.write(R.eng(3, R.E_PC), [0])
+        self.write(R.eng(3, R.E_START), [bitasm(answer).labels["last"]])
         self.write(R.glob(R.G_PINSEL + LOAD), [R.pinsel(3, 1)])
         if lesson:
             self.wire(lesson.p.rest)

@@ -120,3 +120,22 @@ def test_the_readers_signal_by_sigrok(tmp_path):
     assert [re.sub(r"[^01]", "", x.split(":", 1)[1]) for x in got.splitlines()] == want
 
 
+
+
+DEAF = [("        bne  put\naway:", "        b    put\naway:"), ("        in   r1, RX0\n        bne  gone\n", "        in   r1, RX0\n        b    gone\n")]
+
+
+def test_a_phone_pulled_away():
+    """Between a question and its answer. The control is the program as it was: it waited for the end of a pause that did not come, was deaf until
+    the next phone, and told that one an old message"""
+    from pulled import pulled
+    for i in (0, 4, 9):
+        assert pulled("pull", i, True)[0]
+        right, got, said, _ = pulled("pull", i, True, change=DEAF)
+        assert not right and got == said[0]
+
+
+@pytest.mark.parametrize("i", (0, 7))
+def test_rubbish_first(i):
+    from rubbish import run
+    assert run("rub", i)[0]

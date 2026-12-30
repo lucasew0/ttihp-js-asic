@@ -5,6 +5,7 @@ import never_rules
 import phone_rules
 import pytest
 import song_rules
+import tag_rules
 from spike import attack
 from walk import Broken, Rules, Walk
 from words import words
@@ -138,3 +139,21 @@ def test_a_number_that_is_not_cut_to_eight_messages():
     with pytest.raises(Broken) as e:
         cable_rules.walk(change=((old, old.replace("7", "63", 1)),)).all()
     assert e.value.what == "writes to a place that is not its own"
+
+
+@pytest.mark.parametrize("count, again", [(1, False), (3, True), (8, True)])
+def test_no_phone_and_no_device_can_break_the_tag(count, again):
+    w = tag_rules.walk(count, again)
+    w.all()
+    assert reached(w)
+
+
+@pytest.mark.parametrize("old, new, why", [
+    ("cmpi r2, 9                              ; longer", "cmpi r2, 11 ; longer", "what should hold at word does not"),          # a command too long for its place
+    ("        cmpi r3, PAGES\n        bcc  wrong\n", "", "what should hold at sum does not"),                                   # a page behind the last one
+    ("        andi r1, 15\n", "", "reads outside the memory"),                                                    # no figure, any word of the memory
+])
+def test_a_tag_that_does_not_look(old, new, why):
+    with pytest.raises(Broken) as e:
+        tag_rules.walk(2, change=((old, new),)).all()
+    assert e.value.what == why

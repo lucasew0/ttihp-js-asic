@@ -1942,7 +1942,7 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 
 **Not new:** an ATtiny84 has played such a tag in software with 4 resistors, 3 capacitors, a diode and a coil, and a Lumia phone read it ([SimpleNFC](https://github.com/Nonannet/simple-nfc), [Hackaday 2013](https://hackaday.com/2013/11/14/a-diy-nfc-tag)). That is also how it would be wired here. New to us is that the same chip listens to an unknown device meanwhile. No first claimed, no code borrowed.
 
-**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words, 3 engines, one free.
+**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words (up to 510 since the repair of idea 84), 3 engines, one free.
 
 **Results.** The other side is a strict reader written from the standard, with its own crystal (up to 100 ppm off), edges that shake by 20 ns, the shortest pause it may make between questions, and a detector that takes half of the chip's own load for pauses.
 - Made-up protocols: the phone is told the last message, 215 of 215, each device beginning at a random moment within the chip's clock. Five more were refused beforehand, all with pulses of 45 to 81 ns: the proof of `hear/` says that a message of theirs could be misheard. (Corrected Dec 30, 83b-two-wires.patch: we first wrote 60 of 60. Another thread ran it with seeds of its own and got 58 of 60, with one wrong bit in two fast devices with two data wires. The listener is repaired, both are right now, and nothing is played any more that the proof refuses.)
@@ -1957,3 +1957,24 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 **Mistakes on the way.** At first answers came -16 to 104 ns from their moment, and 7 of 56 were too early for the strict reader; moved to the middle. The tag answered a first call while it was already chosen, which a real one does not.
 
 **Limits.** No coil, no phone, no field: only the digital side is simulated. The delay of a real detector must be measured and taken off (`x 143` in the answer's program and the delay beside it). The chip needs its own power. Two tags on one phone are not sorted out: it does not answer the question with part of a number that a reader asks then. At most eight words of a message. The phone must be able to open the page; without network it shows only the address, which holds the message too.
+
+## Can a phone, the field or the device break the tag? (Dec 30 2026): one fault found and repaired, the rest proved, 84-tag-rules.patch
+
+**Question.** Idea 83 plays an NFC tag while it listens to an unknown device. Everything that comes in there comes from strangers: a reader, a noisy field, a device. The proof of idea 59 is asked for it: whatever comes, does the program ever write, read or jump where it must not? And beside it: what if people behave like people?
+
+**A fault, found while writing down what the program waits for.** The answer must begin at a fixed moment after the end of the reader's last pause. If the phone is pulled away in the 80 µs between its question and the answer, that end never comes. The answering engine waited for it, and the byte-engine waited for the engine: deaf to the device until the next phone, which was then told an old message. Tried with 38 random devices, pulled 1 to 95 µs after a question: right 12 times, an old message 26 times.
+
+**Repair** (7 words, 510 of 512 at most). While it waits, the byte-engine looks at the field: eight looks in a row without one, about 19 µs, mean that the reader is gone. Then it starts the answering engine anew at a place where that throws the answer away. The same 38: all right, and 38 more, pulled at any moment of the reading: all right. A device that never stops: 4 of 4.
+
+**The proof** (`harmless/tag_rules.py`, 2 s for each length of message). The program is cut at its ten loops, with a statement at each, and every path between them is followed for any value from outside (any field, any question, any word of a device, at any time). Proved for messages of 1 to 8 words, with and without starting the listener again:
+- it writes only to its variables, to the place for the question, to the place for the device's words and into the figures of the web address, and there only figures from its table. The tag's number, its header and its program can't be changed from outside;
+- what it says is one of the five things a tag says, or 16 bytes from a page that exists, with their checksum;
+- it gives the engines only values that belong there, and jumps nowhere else.
+
+**Controls.** Every instruction of the program left out once: 98 of 359 are refused; the others make the tag wrong but not harmful, which is not this proof's question. A question that is too long for its place, a page behind the last one, a figure that is not cut to four bits: all refused, each with an example.
+
+**Rubbish first** (`nfc/rubbish.py`). Noise, a field that flickers or goes, commands that are cut, too long, with wrong bits, or talked into the answer, 12 ms or more of it, then a proper phone: 59 of 59 random devices, it is told the last message. The usual test on new devices: 48 of 48, 2 refused beforehand. All tests pass on merged v0.1 too.
+
+**Not new:** loop statements are Floyd's and Hoare's, and pulling a card away early ("tearing") is a standard test for smart cards. No first claimed.
+
+**Limits.** The proof says nothing about how long the program waits: that the two waiting loops end is shown by trying, not proved. A field that flickers for ever, never quiet for 85 µs and never gone for 19, keeps the answer waiting as long as it lasts. No coil and no phone.

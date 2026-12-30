@@ -91,6 +91,24 @@ def switched_off(h):
     h.bytes(0x1D)
 
 
+def reset_while_keys_wait(h):
+    """The computer resets the keyboard while "A is up" waits, which are two bytes. The second one alone would be "A is down", for ever"""
+    for us in (None, 0, 100, 500, 900, 1500, 2500):
+        h.key(0x1C)
+        h.bytes(0x1C)
+        if us is None:
+            h.hold()
+        h.key(0xF0)
+        h.key(0x1C)
+        h.wait(us or 0)
+        assert h.send(0xFF)
+        h.wait(4000)
+        assert h.got in ([0xFA, 0xAA], [0xF0, 0xFA, 0xAA], [0xF0, 0x1C, 0xFA, 0xAA]) and not h.errors, (us, h.got, h.errors)
+        h.got.clear()
+        h.key(0x1D)
+        h.bytes(0x1D)
+
+
 def gives_up(h):
     """The computer stops in the middle of its own command."""
     for i in range(0, 10, 2):
@@ -126,7 +144,7 @@ def slow(h):
     h.command(1, 0xFA, slow_us=25)
 
 
-SITUATIONS = [every_place, three_times, busy_computer, once_more, second_byte, all_commands, switched_off, gives_up, impatient,
+SITUATIONS = [every_place, three_times, busy_computer, once_more, second_byte, all_commands, switched_off, reset_while_keys_wait, gives_up, impatient,
               key_and_command, slow]
 
 

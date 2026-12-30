@@ -162,8 +162,55 @@ def reports(h):
     assert h.in_(endpoint=2) is None
 
 
+def reset_while_a_report_waits(h):
+    """The computer sets the port up anew while a movement waits. It expects DATA0 then and throws a DATA1 away as one that it has already"""
+    put = lambda payload: run(fw.send_report(h.b.host, payload))
+    for again in (h.reset, lambda: None):                       # (a computer may also configure it anew without a reset)
+        enumerate_(h)
+        assert h.write(request(0, 9, 1))
+        for k in range(2):
+            assert put(bytes([k, 0, 0, 0]))
+            r = h.in_(endpoint=1)
+            assert r.raw == usb.data(f"DATA{k}", bytes([k, 0, 0, 0]))
+        assert put(b"\1\0\0\0") and h.in_(endpoint=1).name == "DATA0"
+        assert put(b"\0\0\0\0")
+        again()
+        if h.address == 0:
+            enumerate_(h)
+        assert h.write(request(0, 9, 1))
+        assert h.in_(endpoint=1).name == "NAK"
+        assert put(b"\1\2\3\0") and h.in_(endpoint=1).raw == usb.data("DATA0", b"\1\2\3\0")
+        h.reset()
+
+
+def configured_while_a_report_is_written(h):
+    """The computer configures the mouse at any moment of our host's work on a movement: what it fetches afterwards begins with DATA0"""
+    enumerate_(h)
+    assert h.write(request(0, 9, 1))
+    assert run(fw.send_report(h.b.host, b"\1\0\0\0")) and h.in_(endpoint=1).name == "DATA0"
+    now, transfer = h.b.sim.snapshot(), h.b.host.xfer
+    for k in range(12):
+        h.b.sim.restore(now)
+        calls = []
+
+        async def xfer(data):
+            calls.append(0)
+            if len(calls) == k + 1:
+                assert h.write(request(0, 9, 1))
+            return await transfer(data)
+        h.b.host.xfer = xfer
+        run(fw.send_report(h.b.host, b"\0\0\0\0"))
+        h.b.host.xfer = transfer
+        if len(calls) <= k:
+            return
+        r = h.in_(endpoint=1)
+        assert r.name in ("NAK", "DATA0"), (k, r)
+    raise AssertionError("the host does more than that")
+
+
 SITUATIONS = [enumerate_, as_linux, as_windows, any_length, bus_reset, keep_alive, lost_acknowledge, new_request_in_the_middle, refused,
-              ends_early, status_and_configuration, broken_packets, damaged, reports]
+              ends_early, status_and_configuration, broken_packets, damaged, reports, reset_while_a_report_waits,
+              configured_while_a_report_is_written]
 
 
 @pytest.mark.parametrize("clock", ["good", "bad"])

@@ -472,6 +472,7 @@ configure: li r1, CONFIG0
 c1:     li   r2, CONFIG
         st   r1, [r2]
         st   r0, [r0+TOGGLE]
+        st   r0, [r0+REPORT]        ; one that still waits has the toggle of before: the computer would throw it away, and the next one too
         jr   r6
 long:   ldi  r3, 0
         b    skip
@@ -694,6 +695,10 @@ async def send_report(h, payload):
     toggle = await h.read(R.SRAM_BASE + TOGGLE)
     await h.write(R.SRAM_BASE + SPARE, packet_image(usb.data(f"DATA{toggle & 1}", payload)))
     await h.write(R.SRAM_BASE + REPORT, SPARE)
+    # A reset meanwhile? Then the toggle has changed and the report is still there
+    if (await h.read(R.SRAM_BASE + TOGGLE) ^ toggle) & 1 and await h.read(R.SRAM_BASE + REPORT):
+        await h.write(R.SRAM_BASE + REPORT, 0)
+        return False
     return True
 
 

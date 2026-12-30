@@ -1,5 +1,10 @@
 # Reports of the layout
 
+**The chip on this branch, commit `e091730`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52661520188)): layout, precheck, antenna, layout against netlist, and 27 of 27 tests on the gates passed.
+Slow corner at 60 MHz: 0.23 ns are left; at the outputs 2.53, 1.69 and 0.86 ns with the clock high for 45, 50 and 55 % of its period. Hold in the fast corner: 0.20 ns.
+With the real delays of that layout 80 of 81 tests passed ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52695389793): slow at 55 and 45 %, fast at 55 %). The one that did not, `test_always_late`
+at slow 45 %, found an edge on the half clock 0.48 ns beside its ideal place, where it allows 0.40. The rest of this page is about the commit before the repair.
+
 **GitHub's build of commit `1773146`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52465921585)): the numbers are near the end of the log of its job "gds". Layout, precheck and viewer passed.
 Commits `d485dad` and `c1fb5f1` hold the same circuit: after synthesis their netlist is the same, line for line.
 

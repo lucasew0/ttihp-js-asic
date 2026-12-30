@@ -18,8 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { chip: restart, run: 52661520188 }   # e091730, combined-undo-twins-restart
-          - { chip: base, run: 52465921585 }      # 1773146, combined-undo-twins
+          - { chip: margin, run: 52710886211 }    # 34d909f, combined-undo-twins-margin
     steps:
       - uses: actions/checkout@v7
       - uses: TinyTapeout/ciel-action@v1
@@ -53,3 +52,42 @@ jobs:
           P=$(realpath "$PDK_ROOT/$PDK")
           docker run --rm -v "$PWD:/w" -v "$P:/pdk:ro" -w /w -e FINAL=/w/final -e PDK_DIR=/pdk -e CORNER=slow \
             ghcr.io/librelane/librelane:3.1.0 sta -exit -no_splash test/paths.tcl
+      - name: Netlist and delays for Icarus
+        run: cd test && python delays.py ../final ../delays && ls -la ../delays
+      - uses: actions/upload-artifact@v7
+        with:
+          name: delays
+          path: delays
+          retention-days: 7
+
+  gates:
+    needs: timing
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        clock: [{ corner: slow, high: 55 }, { corner: slow, high: 45 }, { corner: fast, high: 55 }]
+        tests: [test, test_half, test_half_in, test_parts]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v8
+        with:
+          name: delays
+          path: delays
+      - name: Install Icarus 13 and cocotb
+        run: |
+          pip install -r test/requirements.txt
+          wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -y && sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+      - name: Tests on the gates with real delays
+        run: |
+          cd test
+          make DELAYS=../delays/${{ matrix.clock.corner }}.sdf CLOCK_HIGH=${{ matrix.clock.high }} \
+               COCOTB_TEST_MODULES=${{ matrix.tests }} > run.log 2>&1 || true
+          echo "SDF messages: $(grep -c 'SDF ERROR\|SDF WARNING' run.log || true)"; grep -m 20 'SDF ERROR' run.log || true
+          grep -v 'SDF WARNING' run.log | tail -n 150
+          python -m cocotb_tools.check_results results.xml

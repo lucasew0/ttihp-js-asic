@@ -6,7 +6,7 @@ its power and come back: the other one notices, and they go on.
 
 ![Three of four wires are cut, one after the other, and nothing is lost](wave.svg)
 
-    python demos/4-any-cable/run.py                # 40 cables made up by chance, about 2 minutes
+    python demos/4-any-cable/run.py                # 40 cables made up by chance, 2 to 3 minutes
     python demos/4-any-cable/run.py --seed 99      # any number gives 40 others
 
 | Cables | Everything arrived |

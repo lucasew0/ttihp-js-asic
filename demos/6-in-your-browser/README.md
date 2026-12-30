@@ -11,7 +11,7 @@
 
 ## Is this really the chip?
 
-    python demos/6-in-your-browser/run.py       # needs Node and Verilator, 30 s
+    python demos/6-in-your-browser/run.py       # needs Node and Verilator, 1 min
 
 compares what is inside `index.html` with the originals:
 

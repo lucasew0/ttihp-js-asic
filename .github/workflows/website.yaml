@@ -1,15 +1,18 @@
 # The project's website: the 3D view of the chip's newest layout, as the gds workflow puts it there, and beside it /try/, a page that runs the chip's
 # Verilog in the browser. The gds workflow of every branch replaces the whole website as soon as it has a layout, long before that workflow ends, so
-# this one looks every few minutes whether the page is still there, and adds it again.
+# as long as one of them runs, the job `watch` looks every minute whether the page is still there, and has it added again.
 name: website
 
 on:
   workflow_run:
     workflows: [gds]
-    types: [completed]
-  schedule:
-    - cron: '*/5 * * * *'
+    types: [in_progress, completed]
   workflow_dispatch:
+    inputs:
+      watch:
+        description: Watch the page instead of putting it there
+        type: boolean
+        default: false
 
 env:
   PAGE_REF: claude/project-thread-ym6kp4     # the branch that the page is taken from
@@ -20,13 +23,42 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: website
-
 jobs:
-  website:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
+  watch:
+    if: inputs.watch || github.event.action == 'in_progress'
     runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: write                         # to start this workflow again
+    concurrency:
+      group: website-watch                   # one is enough for all branches
+    steps:
+      - name: While a gds run is under way, look every minute
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/try/index.html"
+          there() { curl -fsSL -o /dev/null --max-time 20 "$url?$(date +%s)"; }
+          for ((i = 0; i < 330; i++)); do
+            if ! there && sleep 15 && ! there; then
+              echo "$(date -u) the page is gone"
+              gh workflow run website.yaml --ref main || true
+              sleep 150
+            fi
+            if ((i % 5 == 0)); then
+              n=$(gh api "repos/$GH_REPO/actions/workflows/gds.yaml/runs?status=in_progress&per_page=1" --jq .total_count || echo unknown)
+              echo "$(date -u) gds runs under way: $n"
+              [ "$n" = 0 ] && exit 0
+            fi
+            sleep 60
+          done
+
+  website:
+    if: (github.event_name == 'workflow_dispatch' && !inputs.watch) || (github.event.action == 'completed' && github.event.workflow_run.conclusion != 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: website
     steps:
       - name: Get the page
         uses: actions/checkout@v7
@@ -34,16 +66,7 @@ jobs:
           ref: ${{ env.PAGE_REF }}
           sparse-checkout: demos/6-in-your-browser
 
-      - name: Is the page on the website, and is it this one?
-        id: look
-        run: |
-          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/try/index.html?$GITHUB_RUN_ID"
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsSL --retry 2 "$url" | cmp - demos/6-in-your-browser/index.html; then
-            echo "there=yes" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Get the layout from the gds run before this one, or else from the newest that has one
-        if: steps.look.outputs.there != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -56,7 +79,6 @@ jobs:
           exit 1
 
       - name: Put the website together
-        if: steps.look.outputs.there != 'yes'
         run: |
           PDK=$(jq -r .PDK submission/tt_submission/pdk.json)
           [[ "$PDK" =~ ^[A-Za-z0-9-]+$ ]]
@@ -76,16 +98,13 @@ jobs:
           ls -lR site
 
       - uses: actions/upload-pages-artifact@v5
-        if: steps.look.outputs.there != 'yes'
         with:
           path: site
           name: github-pages-${{ github.run_attempt }}
 
       - name: Give the artifact a moment to be listed
-        if: steps.look.outputs.there != 'yes'
         run: sleep 20
 
       - uses: actions/deploy-pages@v5
-        if: steps.look.outputs.there != 'yes'
         with:
           artifact_name: github-pages-${{ github.run_attempt }}

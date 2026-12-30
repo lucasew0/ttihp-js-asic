@@ -9,9 +9,10 @@ https://github.com/kdp1965/ihp-um-janestreet-prism.
 LibreLane loads this file automatically, as it imports any librelane_plugin_*
 module from the directory it runs in (the repository root). The "meta" block
 in src/config.json runs the first step right after OpenROAD.GeneratePDN and
-the second one in place of OpenROAD.IRDropReport. Two more have nothing to do with
-the SRAM: PullPinBuffers runs right after OpenROAD.GlobalPlacement and
-LiftAntennaWires right after OpenROAD.RepairAntennasPostDRT.
+the second one in place of OpenROAD.IRDropReport. The others have nothing to do with
+the SRAM: PullPinBuffers runs right after OpenROAD.GlobalPlacement,
+LiftAntennaWires right after OpenROAD.RepairAntennasPostDRT, and the two
+HoldTwice steps in place of LibreLane's timing repairs.
 """
 import os
 import site
@@ -24,7 +25,7 @@ from librelane.state import DesignFormat, State
 from librelane.steps import Step, StepException
 from librelane.steps.klayout import KLayoutStep
 from librelane.steps.odb import OdbpyStep
-from librelane.steps.openroad import DetailedRouting, IRDropReport
+from librelane.steps.openroad import DetailedRouting, IRDropReport, ResizerTimingPostCTS, ResizerTimingPostGRT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -62,6 +63,29 @@ class PullPinBuffers(OdbpyStep):
 
     def get_script_path(self):
         return os.path.join(HERE, "odb_pin_buffers.py")
+
+
+class HoldTwice:
+    """LibreLane's timing repair with a hold repair that keeps out of the slowest paths (hold_twice.tcl)."""
+
+    def get_script_path(self):
+        return os.path.join(HERE, "hold_twice.tcl")
+
+
+@Step.factory.register()
+class ResizerTimingPostCTSHoldTwice(HoldTwice, ResizerTimingPostCTS):
+    id = "Project.ResizerTimingPostCTS"
+    config_vars = ResizerTimingPostCTS.config_vars + [
+        Variable("PL_HOLD_REST_MARGIN", Decimal, "The hold margin of the second pass, which may go anywhere.", units="ns", default=Decimal("0.1")),
+    ]
+
+
+@Step.factory.register()
+class ResizerTimingPostGRTHoldTwice(HoldTwice, ResizerTimingPostGRT):
+    id = "Project.ResizerTimingPostGRT"
+    config_vars = ResizerTimingPostGRT.config_vars + [
+        Variable("GRT_HOLD_REST_MARGIN", Decimal, "The hold margin of the second pass, which may go anywhere.", units="ns", default=Decimal("0.2")),
+    ]
 
 
 @Step.factory.register()

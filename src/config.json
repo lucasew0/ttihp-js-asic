@@ -82,6 +82,8 @@
     "substituting_steps": {
       "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
       "+OpenROAD.GlobalPlacement": "Project.PullPinBuffers",
+      "OpenROAD.ResizerTimingPostCTS": "Project.ResizerTimingPostCTS",
+      "OpenROAD.ResizerTimingPostGRT": "Project.ResizerTimingPostGRT",
       "+OpenROAD.RepairAntennasPostDRT": "Project.LiftAntennaWires",
       "OpenROAD.IRDropReport": "Project.IRDropReport"
     }

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the device said</title>
+<style>
+  :root { color-scheme: light dark }
+  body { max-width: 34em; margin: auto; padding: 1.5em; font: 17px/1.5 system-ui, sans-serif }
+  h1 { font-size: 1.3em }
+  table { border-collapse: collapse; width: 100% }
+  th, td { text-align: left; padding: .4em .6em; border-bottom: 1px solid #8886 }
+  td { font: 1.2em ui-monospace, monospace }
+  small { opacity: .75 }
+</style>
+<h1>What the device said</h1>
+<p id="none">Nothing came with this address. Hold the phone to the chip again.</p>
+<table id="words" hidden><thead><tr><th>Word<th>Hexadecimal<th>Number</thead><tbody></tbody></table>
+<p><small>The message is the part of the address behind the #. A browser keeps that part to itself, so no server has seen it.</small></p>
+<script>
+"use strict";
+function show() {
+  const text = location.hash.slice(1), ok = /^([0-9A-F]{4}){1,8}$/.test(text), body = document.querySelector("tbody");
+  document.getElementById("none").hidden = ok;
+  document.getElementById("words").hidden = !ok;
+  body.replaceChildren(...(ok ? text.match(/.{4}/g) : []).map((w, i) => {
+    const row = document.createElement("tr");
+    for (const x of [i + 1, w, parseInt(w, 16)]) row.insertCell().textContent = x;
+    return row;
+  }));
+}
+addEventListener("hashchange", show);
+show();
+</script>
+</html>

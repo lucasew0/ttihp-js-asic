@@ -1932,3 +1932,25 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 **Other versions.** Merged v0.1, half-clock and paired VLIW: the same two and nothing else (there for HALT, loads and stores only). The three combined chips: bit-engines and checksum units clean; their faster byte-engine works differently and has not been asked yet.
 
 **Limits.** One engine, one unit or the byte-engine at a time. The timer stands still in the proof, and a program that reads whether it runs is left out: both can tell which came first. Two writes on neighbouring clocks may count in either order, since only two different writers can make them and neither can know of the other. On the half-clock chip the last half clock of the pin is not compared. That the rule holds says nothing about whether each thing alone is right; that is what the other proofs are for.
+
+## Hold a phone to the chip and it says what the device said (Dec 30 2026): works in simulation, firmware only, 83-nfc.patch
+
+**Idea.** The chip listens to a device whose protocol it was taught, and at the same time plays an NFC tag. In the tag lies a web address, and behind its # the last message of the device. Phones read such tags by themselves: iPhones from the XS on, by Apple's page, and Android phones with NFC. No app, no computer, no display. A small page (`said.html`) shows the words; a browser does not send the part behind the # to any server. Files: `verify/nfc/`.
+
+**Not new:** an ATtiny84 has played such a tag in software with 4 resistors, 3 capacitors, a diode and a coil, and a Lumia phone read it ([SimpleNFC](https://github.com/Nonannet/simple-nfc), [Hackaday 2013](https://hackaday.com/2013/11/14/a-diy-nfc-tag)). That is also how it would be wired here. New to us is that the same chip listens to an unknown device meanwhile. No first claimed, no code borrowed.
+
+**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words, 3 engines, one free.
+
+**Results.** The other side is a strict reader written from the standard, with its own crystal (up to 100 ppm off), edges that shake by 20 ns, the shortest pause it may make between questions, and a detector that takes half of the chip's own load for pauses.
+- Made-up protocols, seeds never used before: the phone is told the last message, 60 of 60.
+- A device that speaks about once a millisecond without end while the phone comes and goes: 12 of 12, 47 different messages seen, never one that is half old and half new.
+- Answers begin 114 to 249 ns after their moment, and always at the earliest one that the standard has (91 µs after the question). We take 0 to 400 ns as allowed, from memory of the standard; its text could not be checked for that number.
+- The field's pauses may look 1.4 to 4.6 µs long to the pin (2.1 to 3.0 on the air), and it may hear none, half or all of its own load. 400 random pauses before the phone comes: 4 of 4 read.
+- Silent where a tag must be: wrong checksum, wrong parity, unknown command, page that is not there, not chosen, another card chosen, asleep.
+- The same tests pass on merged v0.1.
+
+**Controls.** An answer that ignores the last bit, one that comes two ticks early, one two ticks late: refused. A tag that takes a new message at once, also between two questions: the phone gets a mixture. sigrok's Miller decoder reads the model reader's signal, so that half has an outside judge. The answer's half has none, only our reading of the standard.
+
+**Mistakes on the way.** At first answers came -16 to 104 ns from their moment, and 7 of 56 were too early for the strict reader; moved to the middle. The tag answered a first call while it was already chosen, which a real one does not.
+
+**Limits.** No coil, no phone, no field: only the digital side is simulated. The delay of a real detector must be measured and taken off (`x 143` in the answer's program and the delay beside it). The chip needs its own power. Two tags on one phone are not sorted out: it does not answer the question with part of a number that a reader asks then. At most eight words of a message. The phone must be able to open the page; without network it shows only the address, which holds the message too.

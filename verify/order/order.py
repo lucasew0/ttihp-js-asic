@@ -386,34 +386,35 @@ PLANTS = {
 }
 
 
-REPAIR = ("braavos_byte_engine.v", [          # `halted` is there on the one clock that counts; the second flip-flop, hlt, is what gets stuck
+REPAIR = {"braavos_byte_engine.v": [          # `halted` is there on the one clock that counts; the second flip-flop, hlt, is what gets stuck
     ("  reg        hlt;           // set by HALT, cleared once run drops\n", ""),
     ("halted <= 1'b0; hlt <= 1'b0;", "halted <= 1'b0;"),
     ("      if (!run) hlt <= 1'b0;\n", ""),
     ("run && !hlt", "run && !halted"),
-    ("begin halted <= 1'b1; hlt <= 1'b1; end", "halted <= 1'b1;")])
+    ("begin halted <= 1'b1; hlt <= 1'b1; end", "halted <= 1'b1;")],
+          # a start with reset written on the clock of the HALT itself: the reset comes a clock later, with `halted`, which must not take the start away
+          "project.v": [("if (be_halted) be_run <= 1'b0;", "if (be_halted && !be_rst_req) be_run <= 1'b0;")]}
 
 
 def planted(name):
     """The chip's files with one fault in them"""
     file, old, new_ = PLANTS[name]
-    return changed(file, [(old, new_)])
+    return changed({file: [(old, new_)]})
 
 
 def repaired():
-    return changed(*REPAIR)
+    return changed(REPAIR)
 
 
-def changed(file, texts):
+def changed(texts):
     d = tempfile.mkdtemp(prefix="order-")
     atexit.register(shutil.rmtree, d, True)
     files = []
     for f in CHIP:
         text = open(f).read()
-        if os.path.basename(f) == file:
-            for old, new_ in texts:
-                assert text.count(old) == 1, old
-                text = text.replace(old, new_)
+        for old, new_ in texts.get(os.path.basename(f), ()):
+            assert text.count(old) == 1, old
+            text = text.replace(old, new_)
         files.append(os.path.join(d, os.path.basename(f)))
         with open(files[-1], "w") as out:
             out.write(text)

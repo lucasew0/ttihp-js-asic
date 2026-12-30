@@ -64,3 +64,29 @@ def test_the_way_around_it():
     """On a chip without the repair: write a stop first, then the start. No clock is left on which it goes dead."""
     then = [(0, 2, ("ctrl", 0x100)), (400, 5, ("runs",))]
     assert sweep(order.CHIP, **{**START, "first": ("ctrl", 0x200), "start": 0, "width": 110, "then": then}) == []
+
+
+def lost_with_reset(chip):
+    """A start with reset (0x500) at each of 60 clocks around the halt: at which of them does the program not begin again?"""
+    b = order.Board(chip, order.TOP, uio_in=0xFF, ena=1)
+    b.write(0, order.byteasm("li r1, 0x90\nld r2, [r1]\naddi r2, r2, 1\nst r2, [r1]\nli r3, 30\nwaste: addi r3, r3, -1\nbne waste\nhalt")[0])
+    b.write(0x90, [0])
+    fresh, lost, ctrl = b.sim.snapshot(), [], order.R.glob(order.R.G_CTRL)
+    for gap in range(140, 200):
+        b.sim.restore(fresh)
+        b.half = 5
+        b.write(ctrl, [0x100])
+        b.half = 2
+        b.clock(gap)
+        b.write(ctrl, [0x500])
+        b.half = 5
+        b.clock(800)
+        if b.read(0x90) != 2:
+            lost.append(gap)
+    return lost
+
+
+def test_a_start_with_reset_that_meets_the_halt():
+    """The second fault, one clock earlier, which the rules above do not know: they never draw a reset"""
+    assert len(lost_with_reset(order.CHIP)) == 1
+    assert lost_with_reset(order.repaired()) == []

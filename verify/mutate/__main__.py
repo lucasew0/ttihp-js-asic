@@ -29,7 +29,8 @@ VERIFY = os.path.dirname(HERE)
 
 
 def watch(cmd, cwd, env, failed, limit):
-    """Run a command until it ends or prints a line that matches `failed`. Returns "killed" or "passed"."""
+    """Run a command until it ends or prints a line that matches `failed`. Returns "killed" or "passed", or "crashed" or
+    "time limit" when no check has spoken: neither counts as noticing the change."""
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     timer = time.time() + limit
     result, tail = None, []
@@ -44,9 +45,11 @@ def watch(cmd, cwd, env, failed, limit):
             if any(re.search(failed, x) for x in lines):
                 result = "killed"
         elif p.poll() is not None:
-            result = "passed" if p.returncode == 0 else "killed"
+            result = "passed" if p.returncode == 0 else "crashed"
+            if any(re.search(failed, x) for x in rest.split("\n")):
+                result = "killed"
         elif time.time() > timer:
-            result = "killed"                                   # it hangs, if `limit` is well above the usual time
+            result = "time limit"
             tail.append(f"still running after {limit} s")
         else:
             time.sleep(0.1)
@@ -79,12 +82,15 @@ class Design:
         if commands is None:
             commands = layer.get("commands", [])
         cwd = layer["cwd"].format(**words)
+        soft = None
         for c in commands:
             cmd = [x.format(**words) for x in shlex.split(layer.get("prefix", "") + " " + c)] + self.extra * layer.get("v01", False)
             r = watch(cmd, cwd, dict(env, PWD=cwd), layer["failed"], layer["limit"])
             if r[0] == "killed":
-                break
-        return r
+                return r
+            if r[0] != "passed":                                        # says nothing about the change: the next one may
+                soft = r
+        return soft or r
 
 
 def pick(design, count, seed):
@@ -110,8 +116,8 @@ def report(rows, total, design):
         seen = [r for r in real if r["layers"].get(n, ["not covered"])[0] != "not covered"]
         k = sum(r["layers"][n][0] == "killed" for r in seen)
         if seen:
-            slow = sum("still running after" in r["layers"][n][1] for r in seen)
-            print(f"| {design.layers[n]['title']} | {k}" + f" ({slow} did not end in time)" * bool(slow) + f" | {len(seen)} | {100 * k / len(seen):.0f} % |")
+            slow = sum(r["layers"][n][0] in ("crashed", "time limit") for r in seen)
+            print(f"| {design.layers[n]['title']} | {k}" + f" ({slow} more crashed or did not end in time)" * bool(slow) + f" | {len(seen)} | {100 * k / len(seen):.0f} % |")
     for title, bad in (("Accepted by the proofs, refused by a test: a hole in the proofs", [
             r for r in real if r["layers"].get(design.oracle, [""])[0] == "passed"]),
             ("Caught by nothing", [r for r in real if not any(v[0] == "killed" for v in r["layers"].values())]),
@@ -134,6 +140,7 @@ def main():
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     p.add_argument("--out", default=os.path.join(HERE, "results.json"))
     p.add_argument("--report", action="store_true")
+    p.add_argument("--control", action="store_true", help="only try the unchanged chip, in the same way as a broken one, and keep the result in FILE")
     a = p.parse_args()
     design = Design(a.design, a.src, a.v01)
     chosen, total = pick(design, a.count, a.seed)
@@ -180,10 +187,12 @@ def main():
         finally:
             shutil.rmtree(d, ignore_errors=True)
     with ThreadPoolExecutor(a.jobs) as pool:
-        if not rows and not os.environ.get("NO_CONTROL"):                                            # the chip as it is must pass everything
+        if a.control or not rows and not os.environ.get("NO_CONTROL"):      # the chip as it is must pass everything, in a copy just like the others
             list(pool.map(one, [Mutant(f, 1, 0, 0, "", "control") for f in design.files]))
-            if bad := [n for r in rows for n, v in r["layers"].items() if v[0] == "killed"]:
+            if bad := [n for r in rows for n, v in r["layers"].items() if v[0] not in ("passed", "not covered")]:
                 sys.exit(f"the unchanged chip fails: {bad} {rows}")
+            if a.control:
+                return print("the unchanged chip passes:", {r["file"]: {n: v[0] for n, v in r["layers"].items()} for r in rows})
             rows.clear()
         list(pool.map(one, chosen))
     report(rows, total, design)

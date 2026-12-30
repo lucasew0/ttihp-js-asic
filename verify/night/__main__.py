@@ -29,6 +29,7 @@ KINDS = {
     "memories": ("fuzz -k test_memories", 4, 240, 100),
     "writers": ("fuzz -k test_two_writers", 10, 300, 100),
     "mailboxes": ("fuzz -k test_mailboxes", 2, 60, 60),
+    "starts": ("fuzz -k test_start_stop", 3, 180, 100),
     "gates": ("fuzz -k test_chip", 0.25, 37, 230),
     "dirty": ("fuzz -k test_dirty_start", 1, 6, 270),
 }
@@ -37,13 +38,13 @@ KINDS = {
 # combined-undo-twins before it got flops at the pins.
 CHIPS = {"half": ("half", None), "twins": ("undotwins", "undotwins"), "flgt": ("flgt", "flgtmodel")}
 CHIPS = {c: v for c, v in CHIPS.items() if all(os.path.isdir(os.path.join(versions.ROOT, d)) for d in v if d)}
-SAME = ("chip", "engine", "lines", "memories", "writers", "mailboxes")
+SAME = ("chip", "engine", "lines", "memories", "writers", "mailboxes", "starts")
 KINDS |= {f"{c}-{k}": KINDS[k] for c in CHIPS for k in SAME}
 for c in ("twins", "flgt"):                              # these chips and their model are slower
     if c in CHIPS:
         KINDS |= {f"{c}-chip": ("fuzz -k test_chip", 0.5, 75, 200), f"{c}-writers": ("fuzz -k test_two_writers", 5, 150, 130),
                   f"{c}-memories": ("fuzz -k test_memories", 2, 120, 130),
-                  f"{c}-mailboxes": ("fuzz -k test_mailboxes", 1, 30, 80)}
+                  f"{c}-mailboxes": ("fuzz -k test_mailboxes", 1, 30, 80), f"{c}-starts": ("fuzz -k test_start_stop", 1, 60, 100)}
 KINDS |= {f"{c}-parts": ("fuzz -k test_parts", 1, 100, 170) for c in ("twins", "flgt") if c in CHIPS}
 KINDS |= {f"{c}-programs": ("fuzz -k test_calculations", 2, 800, 110) for c in ("twins", "flgt") if c in CHIPS}
 KINDS |= {f"{c}-restart": ("fuzz -k test_restart", 2, 400, 60) for c in ("twins", "flgt") if c in CHIPS}
@@ -154,12 +155,17 @@ class Night:
             count, layers, more, env = 1970, "fuzz,first8,proofs,long", ["--until-caught"], {"FUZZ_SCALE": "0.25"}
         while done():
             name, seed = name.rsplit("-", 1)[0] + f"-{seed + 1}", seed + 1
+        known = os.path.join(self.log, name + ".control")               # first the unchanged chip, treated just like a broken one
+        control = not os.path.exists(known)
         p = subprocess.Popen([sys.executable, "-m", "mutate", "--count", str(count), "--seed", name.rsplit("-", 1)[1], "--layers", layers, "--jobs", os.environ.get("NIGHT_PLANT", "1"),
-                              *more, "--out", os.path.join(self.log, name + ".json")], cwd=tree, env=dict(os.environ, NO_CONTROL="1", **env),
+                              *more, *["--control"] * control, "--out", os.path.join(self.log, name + (".control.json" if control else ".json"))], cwd=tree,
+                             env=dict(os.environ, NO_CONTROL="1", **env),
                              stdout=open(os.path.join("/tmp", "night-planted.txt"), "a"), stderr=subprocess.STDOUT, start_new_session=True)
         try:
             if p.wait(max(1, self.end - time.time())) == 0:
-                open(os.path.join(self.log, name + ".done"), "w").close()
+                open(known if control else os.path.join(self.log, name + ".done"), "w").close()
+            elif control:
+                print("FAILED planted bugs: the unchanged chip does not pass, see /tmp/night-planted.txt", flush=True)
         except subprocess.TimeoutExpired:
             stop(p)
             # each check of a broken chip runs in a process group of its own, inside the copy of that chip
@@ -192,14 +198,14 @@ def summary(log):
     for k, t in total.items():
         print(f"{k:28} {t['passed']:4} batches passed ({t['examples']} cases), {t['FAILED']} failed, {t['cut']} cut")
     for group in ("planted-", "twins-planted-"):
-        rows = [r for f in sorted(os.listdir(log)) if f.startswith(group) and f.endswith(".json") for r in json.load(open(os.path.join(log, f)))]
+        rows = [r for f in sorted(os.listdir(log)) if f.startswith(group) and f.endswith(".json") and "control" not in f for r in json.load(open(os.path.join(log, f)))]
         rows = list({(r["file"], r["start"], r["now"]): r for r in rows}.values())       # samples overlap: the newest counts
         if rows:
             names = sorted({n for r in rows for n in r["layers"]})
             print(f"{group[:-1]:14} {len(rows)} bugs;", ", ".join(
                 f"{n}: {sum(r['layers'].get(n, [''])[0] == 'killed' for r in rows)}/{sum(n in r['layers'] for r in rows)}" for n in names))
-            slow = sum(r["layers"].get(n, ["", ""])[1].count("still running after") for r in rows for n in names)
-            print(f"               {slow} of these catches: the check did not end in time")
+            slow = sum(r["layers"].get(n, [""])[0] in ("crashed", "time limit") for r in rows for n in names)
+            print(f"               {slow} checks crashed or did not end in time, which does not count as noticing a bug")
 
 
 if __name__ == "__main__":

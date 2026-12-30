@@ -47,23 +47,25 @@ They have faults too, which the tests go around:
 ## How good the checks are
 
 `mutate/` breaks the Verilog in one small random place at a time (a wrong number, a swapped condition, a missing
-assignment) and runs every check on the broken chip. On the chip with all v0.1 fixes, 60 random breaks out of 1256 possible:
+assignment) and runs every check on the broken chip. All 1,316 possible breaks of the merged v0.1:
 
-| Checks | Caught | Score |
+| Checks | Caught | Not finished |
 |---|---|---|
-| The chip's first 8 tests | 29 of 59 | 49 % |
-| Fuzzing against the golden model | 46 of 59 | 78 % |
-| Cores written by others | 18 of 30 | 60 % |
-| Proofs | 58 of 58 | 100 % |
+| The chip's first 8 tests | 493 | 118 |
+| Random tests against the golden model | 934 | 1 |
+| Proofs | 1,235 | 30 |
 
-One break was proved to change nothing and is left out. The proofs do not cover the program store, where one break fell;
-fuzzing and the first tests caught it. No test ever refused a chip that the proofs had accepted. The cores were tried on
-the first 30 only, because they are slow. With 58 of 58, the true rate of the proofs is about 95 % or better, with 95 % confidence.
+A break counts as caught only when a check says what is wrong. A check that crashes or does not end in time proves nothing, so
+those are listed apart. Before each series the unchanged chip goes through exactly the same steps and has to pass.
 
-Read the 100 % with care. The proofs compare every register with the model, so they also refuse a changed reset value that
-nobody could see from outside; at least five of the 13 breaks that fuzzing missed are of that kind. Others it missed are real, such as a
+41 breaks were caught by nothing. Each was looked at by hand, and none makes a difference on the real chip (a default that is always
+overwritten, a carry bit nobody reads). Four more had at first only made the proofs crash: engines that can't be stopped, a byte-engine
+that can't be restarted, and one that doesn't report its halt. No random test did any of that. `test_start_stop` now does, and notices all four.
+
+Read the score of the proofs with care. They compare every register with the model, so they also refuse a changed reset value that
+nobody could see from outside. Others that random tests missed in the first series were real, such as a
 wrong subtraction in the byte-engine or a counter that steps by two. And a mistake that is in the model as well is
-invisible to both. The fuzz test was strengthened twice during this work after breaks that it missed, and the missed ones
+invisible to both. The random tests were strengthened several times during this work after breaks that they missed, and the missed ones
 were then tried again, which flatters its score a little.
 
 ## Using this for another chip

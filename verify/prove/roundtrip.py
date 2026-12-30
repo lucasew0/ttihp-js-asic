@@ -21,7 +21,7 @@ OUT, IN = 0b010 << 13, (0b011 << 13) | (1 << 5)        # out l0 tsr / in l0 dec
 def clock(r, state, inputs):
     """One clock of engine `r` from `state` (Verilog name -> term): (outputs, next state)."""
     v = {**NOT_USED, **state, **inputs}
-    return {n: r.subst(t, v) for n, t in r.outputs.items()}, {n: r.subst(t, v) for n, t in r.next.items()}
+    return {n: r.subst(t, v) for n, t in r.outputs.items()}, r.next.each(lambda t: r.subst(t, v))
 
 
 def setting(r, fixes):
@@ -83,7 +83,7 @@ def slot(src, fixes, manchester):
 def start(src):
     """A start clears both run lengths, so `matched` holds once the receiver has seen the idle level."""
     r = engine.load(src)
-    n = {k: r.subst(v, {"rst": 0, "csr_we": 0, "g_start": 1, "g_stop": 0}) for k, v in r.next.items()}
+    n = r.next.each(lambda t: r.subst(t, {"rst": 0, "csr_we": 0, "g_start": 1, "g_stop": 0}))
     valid(z3.And(n["tx_run"] == 0, n["rx_run"] == 0, n["phase"] == 0, n["run"] == 1))
     return 0
 

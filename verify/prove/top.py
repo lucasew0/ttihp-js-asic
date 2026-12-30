@@ -118,7 +118,7 @@ def glue(src, lo, hi):
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
     keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store"}
-    at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
+    at = r.next.each(lambda t: r.subst(t, {"rst": 1}))
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]

@@ -9,7 +9,7 @@ oracle = "proofs"                # a change that this layer accepts is no change
 title = "The chip's first 8 tests"
 cwd = "{dir}/test"
 commands = ["make -s SIM_BUILD=b COCOTB_RESULTS_FILE=r.xml COCOTB_TEST_MODULES=test"]
-failed = '\bFAIL\s\s|rror: |ERROR: A_'
+failed = '\bFAIL\s\s|[a-z]Error: |ERROR: A_'
 limit = 90
 
 [layers.protocols]
@@ -19,25 +19,25 @@ cwd = "{dir}/test"
 prefix = "make -s COCOTB_RESULTS_FILE=p.xml"
 commands = ["SIM_BUILD=b1 COCOTB_TEST_MODULES=test_jtag,test_swd,test_ps2", "SIM_BUILD=b2 COCOTB_TEST_MODULES=test_can",
             "SIM_BUILD=b3 COCOTB_TEST_MODULES=test_usb_ls", "SIM_BUILD=b4 COCOTB_TEST_MODULES=test_eth10"]
-failed = '\bFAIL\s\s|rror: |ERROR: A_'
+failed = '\bFAIL\s\s|[a-z]Error: |ERROR: A_'
 limit = 900
 
 [layers.cores]
 title = "Cores written by others"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider cores/test_cores.py"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 300
 
 [layers.fuzz]
 title = "Fuzzing against the golden model"
 cwd = "{verify}"
 prefix = "{python} -m pytest -q -x -p no:cacheprovider fuzz -k"
-commands = ["test_chip", "'test_memories or test_two_writers'"]
-only."braavos_bit_engine.v" = ["test_bit_engine", "test_chip", "'test_memories or test_two_writers'"]
+commands = ["test_start_stop", "test_chip", "'test_memories or test_two_writers or test_mailboxes'"]
+only."braavos_bit_engine.v" = ["test_bit_engine", "test_start_stop", "test_chip", "'test_memories or test_two_writers'"]
 only."braavos_fifo.v" = ["test_bit_engine", "test_chip", "'test_memories or test_two_writers'"]
 only."braavos_store.v" = ["'test_memories or test_two_writers'", "test_chip"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 600
 
 # Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
@@ -52,5 +52,5 @@ only."braavos_fifo.v" = ["FIFO"]
 only."braavos_byte_engine.v" = ["byte-engine"]
 only."braavos_crc.v" = ["CRC"]
 only."braavos_host_spi.v" = ["'host port'"]
-failed = '^FAILED|rror'
+failed = '^FAILED|^AssertionError'
 limit = 1500

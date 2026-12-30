@@ -28,6 +28,28 @@ def _run_yosys(script, cwd):
         raise RuntimeError(f"yosys failed: {r.stderr[-2000:] or r.stdout[-2000:]}")
 
 
+class Registers(dict):
+    """Yosys drops a register that never changes or that nothing reads. Such a one is then any value at all, so a proof that
+    speaks about it fails with a counterexample instead of a crash (and one that holds for every value still holds)."""
+
+    def __init__(self, items, files, prefix):
+        super().__init__(items)
+        self.source = files if isinstance(files, str) else "\n".join(open(f).read() for f in files)
+        self.prefix = prefix
+
+    def __missing__(self, name):
+        plain = re.sub(r"(_\d+_)?$", "", name.split(".")[-1])
+        for m in re.finditer(r"\breg\s*(?:\[\s*(\d+)\s*:\s*0\s*\])?([^;()]*);", self.source):
+            if re.search(rf"(^|[\s,]){re.escape(plain)}\b", m[2]):
+                self[name] = z3.BitVec(f"{self.prefix}gone:{name}", int(m[1] or 0) + 1)
+                return self[name]
+        raise KeyError(name)
+
+    def each(self, change, without=()):
+        """The same with every term changed."""
+        return Registers({n: change(t) for n, t in self.items() if n not in without}, self.source, self.prefix)
+
+
 class Rtl:
     """`inputs` and `state` map a name to a fresh z3 constant, `outputs` and `next` to a term over them."""
 
@@ -56,6 +78,7 @@ class Rtl:
                 shutil.move(os.path.join(d, "out.smt2"), path + f".{os.getpid()}")
                 os.replace(path + f".{os.getpid()}", path)
         self._load(open(path).read(), prefix)
+        self.state, self.next = Registers(self.state, files, prefix + "S:"), Registers(self.next, files, prefix + "N:")
 
     def _load(self, text, prefix):
         def fields(kind):

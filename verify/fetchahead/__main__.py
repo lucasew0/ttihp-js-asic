@@ -4,7 +4,8 @@
    program, and after every host write except one made on the clock just before. For any address and any traffic.
 2. effect: running an instruction, or a loaded value coming in, changes the registers, the flags, the program counter and
    the bus request exactly as the golden model (verify/model/byte_engine.py) says; on every other clock nothing changes.
-3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks.
+3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks. And one that has
+   been fetched never waits for the fetch of a later one.
 4. slow (with --old DIR, the Verilog before the change): with fetching ahead off, as after reset, the bus and the host see
    the same on every clock as before the change, for all inputs.
 5. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
@@ -207,6 +208,10 @@ def lively(src):
         ok.append(z3.Or(have == 0, wakes(at(r.outputs["ir"]))))
         st = {n: at(t) for n, t in r.next.items()}
     valid(z3.Or(ran), inv + ok)
+    u, ir = (lambda n: r.state["u." + n]), r.outputs["ir"]
+    valid(r.outputs["go"] == 1, [r.inputs[n] == v for n, v in (("rst", 0), ("run", 1), ("fast", 1))] + [
+        invariant(r, r.state), u("hlt") == 0, u("have") != 0, z3.Or(u("bus_req") == 0, u("data") == 0), u("loading") == 0,
+        z3.Or(z3.Extract(15, 12, ir) != 11, z3.Extract(7, 0, ir) & r.inputs["events"] != 0)])
     return 0
 
 

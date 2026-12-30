@@ -75,6 +75,10 @@ def glue(src, lo, hi):
     for f in ("u_h2b", "u_b2h"):
         assume.append((r.inputs[f + ".empty"] == 1) == (r.inputs[f + ".level"] == 0))
 
+    ahead = "sram_by_be" in r.state         # the chip keeps twice who asked: the same whenever the memory is written
+    stray = lambda at: z3.If(at["sram_wen"] == 1, at["sram_by_be"] ^ at["rd_by_be1"], z3.BitVecVal(0, 1))
+    assume += [stray(r.state) == 0] if ahead else []
+
     def run():
         g = C.Glue(**{f: Sym(r.state[v]) for f, v in REGS.items()},
                    pinsel=[Sym(r.state[f"pinsel_{p}_"]) for p in range(C.PINS)],
@@ -117,6 +121,11 @@ def glue(src, lo, hi):
             ("to_host push", wr & box & (b.by_host ^ 1), o["u_b2h.push"]), ("to_host pop", rd & box & b.by_host, o["u_b2h.pop"]),
             ("to_byte data", b.data, o["u_h2b.wdata"]), ("to_host data", b.data, o["u_b2h.wdata"]),
             *((f"{f} never emptied", 0, o[f"{f}.clear"]) for f in ("u_h2b", "u_b2h") if f"{f}.clear" in o),
+            ("ram delay", 1, o["sram.A_DLY"]),                  # the maker's rule
+            *((f"{x} not reset", 0, o[f"{x}.rst"]) for x in ("u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h")),
+            *((n, v, o[p]) for n, v, p in (("someone else writes the ram", g.ram_write & (g.by_byte1 ^ 1), "u_be.host_we"),
+                                           ("where", g.ram_addr, "u_be.host_wa")) if p in o),
+            *((n, i["clk"], v) for n, v in o.items() if n.endswith(".clk") or n == "sram.A_CLK"),
             ("ram on", g.ram_on, o["sram.A_MEN"]), ("ram write", g.ram_write, o["sram.A_WEN"]),
             ("ram read", g.ram_write ^ 1, o["sram.A_REN"]), ("ram addr", g.ram_addr, o["sram.A_ADDR"]),
             ("ram data", g.ram_data, o["sram.A_DIN"]), ("ram mask", 0xFFFF, o["sram.A_BM"]), ("ram bist", 0, o["sram.A_BIST_EN"])]
@@ -166,6 +175,11 @@ def glue(src, lo, hi):
         g.clock(i["ui_in"], i["uio_in"], b, register, word, i["u_be.halted"], (Sym(r.state["ui_n"]), Sym(r.state["uio_n"])))
         # value2 is don't-care when the read came from SRAM or nothing was read; the RTL agrees anyway
         out_pairs += [("falling edge, ui", i["ui_in"], r.next["ui_n"]), ("falling edge, uio", i["uio_in"], r.next["uio_n"])]
+        out_pairs += [("one writer", 0, stray(r.next))] if ahead else []
+        if "be_fast" in r.state:                    # G_CTRL: bit 11 switches fetching ahead on, bit 12 off
+            fast, asks = Sym(r.state["be_fast"]), wr & is_(a, 0x80)
+            out_pairs += [("fetch ahead", fast, o["u_be.fast"]),
+                          ("next fetch ahead", pick(asks & b.data >> 12 & 1, 0, pick(asks & b.data >> 11 & 1, 1, fast)), r.next["be_fast"])]
         return (out_pairs + [(f, getattr(g, f), r.next[v]) for f, v in REGS.items()]
                 + [(f"twin_why{p}", g.twin_why[p], r.next[f"tw_why_{p}_"]) for p in range(2)]
                 + [(f"guard{k}", g.guard[k], r.next[f"grd_{k}_"]) for k in range(4)] + [(f"guard_lanes{k}", g.guard_lanes[k], r.next[f"grd_l_{k}_"]) for k in range(4)]
@@ -180,7 +194,7 @@ def reset(src):
     at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
-                 + [at[f"grd_{k}_"] == 0 for k in range(4)] + [at["grd_on"] == 0]
+                 + [at[f"grd_{k}_"] == 0 for k in range(4)] + [at["grd_on"] == 0] + [at[n] == 0 for n in ("be_fast",) if n in at]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
                     ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))

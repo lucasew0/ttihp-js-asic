@@ -2345,3 +2345,28 @@ The sweep now also asks right behind the keep-alive. With the repaired program, 
 **What is known already.** Adapters that get their protocol from the computer exist: [Glasgow](https://www.crowdsupply.com/1bitsquared/glasgow) sends a design for an FPGA, the [Bus Pirate](https://en.wikipedia.org/wiki/Bus_Pirate) and boards with programmable pins do it with a processor. Bridges that need no driver because they are HID devices are sold for I2C and UART. New for us is that both fit into this chip: the USB device in three engines, 512 words and no USB hardware, and the unknown protocol in the fourth. We don't claim to be the first.
 
 **Also in this patch.** The mouse test of 94 now shows the host's half of that repair too: with a computer that configures anew in a third of its rounds the old `send_report` fails, the new one doesn't (found by another session of this project). The plugin of 94 has now run over the tests of all other ideas as well (nfc, openocd, phone, screen, sensor, scope, shout, signed, sing, soon, teach, touch, typist, whisper): its lists were read, no further mistake.
+
+## What does a program always do, and how close was it? (Dec 31 2026), verification, 96-habits.patch
+
+**Idea.** Our tests say right or wrong. A right run knows more than that: which instructions ran, which jumps were taken, how long the program stayed away from each place, and how long it had to wait for what comes next. DIDUCE (Hangal and Lam, 2002) learned such habits of ordinary software and reported the first time that one was broken. We do the same with the byte-engine, without changing the chip or the program: a small observer sits beside the simulated chip and sees every instruction (`verify/habits/watch.py`, `observer.cpp`). It answers three questions.
+
+1. **What does a wrong run do for the first time?** The right runs teach what is usual, then everything new in a wrong one is listed in the order of time.
+2. **What does a fresh device make the program do that no test did before?** The same list, for runs that are still right.
+3. **How close was it?** At each `waitev`, how many clocks the program had to wait. 0 means that it came later than what it waited for, also if nothing went wrong this time.
+
+**Results, all in simulation.**
+
+- **Four real mistakes of ours, before their repair** (the keyboard of 93, the late answer of 95, the mouse and the PS/2 keyboard of 94): the first new thing in the list belongs to the right routine each time. For the keyboard it says that the look at the device stayed away for up to 1,166 clocks, at most 1,055 in right runs: new in 57 of 133 wrong runs and in none of 267 right ones. For the late answer the list has two or three lines, but 3 of 5 wrong runs show nothing new at all.
+- **The third question is the useful one.** The adapter of 95 answered too late in rare moments. We ran it as it was before that repair on 16 fresh devices, 100 moments each. On four devices some runs were wrong (2, 2, 2 and 4 of 100), and on all four the *right* runs had already shown 0 clocks to spare in the place where the mistake was. Of the 12 others, one also came down to 0 and one to 3, the rest kept 15 to 113. After the repair no device has less than 36. So a run that is still right can show that a wrong one is near.
+- **It does not see everything.** The keyboard's old mistake gave no such warning (its waits kept 90 clocks or more), for it was not late, it listened at the wrong time.
+- **Fresh worlds:** the adapter and the keyboard with new devices, the NFC tag, the screen, the signed driver, the cable meter, the shout, the singing chip, the program that mends itself, the ring of chips and the agreed moment: short lists, all runs right, no new mistake.
+- **Mistakes planted at random, no better than what everybody does.** One instruction of the adapter was changed; 18 changes were useful (some runs right, some wrong). Reading from the top of our list one meets the changed place within ten instructions 7 times of 18; with the usual method that only counts which places the wrong runs went through (Ochiai) 6 times. The median is worse, 48 instructions against 28; by pure chance it is 48.
+- **Dropped:** a test that steers itself towards the runs with the fewest clocks to spare. On 38 devices with the old program it found a wrong run no sooner than blind choice, and often later.
+
+**Controls.** A program of six instructions gives exactly the counts, values and jumps worked out by hand; the wires are the same clock for clock with the observer and without; before the repair the warning is there, after it it is gone.
+
+**Limits.** Only the byte-engine and only `waitev`: a program that asks in a loop shows its habits but not its spare time. Two benches with a clock loop of their own (`beam/`, `scope/`) can't be watched. Rare and harmless looks the same as rare and wrong; somebody has to read the list.
+
+**What is known already.** Learning habits from right runs and reporting the first broken one is [DIDUCE](https://people.eecs.berkeley.edu/~fox/summaries/dependable/lam1.html) (Hangal and Lam 2002; we read a summary). The counting method was compared by [Abreu, Zoeteweij and van Gemund](https://research.tudelft.nl/en/publications/on-the-accuracy-of-spectrum-based-fault-localization/) (2007). Searching for the runs that come closest to a missed deadline is known from real-time software ([Di Alesio and others](https://pure.ul.ie/en/publications/stress-testing-of-task-deadlines-a-constraint-programming-approac/), 2013; title only). No code is borrowed.
+
+**Use.** `python habits/run.py FILE.json SCRIPT ARGUMENTS` runs any of our benches and prints the waits, the smallest first; `python habits/watch.py OLD.json NEW.json` lists what is new.

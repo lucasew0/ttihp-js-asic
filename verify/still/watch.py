@@ -8,6 +8,9 @@ wire's does not. Then the device seems to be slow for a moment, or a change of a
   blind    a pin of the chip changed while the host talked, and the bench has nothing that looks at every clock
   frozen   a wire of the device moved shortly before and shortly after the host talked, but never meanwhile
 
+Not looked at: benches with a hook in `every_clock`, a recorder or a `clock` of their own. They can keep the world going while the host talks, and the
+watcher believes that they do. A pulse that comes and goes within one step of the transfer isn't seen either, and HOST changes no bench that sets `half`.
+
 Neither is a mistake by itself: who reads in a pause of the device that he chose himself is right. It is a list of places to look at.
 
 HOST=23 makes the host slower (clocks for half a period of SCK, 5 as a rule). A test that then fails hangs on how long the host takes."""

@@ -2168,7 +2168,7 @@ The true cause was the bench. It has two hands: one moves the wires, the other i
 
 Neither is a mistake by itself. The watcher finds two toy benches with the mistake and leaves a good one alone.
 
-**Result.** 51 test files, 293,000 times the host talked, 56 places listed and read by hand. None has the mistake of the oscilloscope: the host talks before the test begins, after it is over, or in a pause that the bench chose, and the benches in which it talks in the middle let the world go on.
+**Result.** 51 test files, 293,000 times the host talked, 56 places listed and read by hand. None has the mistake of the oscilloscope: the host talks before the test begins, after it is over, or in a pause that the bench chose, and the benches in which it talks in the middle let the world go on. (Correction, found by a teammate's AI: the last part was believed, not checked. The watcher trusts every bench that has a hook for each clock, a recorder or a clock of its own, whatever the hook does. So the result holds only for benches without one. A stricter version is being tried.)
 
 **The other question: does an answer hang on how fast the host is?** `HOST=23` makes it almost five times slower. 23 test files were run that way. Tests failed in five of them:
 
@@ -2183,3 +2183,33 @@ Neither is a mistake by itself. The watcher finds two toy benches with the mista
 **The fault in 70.** Before two chips share a wire, each looks for the level at which it sees the other one best. A chip that was switched on alone, some milliseconds before the other, took noise and the rest of its own signal for the other one in 10 of 40 cases. It stopped looking, and the other one then never found it: 2 of 24 pairs with a fast host, 3 of 24 with a slow one. Our bench had always started both within 0.4 ms. Now only one clean edge in a word counts, and only while the chip's own signal stands still. That signal moves by chance, so that the two don't stay side by side, and the level comes from six looks. A chip alone waits (40 of 40, twice as long as before), and 36 of 36 pairs find each other when one comes up to 5 ms after the other, 12 of these on the merged v0.1. At ordinary input levels the chosen level is as good as before: 46 of 48 messages arrive in the first 24 pairs, 40 of 44 with the old program. At very uneven ones (0.36 and 0.64) only about half do, as before (44 of 96, old 47 of 96); one test asked for a little more than that from four pairs, which was luck, and now asks whether looking helps. 124 words instead of 90. The chip itself is fine.
 
 **Not asked:** tests in cocotb (one clock for everything, so this can't happen there), benches that don't use our `Board` (the two-chip ones run in one Verilog model), and whether the pauses that a bench chose are the ones a real host would choose.
+
+## An oscilloscope on any old monitor, without a computer (Dec 30 2026): works in simulation, firmware and four cheap parts, 91-beam.patch
+
+**Idea.** The chip can see voltages with ordinary pins (89) and it can draw on a monitor while the beam runs (87). Together that is an oscilloscope: touch a wire with the probe and see its shape, live, on a VGA screen that nobody wants any more. Files: `verify/beam/`.
+
+![What the monitor shows with four kinds of wiring](beam/picture.png)
+
+**How.** The four parts are those of 89 (three resistors, a capacitor), the monitor is wired as on the usual VGA board for Tiny Tapeout chips. One engine keeps the monitor in step, one shifts out the points, one waits for the wire's edge and looks 64 times, one makes the steady voltage that moves the level. For each of 47 levels 16 curves lie on top of each other. A point is lit if the wire was above this level at least once, but not always above the next higher one. That is the curve itself. Steep edges are drawn through, and the inside of areas in which the wire is only sometimes is drawn thin. The byte-engine does all of this between two visits to the picture's queue. The picture takes 192 words, the program 314, so 506 of 512 words are used. After the program is loaded no host is needed.
+
+**Three things a person can do.** MARK: hold the probe at the chip's own test pin and this button for a fifth of a second, and two dashed lines appear where 0 V and the supply are. The picture also moves to the middle of the screen. That is how it learns at which voltage its own pin changes, so no number of the board has to be known. If what it sees can't be the supply, or a part is cut off, it draws no lines instead of wrong ones. (A device that runs on 2.5 V is refused, one of 2.8 V would be taken for the supply.) BASE: 1, 3, 16 or 64 µs across the screen, one to four short strokes at the bottom say which. And reading: each row is 0.1 V at 3.3 V, the top of the curve is counted down from the upper line and the bottom up from the lower one, because a pin changes a little higher on the way up than on the way down.
+
+**The judge** (`eye.py`) sees nothing but the screen. The strict monitor of 87 complains about every pulse and point that is not where the standard has it. The reader finds the lit points, demands that they lie in the grid, reads voltages and times as the manual says and names what is wrong with the wire. It knows nothing of the chip's memory.
+
+**Results.** Fresh made-up devices with made-up protocols and wiring on the physical model of 89, a new chip and board for every seven, all with the final program:
+
+| | named right from the screen |
+|---|---|
+| good pull-up, good driver, pull-up too weak, nobody there, device of a lower voltage, somebody holds the wire down, somebody holds it up | 56 of 56 |
+| the same on the merged v0.1 | 14 of 14 |
+| control: the slow voltage gets no time | 9 of 14 |
+
+Voltages read from the screen are at most 0.03 of the supply off (110 of them, without the highest voltage of pull-ups that are too weak: it is never reached there). A new picture comes every 0.02 to 0.14 s.
+
+**The picture is never late.** If a word of the picture came too late, a line would tear. The longest time between two visits, worked out from the machine code as in 88, is 716 clocks. A word is needed after 1,408.
+
+**Two mistakes of the program, found by the judge.** Strokes of an old time base stayed on the screen. And on one of four boards the time base changed by itself: centring the picture asked for more than the pulses can do, the number ran over into the instruction beside it, and the engine misread the buttons. Now the centring stops at the last possible place, and a test uses pins at the limits.
+
+**Limits.** No real board and no real monitor were tried. A picture needs about 750 rising edges, so a wire with one message every millisecond gives one or two pictures a second, and a wire without any edge is shown as a line after 8 ms at a time. What happens once is not seen, and neither is ringing or anything faster than about 0.2 µs, because of the resistors at the pin. If the pin changes far from half the supply (at 0.35 or 0.65), no dashed lines appear and other resistors are needed.
+
+**What is known already.** Oscilloscopes with a VGA picture are a favourite project for FPGA boards, with a converter chip and a picture memory. Measuring with an input pin and a moving level is old too. A protocol chip that does both by program alone is new to us, but we don't claim to be the first.

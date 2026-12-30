@@ -1978,3 +1978,25 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 **Not new:** loop statements are Floyd's and Hoare's, and pulling a card away early ("tearing") is a standard test for smart cards. No first claimed.
 
 **Limits.** The proof says nothing about how long the program waits: that the two waiting loops end is shown by trying, not proved. A field that flickers for ever, never quiet for 85 µs and never gone for 19, keeps the answer waiting as long as it lasts. No coil and no phone.
+
+## Eight devices on one wire that can't hear each other, and every message arrives (Dec 30 2026): works in simulation, firmware only, 85-shout.patch
+
+**Idea.** Sensors that share a wire need an address and somebody who asks, or they must listen before they talk. Here nobody asks and nobody listens: every sender has one output pin and shouts whenever it likes. Clocks differ, nobody knows when the others began, packets collide all the time. Still every message is certain to arrive, and that is proved, not hoped for.
+
+**How.** Every message is shouted eight times. Each sender pauses for a time of its own between two shouts, and the times are chosen so that any two senders spoil at most one of each other's eight shouts. Seven others spoil at most seven, so one is left. For clocks up to 0.1 % off, a small search (`verify/shout/periods.py`) finds rounds of 2.4 to 4.0 ms, so a message is there 32 ms after its first shout at the latest. Fewer devices are faster: four need 5.4 ms, two 0.9 ms.
+
+**Not new:** that this can be done has been known for radio since Massey and Mathys, "The collision channel without feedback" (1985), and many since have looked for good patterns. New to us is doing it on a plain wire, behind unknown devices. No first claimed.
+
+**On the chip** (`verify/shout/`). A sender hears its own device in whatever protocol it was taught (`teach/`), makes a packet (number of the chip, number of the message, four words, checksum) and shouts it at 1.5 Mbit/s on an open-drain pin: two engines and the byte-engine. A bit begins with the wire going down, so a listener needs no clock. The collector is a ninth chip: one engine turns every silence of two bits into a mark of sixteen ones, and the byte-engine takes only what is exactly one packet between two marks, with a right checksum and not yet known.
+
+**The guarantee** is checked in whole numbers for every pair, every distance between two shouts, and clocks that wander within the limit. 60,000 random pairs of senders agree. Rounds that differ too little are refused, and there trying does find two spoilt shouts.
+
+**Results** (simulation, new seeds):
+- *The meanest moments.* Seven others begin so that each spoils another shout: 28 of 28 messages arrive, each time by exactly one shout of eight.
+- *Controls.* The same with seven shouts: 0 of 28. Eight shouts and equal pauses: 0 of 28.
+- *Everything on the Verilog*, eight chips with eight made-up devices and a ninth that listens: 64 of 64 messages, none wrong, none twice. On merged v0.1: 48 of 48.
+- A device that talks faster than the wire can carry: messages in between are left out, never mixed, and the last one always arrives.
+
+**Mistakes on the way.** The collector first looked at a bit too early for a slowly rising wire; then, set by a sweep with whole clocks, too late for a fast one. Now its engine runs at full speed and any edge up to 80 ns is right. `cmpi r, -1` compares with 255, not with 65,535. And one message in the first 144 came with a wrong bit, which our count called missing: the simulated device put two almost simultaneous edges in the wrong order. The chip had heard it right; that bench is repaired, wrong contents are counted, and the numbers above are from after that.
+
+**Limits.** No real wire. A sender that breaks and holds the wire down silences all, as on any open-drain bus. At most 17 % of the wire's time is used, that is the price. The guarantee begins where a sender has understood its device (`hear/` says for which that is certain). It is for up to eight senders that keep their rounds; a ninth, or a clock off by more, ends it. A checksum of 16 bits can be wrong by chance.

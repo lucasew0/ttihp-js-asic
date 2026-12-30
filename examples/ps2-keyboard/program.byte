@@ -16,7 +16,12 @@ MSTAT = 0xB1
 begin:  st   r0, [r0+FIRST]
         st   r0, [r0+OFF]
         st   r0, [r0+KEY]
-        ldi  r1, 0xAA               ; self test passed
+empty:  in   r1, MSTAT              ; keys from before a reset are gone, all of them: the second half of "A is up" alone would be "A is down"
+        andi r1, 0x40
+        beq  passed
+        in   r1, MBOX
+        b    empty
+passed: ldi  r1, 0xAA               ; self test passed
         call send
 main:   waitev 0x21                 ; a command from the computer, or a key from our own host port
         in   r1, STATUS

@@ -42,7 +42,7 @@ This receives low-speed USB, 1.5 Mbit/s:
 
 Two instructions. The second does this on every bit: it samples in the middle, turns the NRZI code back into a bit, drops a stuffed bit, feeds the checksum, shifts the bit
 in, hands over a full byte, and moves its own clock when an edge comes early or late. The settings for it are ten words, listed at the top of
-[the file](../examples/usb-mouse/engine0.bit). With 13 instructions that watch for the end of a packet, 8 that send, and 234 words for the byte-engine it is a
+[the file](../examples/usb-mouse/engine0.bit). With 13 instructions that watch for the end of a packet, 8 that send, and 235 words for the byte-engine it is a
 [mouse](../examples/usb-mouse) that a USB host written by somebody else finds, asks for its descriptors and recognises.
 
 For a bus from a page of text to a checked wave, see [the first demo](../demos/1-spec-to-wire/README.md); to write your own, [six steps](first-program.md). [All 22 programs](../examples).
@@ -151,7 +151,7 @@ delays; the delays are checked by timing analysis, which leaves [0.5 ns in the s
 - **Nothing has run on hardware.** No cable, no analog effects. There is an [FPGA project](../fpga/de10_lite) that nobody has loaded on a board yet.
 - **Fast wires.** A bit needs about three clocks, 50 ns, to be safe; below that some protocols work and some do not. An engine sets several data wires one after the other, so a wide fast bus such as LPC at
   33 MHz is out of reach (it ran at 3).
-- **Big programs.** 32 instructions for each engine, 1 KB for the processor and its data. The mouse with its tables fills 476 of 512 words.
+- **Big programs.** 32 instructions for each engine, 1 KB for the processor and its data. The mouse with its tables fills 477 of 512 words.
 - **Slow answers from the processor.** As a JTAG target the chip follows 500 kHz, as an SWD target 700 kHz. Everything that a table or a lookup can answer is faster.
 - **Ethernet at the edge of the standard.** 10BASE-T is received with edges up to 8 ns early or late. The standard allows 13.5.
 - **Ease.** An AI session that knew nothing of the chip programmed the bus of the [first demo](../demos/1-spec-to-wire/README.md) from [our guide](first-program.md), without the Verilog, and was right [at the first

@@ -2114,3 +2114,44 @@ With the pause that `soon.py` works out: **0 wrong of 1,203 moments**. The few t
 **Limits.** How often a loop runs without a look must be written down by hand (`programs()`), for 10 loops in four programs. Every branch may go both ways, so the number can be larger than the truth. The number is for messages that fit into the queue of four words, as all our made-up ones do. Not asked yet: the lamp (72), the phone (64), the cable (54) and the others. The merged v0.1 has the same byte-engine; tried there with two devices and the four programs, every moment right.
 
 **Not new:** worst-case execution time is a field of its own since the 1980s. New to us; no first claimed.
+
+## The chip sees the shape of the signal (Dec 30 2026): works in simulation, firmware and four cheap parts, 89-scope.patch
+
+**Idea.** A protocol chip sees zeros and ones. When a device doesn't answer, the reason is often in between: a pull-up resistor that is too weak, a device that runs on 1.8 V, two outputs that fight for a wire. People then fetch an oscilloscope. Here the chip is one. Files: `verify/scope/`.
+
+![Four wires as the chip sees them](scope/picture.png)
+
+**How.** An input pin only tells whether the voltage is above some level. So the level is moved. One pin gives fast pulses, a resistor and a capacitor make a steady voltage of them, and two more resistors mix it with the wire's voltage at a second input pin. The higher the steady voltage, the lower the wire's voltage at which that pin changes. For each of 47 steps the chip waits for the wire's edge, then looks 64 times, up to 60 million times a second, and lays 16 such curves on top of each other. A point that was seen sometimes but not always is where different bits differ, as in an eye diagram (the green area in the picture). The picture takes 376 words of the memory, the program 86, two of the four engines work. One picture takes about 10 ms.
+
+**It measures itself first.** At which voltage a pin changes is different for every chip, and so are the parts. Once for a board the chip holds the wire low, then high, then switches it to and fro, and so finds its own level, its hysteresis and how slowly the mixture follows.
+
+**The diagnosis** (`doctor.py`) is worked out on a computer from the pictures: how high, how low, how slowly it rises, and one of five words: fine, flat, high too low, low too high, rises too slowly.
+
+**The wire** (`copper.c`) is a model of the physics, run clock by clock beside the chip's Verilog: resistors 1 to 5 % off, capacitors 20 to 30 %, pin levels between 42 and 58 % of the supply, hysteresis up to 6 %, noise, 30 to 250 pF on the wire. The program knows none of these numbers.
+
+**Results.** Fresh made-up devices with made-up protocols (pulses of 1.5 to 12 µs) on made-up wiring, a new chip and board for every seven. The programs were frozen before this last round:
+
+| | right word |
+|---|---|
+| 140 devices: good pull-up, good driver, pull-up too weak, nobody there, device of a lower voltage, somebody holds the wire down, somebody holds it up | 140 of 140 |
+| the same on the merged v0.1 | 28 of 28 |
+| control (one version earlier): pin levels not measured but taken for half the supply | 25 of 28, and voltages are up to 0.23 of the supply off |
+| control (one version earlier): the slow voltage gets no time to settle | 13 of 28 |
+
+Where the device drives both levels, the voltages are within 0.02 of the supply (half of them) and 0.07 (the worst). The time constant of a pull-up is right within 40 % for nine in ten.
+
+**Four mistakes on the way,** each found by looking at what did not fit, after 138 and 139 of 140 had already been right:
+- *An old edge taken for a new one.* `wait rise` compares with the last level that the engine has seen, and that was before it was stopped. A test of the chip's own parts said 471 ns where 202 was true. The engine now waits for low and then for high. **Worth knowing for every program that stops and starts an engine.**
+- *A noisy edge the other way* can look like a rise for one clock. The low level must now be seen twice.
+- *A rare low bit* is seen at some of the 47 steps and missed at others. The first version took the first step as the answer and once called a good wire bad; now the lowest one counts.
+- *A device of 1.8 V* at an input that changes at 58 % of the supply hardly starts the picture. Nothing is said about its rise any more.
+
+**Not new:** a comparator with a moving level and many repeated looks is how sampling oscilloscopes work, and FPGA hobbyists have built scopes from input pins and a pulsed output before; the big chips have it as "eye scan" in their fast receivers. New to us is that a chip that speaks any protocol can also say why the wire doesn't. We found nothing like it in the descriptions of the other contest entries (not all of their files were read). No first claimed, no code borrowed.
+
+**Limits.**
+- Simulation. No real board tried; the Tiny Tapeout input pins' own capacitance and hysteresis are guesses.
+- The four parts pull at the wire like a resistor of about 100 kΩ. A weak pull-up of 20 kΩ or more therefore looks a bit weaker than it is.
+- The chip sees an edge only from half way up, because an ordinary pin starts the picture. A wire that never gets that far has only its highest and lowest voltage measured.
+- Edges faster than about 0.2 µs all look alike, so ringing on fast lines is not seen.
+- A bit that is hardly ever 0 may be seen at one step only; then the picture shows it at the height of that step.
+- The device has to go on talking for about a tenth of a second for all pictures.

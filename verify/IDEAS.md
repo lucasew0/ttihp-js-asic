@@ -1890,3 +1890,29 @@ Limits: simulation; 5 Mbit/s, because the byte-engine needs about 114 clocks for
 **Mistakes on the way.** At first the rules let an engine sleep as long as it liked. That excused the lost word ("the queue must have been full") and two of the four planted faults were missed. Now they know how fast an engine is. And an event lost on the very clock on which somebody clears it can not be found this way, and is no fault by this measure: "event, then clear" explains it.
 
 **Limits.** Simulation; two of the four bit-engines, three small programs; not the checksum units, reflex table or timer.
+
+## Two chips agree on the exact moment, whatever the cable (Dec 30 2026): works in simulation, firmware only, 81-moment.patch
+
+**Idea.** Two chips sit at the two ends of a cable. Their crystals differ, and nobody has measured the cable. Still both are to do something at the same moment. Each chip beats: a pulse about every 170 µs, with 16 bits of data behind it, one wire each way. Each counts how many clocks after its own beat the other's arrives. If the slave is late, it hears the master too early and the master hears the slave too late; the cable adds the same to both counts. So the counts are equal exactly when the beats are. The chips tell each other their counts in the data, and the slave makes its rounds a little longer or shorter until they are. The cable's length comes out as well. Files: `verify/moment/`.
+
+**Not new:** two-way time transfer is old, and IEEE 1588, White Rabbit (CERN) and DTP (SIGCOMM 2016) do it with special circuits, to well under a nanosecond in White Rabbit's case. Here it is a program on ordinary pins with a 16.7 ns clock. No first claimed, no code borrowed.
+
+**How.** One engine is the metronome; the fraction of its divider makes a round longer in steps of half a clock. One looks at the other wire on each of 64 clocks after the beat, one reads the data, one is a bell that strikes on a numbered beat. The byte-engine counts, steers and learns what the crystal does wrong; 221 of 512 words. All four engines are used.
+
+**Results,** final program, seeds it had never seen; each pair with crystals off by up to 100 ppm each and up to 100 m of cable each way (5 ns a metre). Distance between the two beats, from 20 to 40 ms after the start:
+
+| | pairs | worst, middle pair | worst of all | average |
+|---|---|---|---|---|
+| clean | 24 | 20 ns | 29 ns | 0 to 2 ns |
+| edges jitter by 10 ns (sigma) | 10 | 30 ns | 36 ns | -2 to 1 ns |
+| a stray spike of 50 to 300 ns every ms on each wire | 24 | 24 ns | 114 ns | -2 to 1 ns |
+
+The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable felt: within 3 m. Pulled for 20 ms: the slave goes on alone and is 14 to 691 ns away by then, and under 30 ns again after it is put back, 12 of 12. Another master at another moment put in its place: found again 40 of 40.
+
+**Control.** A slave that wants the other beat at a fixed count and does not ask how far it came: 9 of 10 settle with an error of the cable's delay less 509 ns, so each nanosecond of cable is a nanosecond of error; the tenth had not settled.
+
+**The limit of the method.** If the way back is longer than the way there, half of the difference stays (100 ns there and 300 back: 99 ns). No program at the ends can know that.
+
+**Mistakes on the way,** all in the program, each found by a harder test: words from the beat before were taken for new ones; the two ends could agree half a round apart, each taking a data bit of the other for its beat, and then for two of 40 phases again, because the other's word came just when old words are thrown away; one spike could make the slave begin again or change its beat's number. Now whoever has the beat believes nothing wild that it hears only once.
+
+**Limits.** Simulation; steady delays on the wires, no real cable, no temperature. The bell's number counts to 32 beats (5.5 ms). No engine is left for another protocol at the same time, and made-up protocols have no place in this one.

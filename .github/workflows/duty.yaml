@@ -1,0 +1,91 @@
+# Measures the finished layouts of two builds with a clock that is not high for half of its period:
+# setup and hold in three corners, then the tests on the gates with the layout's real delays.
+name: duty
+on:
+  push:
+    branches: [combined-gentle-recovery-duty]
+permissions:
+  actions: read
+  contents: read
+env:
+  PDK: ihp-sg13cmos5l
+  PDK_ROOT: /home/runner/pdk
+
+jobs:
+  timing:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: gentle, run: 52593957591 }    # f757430, combined-gentle-recovery
+          - { chip: base, run: 52465921585 }      # 1773146, combined-undo-twins
+    steps:
+      - uses: actions/checkout@v7
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: logs
+      - name: Keep only what is needed
+        run: |
+          F=$(dirname "$(find logs -type d -path '*wokwi/final/sdf')")
+          mkdir -p final && cp -r "$F"/nl "$F"/sdc "$F"/sdf "$F"/spef final/
+          rm -rf logs; find final -type f -exec ls -la {} \;
+      - name: Setup and hold with the clock high for 40 to 60 %
+        run: |
+          P=$(realpath "$PDK_ROOT/$PDK")
+          for c in slow typ fast; do
+            docker run --rm -v "$PWD:/w" -v "$P:/pdk:ro" -w /w -e FINAL=/w/final -e PDK_DIR=/pdk -e CORNER=$c \
+              ghcr.io/librelane/librelane:3.1.0 sta -exit -no_splash test/duty.tcl
+          done
+      - name: Netlist and delays for Icarus
+        if: matrix.chip == 'gentle'
+        run: cd test && python delays.py ../final ../delays && ls -la ../delays
+      - uses: actions/upload-artifact@v7
+        if: matrix.chip == 'gentle'
+        with:
+          name: delays
+          path: delays
+          retention-days: 7
+
+  gates:
+    needs: timing
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        clock: [{ corner: slow, high: 55 }, { corner: slow, high: 45 }, { corner: fast, high: 55 }]
+        tests: [test, test_half, test_half_in, test_parts]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v8
+        with:
+          name: delays
+          path: delays
+      - name: Install Icarus 13 and cocotb
+        run: |
+          pip install -r test/requirements.txt
+          wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -y && sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+      - name: Tests on the gates with real delays
+        run: |
+          cd test
+          make DELAYS=../delays/${{ matrix.clock.corner }}.sdf CLOCK_HIGH=${{ matrix.clock.high }} \
+               COCOTB_TEST_MODULES=${{ matrix.tests }} > run.log 2>&1 || true
+          echo "SDF messages: $(grep -c 'SDF ERROR\|SDF WARNING' run.log || true)"; grep -m 20 'SDF ERROR' run.log || true
+          grep -v 'SDF WARNING' run.log | tail -n 150
+          python -m cocotb_tools.check_results results.xml

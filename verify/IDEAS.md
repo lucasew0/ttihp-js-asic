@@ -1868,3 +1868,23 @@ Limits: simulation, one accident at a time, one register of 16 bits, 200 kHz, th
 Limits: simulation; 5 Mbit/s, because the byte-engine needs about 114 clocks for a symbol (the sender does 7.5); K28.7 is not used, as it can look like a comma in the wrong place; one good comma is believed at once, a real receiver waits for several; no real 8b/10b hardware tried.
 
 **Credit.** Widmer & Franaszek, IBM 1983; Tiny Tapeout 26 "PCS Lite: Asynchronous 8b10b SerDes" for the nudge; Ola Groettvik's encdec8b10b as outside judge. No code borrowed.
+
+## Three at one register at once: is there an order that makes sense? (Dec 30 2026): kept, tests, and a chip fault found, 80-order.patch
+
+**Idea.** The host, the byte-engine and the bit-engines share queues, flags and run bits. Databases have the same trouble with many users at once, and are tested with one question: is there *some* order, one operation after the other, that explains every answer? (Linearizability, Herlihy and Wing 1990; Jepsen asks it of real databases.) The nudge was Google's paper on hangs that only show when two state machines meet at an unlucky moment. Files: `verify/order/`.
+
+**How.** The host and a random byte-engine program do 15 kinds of operations on shared things (give and take words, read levels, clear flags, ring the doorbell, start and stop engines, halt), while two bit-engines pass words on. The byte-engine writes down the chip's own timer before each operation, so nothing is read from inside the chip and the method would work on silicon. The rules say only what one operation does alone. A search then looks for an order. One of the host's operations can also be slid through consecutive clocks, so that it meets on the same clock whatever is near.
+
+**The fault.** If the host starts the byte-engine on the very clock on which its HALT is reported, the start wins in the run bit, but the byte-engine's own flip-flop `hlt` never sees the run bit fall and stays set. The chip then says that it runs and does nothing; further starts do not wake it, only a stop or a reset. Neither "halt, then start" nor "start, then halt" ends like that. One clock out of 500 positions tried, and the same in every version tried: merged v0.1, half-clock, the three combined chips, paired VLIW. The proofs "Verilog equals golden model" could not see it, because the model has the same rule.
+
+**Way around it, no chip change:** write a stop (0x200) and then the start (0x100). At 110 positions around the halt none goes dead. As far as I have read them, none of our programs starts a byte-engine that may be halting at that moment.
+
+**Repair.** The flip-flop `hlt` is not needed: `halted`, there for one clock, covers the one clock that counts. Five lines, one flip-flop fewer (`REPAIR` in `order.py`; not put into the chip). Proved with z3 for all states: old and repaired byte-engine are the same for ever unless a start meets the halt; the old one stays dead for ever; the repaired one always goes on. 120 fresh made-up protocols: the same results as merged v0.1 on every one (111 right both). The suites crowd, never, serdes and openocd pass on it. On the combined chip the same change cures the sweep; the proof was made for v0.1 only.
+
+**Nothing else found.** On the chip as it is, 1,200 random runs and 1,296 slid ones have an order. None of these random runs met the halt fault, it takes a sweep aimed at the halt, so random runs alone say little about one-clock faults.
+
+**Controls.** Four planted faults, all found: a word lost when another leaves the queue on the same clock (2 of 100 positions), an IRQ wiped out by a write to another flag (1 of 160), reading ahead that empties a queue, a byte-engine that ignores that the host has the bus.
+
+**Mistakes on the way.** At first the rules let an engine sleep as long as it liked. That excused the lost word ("the queue must have been full") and two of the four planted faults were missed. Now they know how fast an engine is. And an event lost on the very clock on which somebody clears it can not be found this way, and is no fault by this measure: "event, then clear" explains it.
+
+**Limits.** Simulation; two of the four bit-engines, three small programs; not the checksum units, reflex table or timer.

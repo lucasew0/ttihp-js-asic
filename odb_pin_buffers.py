@@ -1,10 +1,11 @@
 """
-Puts the cells of every output next to its pin (braavos_halfedge.v): three flops, the XORs and the two multiplexers.
+Puts the three flops and the two XORs of every output next to its pin (braavos_halfedge.v).
 
 After the falling edge these outputs have half a clock to reach the outside, and global placement does not
 know that: it would leave the flops near the engines. In front of the flops there is a whole clock, or half
 a clock for logic that stands still or has just been clocked. Runs right after global placement; the repair
-and the detailed placement that follow make the cells legal again.
+and the detailed placement that follow make the cells legal again. The cell's two multiplexers stay where they are:
+with them at the pins too, more long wires end there and global routing no longer fits everything in.
 """
 import click
 from reader import click_odb
@@ -45,17 +46,12 @@ def pull(reader):
         at = port(nets["X"]).getBBox()
         flops = [driver(nets[n]) for n in "AB"]
         assert all("_df" in name(f) for f in flops), [name(f) for f in flops]
-        cells = [xor] + flops + [reader.block.findInst(xor.getName()[:-1] + m) for m in "ml"]
-        assert all(cells), "a multiplexer is missing: were the cells of braavos_halfedge renamed?"
-        # the small gates between the flops, and the third flop: whatever feeds a cell of the group and has a flop's level at an input
-        for cell in cells[1:4]:
-            for net in inputs(cell).values():
-                gate = net.getFirstOutput() and driver(net)
-                if gate and "_xor2_" in name(gate) or gate and "_xnor2_" in name(gate):
-                    before = [driver(n) for n in inputs(gate).values() if n.getFirstOutput()]
-                    if any(b in flops for b in before):
-                        cells += [gate] + [b for b in before if "_df" in name(b) and b not in flops and cell is flops[1]]
-        for cell in {c.getName(): c for c in cells}.values():
+        # the gate in front of the falling edge's flop, and the third flop, whose level it takes; without them near, the
+        # rising edge's flop drives a long wire
+        gate = driver(inputs(flops[1])["D"])
+        third = [f for f in map(driver, inputs(gate).values()) if "_df" in name(f) and f not in flops]
+        assert len(third) == 1 and len(inputs(gate)) == 2, f"unexpected cells in front of {flops[1].getName()}"
+        for cell in [xor] + flops + [gate] + third:
             x, y = cell.getLocation()
             to = (min(max(at.xMin(), core.xMin()), core.xMax() - cell.getMaster().getWidth()),
                   min(max(at.yMin(), core.yMin()), core.yMax() - cell.getMaster().getHeight()))

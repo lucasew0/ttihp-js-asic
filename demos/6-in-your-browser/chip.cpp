@@ -21,6 +21,8 @@ void two_wires(void *p, uint32_t net_a, uint32_t net_b, uint32_t rate, uint32_t 
   auto m = static_cast<Vtwo *>(p);
   m->net_a = net_a; m->net_b = net_b; m->rate = rate; m->stuck = stuck;
 }
+// Which chip has no power: 1 the first one, 2 the other
+void two_power(void *p, uint32_t off) { static_cast<Vtwo *>(p)->off = off; }
 // `n` whole clocks. Every change of the four wires goes to `log` as (clocks so far) * 16 + levels; returns how many there were, `most` at most
 uint32_t two_run(void *p, uint32_t n, uint32_t rst_n, uint32_t ui_a, uint32_t ui_b, uint32_t *log, uint32_t most) {
   auto m = static_cast<Vtwo *>(p);

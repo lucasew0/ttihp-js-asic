@@ -33,7 +33,7 @@ All results are with their failures. What else we measured: [the write-up](docs/
 | [From a page of text to the wire](demos/1-spec-to-wire/README.md) | The bus above | 4,000 of 4,000 exchanges, 14 of 14 planted mistakes noticed |
 | [Four different buses at once](demos/2-four-at-once/README.md) | The sensor from above, a UART, LEDs and SPI both ways | 40 of 40 rounds, 0 of 497,873 edges moved |
 | [A device that brings its own driver](demos/3-own-driver/README.md) | An unknown device sends the program for its own protocol, and the chip speaks it | 96 of 96; 318 of 320 in a larger run |
-| [Any cable will do](demos/4-any-cable/README.md) | Two chips talk while wires are swapped, cut and shorted | 30 of 30 cables, nothing lost |
+| [Any cable will do](demos/4-any-cable/README.md) | Two chips talk while wires are swapped, cut and shorted; on 10 of the cables one chip also loses its power and comes back | 40 of 40 cables: nothing lost, except the few words under way when the power fails |
 | [Not today](demos/5-not-today/README.md) | A sensor dies while it is read. The chip revives it and the program never notices | 0 of 84 failures noticed; without the chip 84 |
 
 A second judge for the first demo was written by another session of the same AI, which had seen only the page of rules. It found a mistake in our program: 471 of 480 requests right. After a message for somebody else the chip was

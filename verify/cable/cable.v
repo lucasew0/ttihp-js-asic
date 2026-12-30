@@ -2,6 +2,7 @@
 // stuck, disturbed or cut while the simulation runs. A net is a number between 0 and 4095 that creeps towards what is driven.
 module cable_top (
     input  wire        clk, input wire hold_b, input wire rst_n,
+    input  wire [1:0]  off,                 // a chip without power: 1 the first one, 2 the other
     input  wire [7:0]  ui_a, ui_b, output wire [7:0] uo_a, uo_b,
     input  wire [11:0] net_a, net_b,        // three bits a pin: the net 0 to 3, 4 and more: open
     input  wire [31:0] rate,                // eight bits a net: part of the way to go in a clock, of 256
@@ -16,8 +17,8 @@ module cable_top (
   always @(negedge clk) gate_b <= !hold_b;
   wire clk_b = clk & gate_b;
   wire [3:0] in_a, in_b;
-  tt_um_lucasew0_braavos a (.ui_in(ui_a), .uo_out(uo_a), .uio_in({4'hF, in_a}), .uio_out(out_a), .uio_oe(oe_a), .ena(1'b1), .clk(clk), .rst_n(rst_n));
-  tt_um_lucasew0_braavos b (.ui_in(ui_b), .uo_out(uo_b), .uio_in({4'hF, in_b}), .uio_out(out_b), .uio_oe(oe_b), .ena(1'b1), .clk(clk_b), .rst_n(rst_n));
+  tt_um_lucasew0_braavos a (.ui_in(ui_a), .uo_out(uo_a), .uio_in({4'hF, in_a}), .uio_out(out_a), .uio_oe(oe_a), .ena(1'b1), .clk(clk), .rst_n(rst_n & !off[0]));
+  tt_um_lucasew0_braavos b (.ui_in(ui_b), .uo_out(uo_b), .uio_in({4'hF, in_b}), .uio_out(out_b), .uio_oe(oe_b), .ena(1'b1), .clk(clk_b), .rst_n(rst_n & !off[1]));
   assign drive_a = oe_a[3:0]; assign drive_b = oe_b[3:0];
 
   reg [3:0]  high, low;

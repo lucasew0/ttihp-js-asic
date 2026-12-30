@@ -27,14 +27,14 @@ out.loft = jobs.loft.map(([programs, requests]) => {
   l.drop();
   return answers;
 });
-out.cable = jobs.cable.map(([turns, plugs]) => {
+out.cable = jobs.cable.map(([turns, plugs, pulls]) => {
   const l = new Link(FIRMWARE.cable);
   l.waves = [0, 1, 2, 3].map(() => []);
   const from = l.n, edges = [];
-  for (const [netA, netB, rate, stuck] of plugs) { Object.assign(l, { netA, netB, rate, stuck }); l.plug(); for (let i = 0; i < turns; i++) l.step(); }
+  for (const [k, [netA, netB, rate, stuck]] of plugs.entries()) { Object.assign(l, { netA, netB, rate, stuck }); l.plug(); if (pulls[k] >= 0) l.pull(pulls[k]); for (let i = 0; i < turns; i++) l.step(); }
   Object.assign(l, { netA: [0, 1, 2, 3], netB: [0, 1, 2, 3], rate: [255, 255, 255, 255], stuck: 0 }); l.plug();
-  for (let i = 0; i < 2000 && l.sent.some((s, k) => s.length !== l.got[k].length); i++) l.step(false);
-  const answer = [l.sent.map((s, k) => "" + s === "" + l.got[k]), l.got, l.n - from, l.waves.map(w => w.map(([t]) => t - from))];
+  for (let i = 0; i < 4000 && (!l.told || l.fallen >= 0 || l.sent.some((s, k) => s.at(-1) !== l.got[k].at(-1))); i++) l.step(false);
+  const answer = [l.judge(), l.gone, l.got, l.n - from, l.waves.map(w => w.map(([t]) => t - from))];
   l.drop();
   return answer;
 });

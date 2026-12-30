@@ -41,6 +41,19 @@ def test_a_clean_line_from_any_phase(seed):
     assert listen.right(listen.stream(r, 100), r)
 
 
+def test_however_long_the_line_was_at_rest():
+    """One symbol has 120 clocks: the first message comes at every fifth of them"""
+    for wait in range(480, 600, 5):
+        r = random.Random("rest")
+        bits, e = listen.stream(r, 30), listen.Ear()
+        e.b.clock(wait)
+        e.play(listen.line(bits))
+        e.b.clock(230)
+        got = e.heard()
+        assert listen.agrees(bits, got), wait
+        assert [x for x in got if not x[2]][-28:] == listen.model(bits)[-28:], wait             # all of it but the comma and the symbol after it
+
+
 @pytest.mark.parametrize("fast", (-.03, .03))
 def test_a_sender_with_another_clock(fast):
     r = random.Random(f"fast{fast}")

@@ -2155,3 +2155,31 @@ The three misses are the same one: a pull-up so weak (or a wire so long) that th
 - Edges faster than about 0.2 µs all look alike, so ringing on fast lines is not seen.
 - A bit that is hardly ever 0 may be seen at one step only; then the picture shows it at the height of that step.
 - The device has to go on talking for about a tenth of a second for all pictures.
+
+## Does the world stand still while the host talks? (Dec 30 2026): a mistake of one bench, now looked for in all, 90-still.patch
+
+**The occasion.** In the oscilloscope above, most pictures had one odd point. Putting `wait low`, `wait high` in the place of `wait rise` seemed to repair it, and we wrote down a reason: an engine that is stopped and started takes an old edge for a new one. The reason was wrong. The chip compares a pin with the clock before (`lane_d` in `braavos_bit_engine.v`), whether the engine runs or not, and a trace of all 752 moments at which `wait rise` went on showed 752 real edges.
+
+The true cause was the bench. It has two hands: one moves the wires, the other is the host on SPI. While the host asked "are you ready?" the chip's clock went on for some 500 ticks and the wire's did not. The program had been "repaired" until it was right for 140 of 140 devices on a bench that was wrong. **A repair that works does not prove the reason for it.**
+
+**Now every bench is asked** (`verify/still/`, 3 tests, 2 s). A plugin for pytest watches our tests from outside and lists each place where the host talks and
+- *blind*: a pin of the chip changed meanwhile, and the bench has nothing that looks at every clock, or
+- *frozen*: a wire of the device moved shortly before and shortly after, but never meanwhile.
+
+Neither is a mistake by itself. The watcher finds two toy benches with the mistake and leaves a good one alone.
+
+**Result.** 51 test files, 293,000 times the host talked, 56 places listed and read by hand. None has the mistake of the oscilloscope: the host talks before the test begins, after it is over, or in a pause that the bench chose, and the benches in which it talks in the middle let the world go on.
+
+**The other question: does an answer hang on how fast the host is?** `HOST=23` makes it almost five times slower. 23 test files were run that way. Tests failed in five of them:
+
+| idea | why | what we did |
+|---|---|---|
+| 70, two protocols on one wire | **a real fault of the program**, see below | repaired |
+| 79, receiver for 8b/10b | after some lengths of silence the symbol right behind the first comma is marked wrong too (never taken for another one). Nobody had written that down | written down, and tested for a whole symbol of starting moments |
+| 48, crowd | the bus master of the bench hurried after the host's pause and broke the bus's own timing rules | bench repaired |
+| 64, phone | the test counted how often an engine had looked before the sound began | both parts are started at once |
+| 31, mend | the test measures a time in which the host reads twice, and a read takes 37 µs now | nothing, that is right |
+
+**The fault in 70.** Before two chips share a wire, each looks for the level at which it sees the other one best. A chip that was switched on alone, some milliseconds before the other, took noise and the rest of its own signal for the other one in 10 of 40 cases. It stopped looking, and the other one then never found it: 2 of 24 pairs with a fast host, 3 of 24 with a slow one. Our bench had always started both within 0.4 ms. Now only one clean edge in a word counts, and only while the chip's own signal stands still. That signal moves by chance, so that the two don't stay side by side, and the level comes from six looks. A chip alone waits (40 of 40, twice as long as before), and 36 of 36 pairs find each other when one comes up to 5 ms after the other, 12 of these on the merged v0.1. At ordinary input levels the chosen level is as good as before: 46 of 48 messages arrive in the first 24 pairs, 40 of 44 with the old program. At very uneven ones (0.36 and 0.64) only about half do, as before (44 of 96, old 47 of 96); one test asked for a little more than that from four pairs, which was luck, and now asks whether looking helps. 124 words instead of 90. The chip itself is fine.
+
+**Not asked:** tests in cocotb (one clock for everything, so this can't happen there), benches that don't use our `Board` (the two-chip ones run in one Verilog model), and whether the pauses that a bench chose are the ones a real host would choose.

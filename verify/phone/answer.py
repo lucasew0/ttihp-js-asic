@@ -330,8 +330,7 @@ class Chip(Board):
         self.write(0, code)
         for a, ws in engines:
             self.write(a, ws)
-        self.write(R.eng(0, 0), [1])
-        self.write(R.glob(R.G_CTRL), 0x100)
+        self.write(R.glob(R.G_CTRL), 0x101)                     # both at once: how many looks come before the sound does not hang on the host's speed
 
     def pins(self):
         v, oe = self.sim.uio_out, self.sim.uio_oe

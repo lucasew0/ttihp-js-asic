@@ -183,9 +183,11 @@ def model(bits, count=0):
 
 
 def agrees(bits, heard):
-    """The chip's output against the model. A wrong symbol's byte may be anything. What the line engines had counted before the first bit is not known."""
-    for count in range(10):
-        want = model(bits, count)
+    """The chip's output against the model. A wrong symbol's byte may be anything. What the line engines had counted before the first bit is not known.
+    On a line at rest there is no edge to follow, so the very first bit may be read twice or not at all; the comma repairs that, but the symbol after it can
+    then be marked as wrong too."""
+    for count, first in ((c, f) for f in (bits, bits[0] + bits, bits[1:]) for c in range(10)):
+        want = model(first, count)
         for skip in range(2):               # words of the idle line before it
             got = heard[len(heard) - len(want) - skip:len(heard) - skip]
             if len(got) == len(want) and all(g[2] == w[2] and (w[2] or g[:2] == w[:2]) for g, w in zip(got, want)):

@@ -39,8 +39,9 @@ def wires(r):
                 limits=[r.uniform(0.45, 0.55) for _ in "ab"], noise=0.01, late=r.choice([-1, 0, 1]))
 
 
-def pair(seed, i, how="", messages=3, shortest=(40, 4000), **k):
-    """{what: how often}: messages that arrived, of both directions, and how long both were talking at once"""
+def pair(seed, i, how="", messages=3, shortest=(40, 4000), late=20000, **k):
+    """{what: how often}: messages that arrived, of both directions, and how long both were talking at once.
+    `late`: the second chip is switched on up to so many clocks after the first one"""
     r = random.Random(f"{seed}/{i}/both")
     p, ps, ph = one_wire(seed, 2 * i, shortest)
     q, qs, qh = one_wire(seed, 2 * i + 1, (max(shortest[0], p.pulse / 3), min(shortest[1], p.pulse * 3)))         # about as fast, so that both talk at once
@@ -48,7 +49,7 @@ def pair(seed, i, how="", messages=3, shortest=(40, 4000), **k):
     out, bad = Counter(), Counter()
     if how == "train":
         T.begin(a)
-        a.clock(r.randrange(20000))
+        a.clock(r.randrange(late))
         T.begin(b)
         steps = T.finish(a), T.finish(b)
         assert None not in steps, "no end of the training"

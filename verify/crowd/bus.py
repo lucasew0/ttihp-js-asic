@@ -283,6 +283,7 @@ def talk(m, model, rng, transactions, places=None, hasty=True):
             m.end()
         while m.host:
             m.step()
+        m.now = max(m.now, m.b.ns)              # it doesn't hurry to catch up with the time that the host took
     return None
 
 

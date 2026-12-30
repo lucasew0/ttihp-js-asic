@@ -4,6 +4,7 @@
   python typist/computer.py torrent SEED 0 8    it never stops: whole messages are left out, but every line is one that was said, in this order
   python typist/computer.py pulled SEED 0 8     now and then it is pulled out in the middle of a message and is back 2.5 ms later
   python typist/computer.py rubbish SEED 0 8    noise on its wires, then silence: from then on every message is right
+  python typist/computer.py asleep SEED 0 8     the computer sleeps for some milliseconds and wakes the bus as the standard says, and the device talks all the time
   python typist/computer.py calm SEED 0 8 "letting go"    a program from which an idea is missing (typist.WITHOUT)
 
 The computer is that of partner/usb.py (it checks every packet, bit times, checksums, how soon an answer comes) with the rhythm of a real one: a keep-alive
@@ -68,6 +69,21 @@ class Computer(partner.Host):
         self.mine = None
         self._line(self.b.sim)
 
+    def idle_pulse(self, rest=8):
+        """The keep-alive, and at least so many bit times until the next packet"""
+        t = self.b.ns + 3 * partner.BIT
+        self._play([(t, usb.SE0), (t + 2 * partner.BIT, usb.J)])
+        self.wait(rest)
+
+    def sleep(self, r):
+        """Nothing for a while, then 20 ms of K, an end of packet, and 10 ms with keep-alives only"""
+        self.b.clock(int(r.uniform(4, 10) * 60_000))
+        t = self.b.ns + 1000
+        self._play([(t, usb.K), (t + 20 * MS, usb.SE0), (t + 20 * MS + 2 * partner.BIT, usb.J)])
+        for _ in range(10):
+            self.b.clock(59_000)
+            self.idle_pulse()
+
     def plug_in(self):
         """What Linux does until the keyboard works"""
         r, f = partner.request, partner.descriptor
@@ -106,7 +122,7 @@ class Computer(partner.Host):
         n = 0
         while self.b.ns < end:
             t = self.b.ns
-            self.idle_pulse()
+            self.idle_pulse(self.gaps.choice((0, 0, 3, 8)))
             n += 1
             if n % every == 0:
                 ack = r.random() >= lose
@@ -162,7 +178,7 @@ def lines(lesson, text):
 
 def judge(kind, got, said, slots):
     whole = [m for _, m, sure in said if sure]
-    if kind in ("calm", "rubbish"):
+    if kind in ("calm", "rubbish", "asleep"):
         need(got == whole, f"{len(got)} lines for {len(whole)} messages" if len(got) != len(whole) else "wrong text")
     elif kind == "torrent":
         need(len(got) >= min(slots - 1, len(whole)), f"only {len(got)} lines, {slots} places")
@@ -181,9 +197,11 @@ def judge(kind, got, said, slots):
         need(not any(s for _, _, s in said[k:]), "a whole message is missing at the end")
 
 
-def follow(c, r, plan, every):
+def follow(c, r, plan, every, first=None):
     """The device does what is planned, and then nothing until the chip has typed all that it has to say"""
     c.b.plan, c.b.at = [(t, v[0] << 2 | v[1] << 3 | v[2] << 4) for t, v in plan], 0
+    if first:
+        first(r)
     c.use(r, plan[-1][0] + 3 * MS, every)
     idle = 0
     while idle < 4:
@@ -209,7 +227,7 @@ def trial(kind, seed, i, n=None, every=1, without=None, **k):
             lines(lesson, c.text)                               # whatever it made of that, it is whole lines
             c.text = ""
         plan, said = story(kind, p, r, c.b.ns + 2000 + r.random() * 1000, n)
-        follow(c, r, plan, every)
+        follow(c, r, plan, every, c.sleep if kind == "asleep" else None)
         got = lines(lesson, c.text)
         judge(kind, got, said, slots)
         return p, None, len(got)

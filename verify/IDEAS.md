@@ -2278,6 +2278,17 @@ Controls: without the part that notices a broken-off message, without letting go
 
 **A mistake of the bench.** The pause between two messages was counted from the last edge. A message that ends like the wire at rest is longer than that (88 had said so already).
 
+**Repaired after a check by another thread of ours (93b-frame.patch).** In a real frame the question for keys follows the keep-alive at once, and `moment.py` had never asked like that. When a fast device talked just then, the question got no answer: 15 of 108 moments, no text lost, but a computer counts that as an error. Four mistakes, all in the program, none in the chip:
+
+- The keep-alive was seen up to 4 µs late, and then the receiver was started again although the next packet had begun, so it read the question two bits shifted. The receiver now waits for D+ to rise, which a keep-alive does not do, and is left alone after one.
+- The look between the first two bytes of a packet was also taken when the first byte had been there for some time.
+- 20 µs of rest was a hair too little for a listener that is started again after each message (22 of 150 moments in the worst place): one more look in a data packet.
+- While a computer wakes the bus (20 ms of K) the program read ones and never looked at the device: 14 of 32 messages lost. Now it looks after each byte of ones.
+
+The sweep now also asks right behind the keep-alive. With the repaired program, all on fresh devices: 7,858 of 7,858 moments on 12 devices, 659 of 659 on two more with the merged v0.1, five stories (the fifth: the computer sleeps and wakes up while the device talks) 50 of 50 with 635 lines, the 28 difficult computers, and three devices more with the real Linux kernel, 24 lines. The slowest answer is still 4.5 bit times, the program still 512 words, and the queue holds 40 instead of 44 messages of one word (10 instead of 11 of four). Controls with the first and the last mistake put back fail.
+
+**The lesson.** The device was moved over every moment, but the computer always spoke in the same rhythm. If two sides are independent, both have to be moved.
+
 **Limits.** Simulation only, no real computer, no real transceiver. Hexadecimal digits come out right on American and German keyboards, not on French ones, where digits need Shift. It types into whatever window is open. After its messages the device must rest 20 µs, and a message that was broken off is noticed after 1 to 2 ms, by the computer's keep-alive. A host has to load program and lesson first.
 
 **What is known already.** Keyboard wedges are old, and so are small boards that turn a serial line into keys. Two other entries of this contest had a simulated USB device accepted by a Linux kernel before (we had the mouse). A protocol chip that types what a device with an unknown protocol says is new to us, but we don't claim to be the first.

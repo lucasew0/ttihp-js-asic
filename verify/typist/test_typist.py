@@ -174,9 +174,9 @@ def test_difficult_computer(situation, clock):
 
 
 # -------------------------------------------------------------------------------------------------------------- and it types
-@pytest.mark.parametrize("kind", ["calm", "torrent", "pulled", "rubbish"])
+@pytest.mark.parametrize("kind", ["calm", "torrent", "pulled", "rubbish", "asleep"])
 def test_devices(kind):
-    for i in {"calm": (3, 5), "torrent": (0,), "pulled": (2, 4), "rubbish": (6,)}[kind]:
+    for i in {"calm": (3, 5), "torrent": (0,), "pulled": (2, 4), "rubbish": (6,), "asleep": (1, 7)}[kind]:
         p, wrong, n = trial(kind, "typist", i, n=5 if kind != "torrent" else None)
         assert not wrong, f"{p.name}: {wrong}"
 
@@ -187,7 +187,7 @@ def test_as_fast_as_the_computer_asks():
     assert not wrong and n == 2
 
 
-@pytest.mark.parametrize("kind, i, idea", [("pulled", 5, "silence"), ("calm", 2, "letting go")])
+@pytest.mark.parametrize("kind, i, idea", [("pulled", 5, "silence"), ("calm", 2, "letting go"), ("asleep", 7, "waking")])
 def test_without_an_idea(kind, i, idea):
     assert trial(kind, "typist", i, without=idea)[1]
 
@@ -195,6 +195,12 @@ def test_without_an_idea(kind, i, idea):
 def test_every_moment():
     p, out = moment.sweep("typist", 6, step=11_000)
     assert not [x for x in out if x[3]] and max(x[2] for x in out) < 6
+
+
+def test_every_moment_of_a_frame():
+    """The question for keys may follow the keep-alive after two bit times, just when a fast device has brought four words"""
+    assert not [x for x in moment.sweep("n93", 6, step=1_300, only=("frame",))[1] if x[3]]
+    assert [x for x in moment.sweep("n93", 6, step=1_300, only=("frame",), program=typist.program_without("restart"))[1] if x[3]]
 
 
 def test_an_answer_that_waits_for_the_device_is_late():

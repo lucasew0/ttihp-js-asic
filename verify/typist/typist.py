@@ -16,6 +16,7 @@ sys.path[:0] = [os.path.join(HERE, x) for x in ("../partner", "../kin", "../teac
 import usb as partner  # noqa: E402
 from kin import taught  # noqa: E402
 from lib.board import R  # noqa: E402
+from braavos.bitasm import assemble as bits  # noqa: E402
 from braavos.byteasm import assemble  # noqa: E402
 from protocols import usb_ls as usb  # noqa: E402
 
@@ -38,22 +39,54 @@ assert BUF + 7 <= 31                                          # as far as [r0+n]
 
 PROGRAM = """
 ; what the last token to us was: TOKEN = its PID, 1 for an IN at endpoint 1, 0 for none
-packet: jal  r6, drain              ; there is time for two looks at the unknown device after every packet,
-        jal  r6, drain
-idle:   in   r2, RX_BITS            ; and while nothing comes; not once the next one has begun
+packet: jal  r6, drain              ; there is time for two looks at the unknown device after a packet,
+look:   jal  r6, drain              ; for one each time that nothing comes,
+idle:   in   r2, RX_BITS            ; and for one between the two first bytes of a packet, if we saw the first one begin
+        in   r3, EOP_STAT
+        andi r3, 0x20
+        beq  none
+        in   r1, EOP_FIFO           ; an end without a byte before it: a bus reset, or the keep-alive that comes every millisecond. The receiver
+                                    ; did not even start, and must not be started again:
         andi r2, 0x1F
+        bne  idle                   ; perhaps the next packet has begun, and there is no time for anything else
+        in   r1, EOP_FLAG
+        andi r1, 8
+        beq  alive
+        out  r1, EOP_FLAG
+        st   r0, [r0+ADDR]
+        st   r0, [r0+NEWADDR]
+        st   r0, [r0+CONFIG]
+        st   r0, [r0+TOKEN]
+        ldi  r1, 0xC3
+        st   r1, [r0+PIDR]
+        ld   r1, [r0+NAK]
+        st   r1, [r0+LEFT]
+        b    q9
+alive:  in   r2, EAR_BITS           ; does the device's message stand still in the middle?
+        ld   r1, [r0+WRITE]
+        ld   r3, [r0+NEW]
+        sub  r1, r3
+        bne  part
+        andi r2, 0x1F
+        beq  q9
+part:   addi r2, r2, 1
+        ld   r1, [r0+OLD]
+        st   r2, [r0+OLD]
+        sub  r1, r2
+        bne  q9
+        jal  r6, forget
+q9:     jal  r1, next               ; only here: nothing else is urgent now. It goes on at `idle`, without a look: the question for keys may come
+                                    ; two bit times after the keep-alive
+
+none:   in   r3, RX_STAT            ; (after RX_BITS: a byte that is complete just now is seen here)
+        andi r3, 0x20
         bne  sync
-        in   r2, RX_STAT            ; (in this order: a byte that is complete just now is seen here)
-        andi r2, 0x20
-        bne  sync
-        in   r2, EOP_STAT
-        andi r2, 0x20
-        bne  sync
-        b    packet
-sync:   call get                    ; SYNC
-        cmpi r2, 0
-        beq  quiet
-        ld   r6, [r0+ONES]
+        andi r2, 0x1F
+        beq  look
+soon:   waitev 0x01                 ; SYNC, just now
+        jal  r6, drain
+sync:   in   r1, RX_FIFO
+pid:    ld   r6, [r0+ONES]
         ldi  r5, 0x1F
         waitev 0x01                 ; PID
         out  r6, CRC16              ; both checksums start after the PID, before the next bit
@@ -77,40 +110,11 @@ sync:   call get                    ; SYNC
 data1:  jal  r1, data
 skip:   call get                    ; ignore the rest, up to EOP
         cmpi r2, 0
+        beq  packet
+        cmpi r1, 0xFF               ; nothing but ones: the computer wakes us up, and does that for 20 ms
         bne  skip
-        b    packet
-
-; ---- the end of a packet without a byte: a bus reset, or the keep-alive that comes every millisecond
-quiet:  in   r1, EOP_FLAG
-        andi r1, 8
-        beq  alive
-        ldi  r1, 15
-        out  r1, EOP_FLAG
-        st   r0, [r0+ADDR]
-        st   r0, [r0+NEWADDR]
-        st   r0, [r0+CONFIG]
-        st   r0, [r0+TOKEN]
-        ldi  r1, 0xC3
-        st   r1, [r0+PIDR]
-        ld   r1, [r0+NAK]
-        st   r1, [r0+LEFT]
-        b    q9
-alive:  in   r2, EAR_BITS           ; does the device's message stand still in the middle?
-        andi r2, 0x1F
-        ld   r1, [r0+WRITE]
-        ld   r3, [r0+NEW]
-        sub  r1, r3
-        bne  part
-        cmpi r2, 0
-        beq  q9
-part:   addi r2, r2, 1
-        ld   r1, [r0+OLD]
-        st   r2, [r0+OLD]
-        sub  r1, r2
-        bne  q9
-        jal  r6, forget
-q9:     call next                   ; only here: nothing else is urgent now
-        b    packet
+        jal  r6, drain
+        b    skip
 
 ; ---- a token: checksum, address, endpoint
 token:  st   r1, [r0+TOKEN]
@@ -261,11 +265,13 @@ taken:  ld   r1, [r0+PIDR]          ; the next report goes with the other toggle
         b    p1
 
 ; ---- data packets
-data:   ldi  r4, BUF
+data:   ldi  r4, BUF+1
         jal  r6, drain              ; the first byte's checksum doesn't matter: time for two looks
         call getb
-        jal  r3, keep
-        call get                    ; perhaps the last byte: the checksum has to be read before the next bit
+        cmpi r2, 0
+        beq  p1
+        st   r1, [r0+BUF]           ; (as `keep`, but quicker)
+        call getb                   ; perhaps the last byte: its checksum has to be read before the next bit, and one look just leaves time for that
         jal  r3, keep
         call get                    ; the end, or the third byte
         jal  r3, keep
@@ -425,7 +431,7 @@ empty:  ld   r2, [r0+LAST]
         beq  n9
 up:     ldi  r1, 0
 have:   st   r1, [r0+REPORT]
-n9:     ret
+n9:     jal  r1, idle
 """
 
 # For a listener that must be started again after each message. Until that happens it goes on listening to a wire at rest: throw away what it heard
@@ -443,6 +449,8 @@ RESIDUE = int(f"{0x800D:016b}"[::-1], 2)
 WITHOUT = {
     "silence": ("        jal  r6, forget\n", ""),                       # a message that was broken off is waited for for ever
     "letting go": ("        sub  r2, r1\n        beq  up\n", "        sub  r2, r1\n"),  # the same key twice is one key for the computer
+    "restart": ("        in   r1, EOP_FIFO           ; an end", "        ldi  r1, 3\n        out  r1, RX_CTRL\n        in   r1, EOP_FIFO           ; an end"),  # perhaps in the middle of a packet
+    "waking": ("        cmpi r1, 0xFF ", "        cmpi r1, 0xFE "),       # deaf for the 20 ms in which a computer wakes the bus
     "haste": ("        call get                    ; must be EOP", "        call getb"),  # looks at the device when an answer is due
 }
 
@@ -508,8 +516,20 @@ def every_packet():
     return out
 
 
+# As the mouse's receiver, but it starts when D+ rises. The keep-alive only lets D- fall, so nobody has to start the receiver again after it
+RECEIVER = """
+        wait rise l1 resync
+.wrap_target
+        in l0 dec crc
+.wrap
+"""
+
+
 async def setup(h, lesson, program=PROGRAM):
     await fw.setup_rx(h)
+    words = bits(RECEIVER).words
+    assert len(words) == len(bits(fw.USB_RX).words)
+    await h.write(R.BANK_BASE + 32 * fw.RX, words)
     await fw.setup_tx(h)
     # The sender stuffs, and takes bytes
     await h.write(R.eng(fw.TX, R.E_SHIFT), R.shift_cfg(tx_bits=8, autopull=True, autopush=False))

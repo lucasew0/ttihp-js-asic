@@ -3,7 +3,7 @@
   python typist/moment.py SEED 0 4 [pause ns] [step ns]
 
 The computer reads a descriptor (or asks for keys) once for every moment at which the device may begin; two messages come, as close to each other as `pause`
-allows. Every answer must begin within 6.5 bit times and both messages must lie in the queue."""
+allows. A third time each question follows a keep-alive at once. Every answer must begin within 6.5 bit times and both messages must lie in the queue."""
 
 import os
 import random
@@ -36,7 +36,7 @@ def heard(c, lesson):
     return new - typist.RING, [lesson.got(ws[:n]), lesson.got(ws[n:])]
 
 
-def sweep(seed, i, pause=PAUSE, step=700, **k):
+def sweep(seed, i, pause=PAUSE, step=700, only=("read", "keys", "frame"), **k):
     """[(what the computer did, moment, slowest answer in bits, what went wrong or None)]"""
     p, lesson = talker(seed, i)
     c, r, out = Computer(lesson, **k), random.Random(f"{seed}/{i}"), []
@@ -52,7 +52,15 @@ def sweep(seed, i, pause=PAUSE, step=700, **k):
         for _ in range(6):
             c.ask()
             c.wait(10)
-    for what, job in (("read", read), ("keys", keys)):
+
+    def frame():
+        """What a real port does: the keep-alive, and at once the question"""
+        for rest in (0, 8, 0):
+            c.idle_pulse(rest)
+            c.ask()
+            c.wait(10)
+    jobs = dict(read=read, keys=keys, frame=frame)
+    for what, job in ((n, jobs[n]) for n in only):
         back(c, now)
         t0 = c.b.ns
         job()
@@ -89,4 +97,4 @@ if __name__ == "__main__":
     for i in range(a, b):
         p, out = sweep(seed, i, pause, step)
         bad = [x for x in out if x[3]]
-        print(p.name, p.family, f"{p.count} x {p.width} bits, {p.pulse:.0f} ns:", len(out), "moments,", len(bad), "wrong, slowest answer", {w: round(max(x[2] for x in out if x[0] == w), 2) for w in ("read", "keys")}, {w: sum(x[0] == w for x in bad) for w in ("read", "keys")}, [(x[0], x[1], x[3][:40]) for x in bad[:3]], flush=True)
+        print(p.name, p.family, f"{p.count} x {p.width} bits, {p.pulse:.0f} ns:", len(out), "moments,", len(bad), "wrong, slowest answer", {w: round(max(x[2] for x in out if x[0] == w), 2) for w in ("read", "keys", "frame")}, {w: sum(x[0] == w for x in bad) for w in ("read", "keys", "frame")}, [(x[0], x[1], x[3][:40]) for x in bad[:3]], flush=True)

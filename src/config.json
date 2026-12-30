@@ -13,7 +13,8 @@
 
   "//": "PL_TARGET_DENSITY_PCT - You can increase this if Global Placement fails with error GPL-0302.",
   "//": "Users have reported that values up to 80 worked well for them.",
-  "PL_TARGET_DENSITY_PCT": 60,
+  "//": "65 instead of 60: of six densities tried on GitHub's runner it needs the least wire. At 60 the build of this chip hit the six-hour limit.",
+  "PL_TARGET_DENSITY_PCT": 65,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 16.667ns == 60MHz.",

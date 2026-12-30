@@ -179,11 +179,18 @@ class Lesson:
         short, long = sorted((p.zero, p.one))
         self.flip = int(p.long1 != p.idle)
         look, edge = (short + min(long - short, p.mark) / 2) / CLOCK - 0.5, f"wait {'rise' if p.idle else 'fall'} l0"
-        # (Later: five ticks to the look, six until the program waits again, so a tick is a share of 5.5)
         if look < 12:                           # no time to count, but then the last mark is over before the chip begins anew
             self.listen = p.count
             return [".wrap_target", f"{edge} resync", "in l0", ".wrap"], max(1, round(look))
-        return [".wrap_target", f"ld x {p.size - 1}", f"b: {edge} resync", "nop [3]", "in l0", "jmp x-- b", edge, ".wrap"], look / 5.5
+        # The end of the last mark is waited for by the clock, not by its edge: a device that is pulled out just before it would shift every message from
+        # then on. `last`: when it is over for certain, `begin`: when the next message may have its first
+        last = ((long + p.mark) * 1.03 + 0.1 * p.pulse) / CLOCK + 3
+        begin = ((short + 2 * p.mark + 3 * p.pulse) * 0.97 - 0.1 * p.pulse) / CLOCK - 3
+        # (n ticks to the look, one more until the program waits again, so a tick is a share of n + 0.5)
+        n = next((n for n in range(5, 10) if math.ceil(last / look * (n + 0.5)) * look / (n + 0.5) <= begin), None)
+        over = rest(math.ceil(last / look * (n + 0.5)) - n - 2) if n else [edge]        # (one in twenty: no such moment, so by the edge)
+        n = n or 5
+        return [".wrap_target", f"ld x {p.size - 1}", f"b: {edge} resync", f"nop [{n - 2}]", "in l0", "jmp x-- b", *over, ".wrap"], look / (n + 0.5)
 
     def rx_sync(self):
         """The second data wire is looked at two to three clocks after the edge. If it may have changed by then, both wires are taken early, right after

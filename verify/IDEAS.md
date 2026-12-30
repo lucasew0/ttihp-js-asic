@@ -1413,7 +1413,7 @@ Limits: a model of the sender, not a real one: no spikes, no slow edges, no doub
 
 **Idea.** A chip that listens to an unknown device still needs a computer beside it to say what the device said. Now a small speaker on one pin is enough: the chip sings what it has heard, and a phone lying beside it shows it as text. The phone needs nothing from us. It runs a free app that exists already (Waver, also a web page), which understands ggwave, an open format for data over sound by Georgi Gerganov. No radio, no cable, no driver, no pairing.
 
-**How** (`verify/sing/`). Engine 1 listens to the device, in a made-up protocol or any other. The byte-engine turns the words into text (four hexadecimal digits each), works out ggwave's Reed-Solomon code, and adds up 6 tones for the data, or 16 for the beginning and the end, 37,500 times a second, from a table of 64 sine values. Engine 0 shifts the sum out as a pulse whose length is the loudness. Between two samples the byte-engine looks whether the device has said more, and what it hears while it sings comes in the next song. 485 to 498 of 512 words, engines 2 and 3 are free. A song for one to eight words takes 1.5 to 3.8 seconds at the slowest of ggwave's three audible speeds, the one we recommend, and 0.9 to 1.7 at the fastest.
+**How** (`verify/sing/`). Engine 1 listens to the device, in a made-up protocol or any other. The byte-engine turns the words into text (four hexadecimal digits each), works out ggwave's Reed-Solomon code, and adds up 6 tones for the data, or 16 for the beginning and the end, 37,500 times a second, from a table of 64 sine values. Engine 0 shifts the sum out as a pulse whose length is the loudness. Between two samples the byte-engine looks whether the device has said more, and what it hears while it sings comes in the next song. 485 to 498 of 512 words, engines 2 and 3 are free (497 to 511 words and engine 3 since idea 86). A song for one to eight words takes 1.5 to 3.8 seconds at the slowest of ggwave's three audible speeds, the one we recommend, and 0.9 to 1.7 at the fastest.
 
 **The judge** is ggwave 0.4.3 itself, unchanged. It reads the pin's level as a sound card would take it up, also after a small speaker (little below 500 Hz and above 6 kHz).
 
@@ -1942,7 +1942,7 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 
 **Not new:** an ATtiny84 has played such a tag in software with 4 resistors, 3 capacitors, a diode and a coil, and a Lumia phone read it ([SimpleNFC](https://github.com/Nonannet/simple-nfc), [Hackaday 2013](https://hackaday.com/2013/11/14/a-diy-nfc-tag)). That is also how it would be wired here. New to us is that the same chip listens to an unknown device meanwhile. No first claimed, no code borrowed.
 
-**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words (up to 510 since the repair of idea 84), 3 engines, one free.
+**How.** One pin sees the reader's field through the diode, one loads the coil. One engine looks at the field four times a bit and starts its clock again at every edge; the byte-engine turns the pauses into bytes. Another engine answers, 16 cells a bit. The first cell must come at a fixed moment after the reader's last pause, which depends on the last bit; the engine waits for that moment itself (15 words), so the byte-engine may be late and nothing shifts. Number of 7 bytes, choosing in two steps, checksum, sleep and wake, READ. 465 to 503 of 512 words (up to 512 since the repairs of ideas 84 and 86), 3 engines, and the last one since idea 86.
 
 **Results.** The other side is a strict reader written from the standard, with its own crystal (up to 100 ppm off), edges that shake by 20 ns, the shortest pause it may make between questions, and a detector that takes half of the chip's own load for pauses.
 - Made-up protocols: the phone is told the last message, 215 of 215, each device beginning at a random moment within the chip's clock. Five more were refused beforehand, all with pulses of 45 to 81 ns: the proof of `hear/` says that a message of theirs could be misheard. (Corrected Dec 30, 83b-two-wires.patch: we first wrote 60 of 60. Another thread ran it with seeds of its own and got 58 of 60, with one wrong bit in two fast devices with two data wires. The listener is repaired, both are right now, and nothing is played any more that the proof refuses.)
@@ -1956,7 +1956,7 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 
 **Mistakes on the way.** At first answers came -16 to 104 ns from their moment, and 7 of 56 were too early for the strict reader; moved to the middle. The tag answered a first call while it was already chosen, which a real one does not.
 
-**Limits.** No coil, no phone, no field: only the digital side is simulated. The delay of a real detector must be measured and taken off (`x 143` in the answer's program and the delay beside it). The chip needs its own power. Two tags on one phone are not sorted out: it does not answer the question with part of a number that a reader asks then. At most eight words of a message. The phone must be able to open the page; without network it shows only the address, which holds the message too.
+**Limits.** No coil, no phone, no field: only the digital side is simulated. The delay of a real detector must be measured and taken off (`x 143` in the answer's program and the delay beside it). The chip needs its own power. Two tags on one phone are not sorted out: it does not answer the question with part of a number that a reader asks then. At most six words of a message (eight before idea 86). The phone must be able to open the page; without network it shows only the address, which holds the message too.
 
 ## Can a phone, the field or the device break the tag? (Dec 30 2026): one fault found and repaired, the rest proved, 84-tag-rules.patch
 
@@ -1966,7 +1966,7 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 
 **Repair** (7 words, 510 of 512 at most). While it waits, the byte-engine looks at the field: eight looks in a row without one, about 19 µs, mean that the reader is gone. Then it starts the answering engine anew at a place where that throws the answer away. The same 38: all right, and 38 more, pulled at any moment of the reading: all right. A device that never stops: 4 of 4.
 
-**The proof** (`harmless/tag_rules.py`, 2 s for each length of message). The program is cut at its ten loops, with a statement at each, and every path between them is followed for any value from outside (any field, any question, any word of a device, at any time). Proved for messages of 1 to 8 words, with and without starting the listener again:
+**The proof** (`harmless/tag_rules.py`, 2 s for each length of message). The program is cut at its ten loops, with a statement at each, and every path between them is followed for any value from outside (any field, any question, any word of a device, at any time). Proved for messages of 1 to 8 words (since idea 86 the tag takes at most 6, proved again), with and without starting the listener again:
 - it writes only to its variables, to the place for the question, to the place for the device's words and into the figures of the web address, and there only figures from its table. The tag's number, its header and its program can't be changed from outside;
 - what it says is one of the five things a tag says, or 16 bytes from a page that exists, with their checksum;
 - it gives the engines only values that belong there, and jumps nowhere else.
@@ -1987,7 +1987,7 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 
 **Not new:** that this can be done has been known for radio since Massey and Mathys, "The collision channel without feedback" (1985), and many since have looked for good patterns. New to us is doing it on a plain wire, behind unknown devices. No first claimed.
 
-**On the chip** (`verify/shout/`). A sender hears its own device in whatever protocol it was taught (`teach/`), makes a packet (number of the chip, number of the message, four words, checksum) and shouts it at 1.5 Mbit/s on an open-drain pin: two engines and the byte-engine. A bit begins with the wire going down, so a listener needs no clock. The collector is a ninth chip: one engine turns every silence of two bits into a mark of sixteen ones, and the byte-engine takes only what is exactly one packet between two marks, with a right checksum and not yet known.
+**On the chip** (`verify/shout/`). A sender hears its own device in whatever protocol it was taught (`teach/`), makes a packet (number of the chip, number of the message, four words, checksum) and shouts it at 1.5 Mbit/s on an open-drain pin: two engines and the byte-engine, and a third engine since idea 86. A bit begins with the wire going down, so a listener needs no clock. The collector is a ninth chip: one engine turns every silence of two bits into a mark of sixteen ones, and the byte-engine takes only what is exactly one packet between two marks, with a right checksum and not yet known.
 
 **The guarantee** is checked in whole numbers for every pair, every distance between two shouts, and clocks that wander within the limit. 60,000 random pairs of senders agree. Rounds that differ too little are refused, and there trying does find two spoilt shouts.
 
@@ -2000,3 +2000,38 @@ The bell struck on the same beat at both ends in 24, 10 and 23 of them. Cable fe
 **Mistakes on the way.** The collector first looked at a bit too early for a slowly rising wire; then, set by a sweep with whole clocks, too late for a fast one. Now its engine runs at full speed and any edge up to 80 ns is right. `cmpi r, -1` compares with 255, not with 65,535. And one message in the first 144 came with a wrong bit, which our count called missing: the simulated device put two almost simultaneous edges in the wrong order. The chip had heard it right; that bench is repaired, wrong contents are counted, and the numbers above are from after that.
 
 **Limits.** No real wire. A sender that breaks and holds the wire down silences all, as on any open-drain bus. At most 17 % of the wire's time is used, that is the price. The guarantee begins where a sender has understood its device (`hear/` says for which that is certain). It is for up to eight senders that keep their rounds; a ninth, or a clock off by more, ends it. A checksum of 16 bits can be wrong by chance.
+
+## A device pulled out in the middle of a word (Dec 30 2026): two weaknesses in our programs found and repaired, 86-broken-off.patch
+
+**Question.** Idea 84 taught us to write down what a program waits for and to ask what happens if it never comes. Every program of ours that listens to an unknown device waits for the rest of a message. So: a device begins to speak, its plug is pulled (or it starts anew), and 3 ms later it is back and speaks properly. Is it understood?
+
+**No.** The listeners count bits and words, and nobody ever looked whether a message was finished. After one accident the rest was taken from the next message, and from then on everything was shifted, for ever. Of 30 fresh devices 16 were never understood again by the NFC tag (83) and the shouting sender (85), and 13 by the singing chip (62). The chip itself is fine, and all our earlier tests were passed: none of them pulled a plug.
+
+**Repair** (`teach/silence.py`). A spare engine watches one of the device's wires and puts a lane up when it has been at rest for 137 µs, longer than any pause within a message. The byte-engine looks when nothing new has come: if there are bits or words of an unfinished message *and* it is silent, it throws them away and starts the listener anew.
+
+**The order of the two questions matters.** Our first version asked for silence first and for something unfinished second. If a good message begins just in between, its first bit looks like the rest of an old one, and it is thrown away: 17 of 840 good messages (NFC) and 49 of 840 (shout). Asked the other way round: 0 of 840. The wrong order is kept as a control.
+
+**A second weakness, found by fresh devices.** Two slow pulse-distance devices were still lost. Pulled out just before the very last pulse, *nothing* is unfinished: all bits are there. But the listener waited for the end of that last pulse, took it from the next message, and was one behind from then on. Now it waits by the clock instead, long enough for the longest last pulse and short enough for the next message (`teach/lesson.py`, so ideas 58 to 85 all have it). The proof of idea 61 refused our first two versions, which waited too long or not long enough, and accepts this one. About one slow device of twenty has no such moment, because its next message may begin before its longest pause is over; there the old way stays, and with it the weakness.
+
+**Results** (Verilog, devices of all kinds with pulses from 40 ns to 4 µs, broken off at any edge, back after 3 ms, then five messages):
+
+| | NFC tag (83) | shout (85) | sing (62) |
+|---|---|---|---|
+| before: right from the first message on | 13 of 30 | 13 of 30 | 16 of 30 |
+| before: never again | 16 | 16 | 13 |
+| repaired, other fresh devices | 60 of 60 | 60 of 60 | 60 of 60 |
+| slow pulse-distance devices, pulled out just before the last pulse | 86 of 86 | 86 of 86 | 86 of 86 |
+| nobody pulls a plug, pauses of any length, 840 messages | none wrong | none wrong | none wrong |
+| merged v0.1, repaired | 20 of 20 | 20 of 20 | 20 of 20 |
+
+The proofs of ideas 59 and 65 hold again for the changed programs, and so do the tests of all twelve directories that use the changed listener. The prover on slow pulse-distance devices, old listener and new: 36 proved with both, 21 undecided with both in the time given, none that only the old one could hear; the four refused ones that we met are refused with both.
+
+**What it cost.** 10 to 20 words of program. The NFC tag and the singing chip are full now (up to 512 and 511 of 512). The NFC tag takes messages of at most six words, not eight, and has no engine free any more; the other two have one. The singing chip had no time for the question between two samples: with it every sound was 25 clocks too long, which its clock-by-clock test found at once. So while it sings it asks only between two tones.
+
+**Limits.**
+- A device that is back sooner than 137 µs, or that speaks while the chip is singing (up to a third of a second between two looks), may be misunderstood until it pauses for that long.
+- The words of the broken-off message that were already complete are still in the singing chip's text.
+- After a real accident there are about ten clocks between the question and the new start; a message that begins just then is lost.
+- Not repaired: idea 58 and those that build on it (68, 72, 74). They should be safe if the device teaches them again when it is plugged in, as it is meant to; one that is only cut off and comes back without its lesson is misread there.
+
+**Not new:** forgetting a half message after silence is as old as Modbus RTU, which calls it a frame timeout. No first claimed. New here is only that we had not asked.

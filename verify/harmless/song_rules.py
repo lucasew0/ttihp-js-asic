@@ -94,14 +94,14 @@ def rules(words, at):
         return z3.Implies(within(a, ECCS, ECCS + WORDS), value == table(4 * (a - ECCS + 1)))
 
     return Rules(heads=heads, stores=stores, loads=loads, track=(at["HEAD"], TAIL, FROM, N, CHUNKS, COUNT, LEN, ECC, AT, END, LINK), data=range(1, end),
-                 ports={at["TX0"]: None, at["CTRL1"]: lambda v: z3.ULT(v, 2)}, reads={at[n]: None for n in ("STATUS0", "STATUS1", "RX1")})
+                 ports={at["TX0"]: None, at["CTRL1"]: lambda v: z3.ULT(v, 3)}, reads={at[n]: None for n in ("STATUS0", "STATUS1", "RX1", "BITS1", "LANES2")})
 
 
 def walk(lesson=None, speed="normal", code=None):
     """Without a lesson: a fast listener, which has to be started again after every message. That is the longest program"""
     words, _, at = image(lesson or Lesson(Protocol("proof", 3, (60, 60))), speed)
     one = R.eng(1, 0) & 0xFF
-    at |= dict(STATUS0=R.E_STATUS, TX0=R.E_TXFIFO, CTRL1=one, STATUS1=one + R.E_STATUS, RX1=one + R.E_RXFIFO)
+    at |= dict(STATUS0=R.E_STATUS, TX0=R.E_TXFIFO, CTRL1=one, STATUS1=one + R.E_STATUS, RX1=one + R.E_RXFIFO, BITS1=one + 0x18, LANES2=one + 0x39)
     return Walk(code or words, {k: v for k, v in at.items() if k.islower() and v < len(words)}, rules(words, at))
 
 

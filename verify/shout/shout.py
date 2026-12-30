@@ -5,7 +5,7 @@ one pin, no input. Every message is shouted eight times. The pauses between the 
 can spoil at most ONE of each other's eight shouts, whenever they begin and however their clocks drift within the limit. Seven others spoil seven, so one
 comes through, always. `periods.py` finds such pauses and proves them. (The collision channel without feedback: Massey and Mathys, 1985.)
 
-  sender      engine 0 shouts, engine 1 listens to the device, the byte-engine makes the packets
+  sender      engine 0 shouts, engine 1 listens to the device, engine 2 notices its silence, the byte-engine makes the packets
   collector   engine 0 hears the wire and says where a packet begins and ends, the byte-engine keeps what is whole and new
 
 A packet: 96 bits. 0xA, number of the chip (4 bits), number of the message (8), four words, checksum. A bit: the wire goes down, then the bit, then up."""
@@ -23,6 +23,7 @@ from design import CHIP, TOP  # noqa: E402
 from braavos.bitasm import assemble as bitasm  # noqa: E402
 from braavos.byteasm import assemble as byteasm  # noqa: E402
 from kin import taught  # noqa: E402
+from silence import watch  # noqa: E402
 
 WIRE = 4                                        # pin uio4
 CELL, BITS = 10, 96                             # clocks; a bit is four cells: down, the bit, up, up
@@ -76,7 +77,7 @@ main:   li   r1, 0x8408
         ldi  r5, 0
 loop:   in   r1, STATUS1
         andi r1, 0x20
-        beq  feed
+        beq  hush
         in   r1, RX1
         ldi  r2, NEXT
         add  r2, r4
@@ -92,7 +93,17 @@ keep:   ld   r1, [r2]
         bne  keep
         ldi  r1, 1
         st   r1, [r0+READY]
-{again}feed:   in   r1, STATUS0
+{again}        b    feed
+hush:   in   r1, BITS1                          ; a message that is not finished?
+        andi r1, 31
+        or   r1, r4
+        beq  feed
+        in   r1, LANES2                         ; and silence (teach/silence.py; asked second, or the first bit of a new one would be taken for old)
+        beq  feed
+        ldi  r4, 0
+        ldi  r1, 2
+        out  r1, CTRL1
+feed:   in   r1, STATUS0
         andi r1, 0x40
         bne  loop
         cmpi r5, 0
@@ -242,7 +253,7 @@ copy:   addi r3, r3, 1
         b    word
 """
 PORTS = dict(STATUS0=R.E_STATUS, RX0=R.E_RXFIFO, TX0=R.E_TXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=R.eng(1, R.E_STATUS) & 0xFF,
-             RX1=R.eng(1, R.E_RXFIFO) & 0xFF, CRC=R.CRC0, POLY=R.CRC0 + 1, VALUE=R.CRC0 + 5, FEED=R.CRC0 + 7)
+             RX1=R.eng(1, R.E_RXFIFO) & 0xFF, BITS1=R.eng(1, 0x18) & 0xFF, LANES2=R.eng(2, 0x19) & 0xFF, CRC=R.CRC0, POLY=R.CRC0 + 1, VALUE=R.CRC0 + 5, FEED=R.CRC0 + 7)
 
 
 def build(text, **k):
@@ -282,12 +293,16 @@ def pause(period):
 
 
 class Sender(Board):
-    def __init__(self, who, period, lesson, copies=COPIES, chip=CHIP):
+    def __init__(self, who, period, lesson, copies=COPIES, chip=CHIP, change=()):
         super().__init__(chip, TOP, uio_in=1 << WIRE, ena=1)
         self.lesson = lesson
         (outer, inner, more), self.period = pause(period)
         self.write(R.glob(R.G_CTRL), 0x210)
-        code, self.names = build(SENDER, count=lesson.p.count, head=0xA000 | who << 8, copies=copies, again=AGAIN if lesson.listen else "")
+        text = SENDER
+        for old, new in change:
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        code, self.names = build(text, count=lesson.p.count, head=0xA000 | who << 8, copies=copies, again=AGAIN if lesson.listen else "")
         assert self.names["PACK"] == 4 and self.names["WAIT"] == 4 + 1 + 9
         self.write(0, code)
         self.setup_engine(0, bitasm(SHOUT.format(outer=outer, inner=inner, more=more)), div=CELL, shift=R.shift_cfg(tx_bits=0, tx_lsb=False),
@@ -299,6 +314,8 @@ class Sender(Board):
         for a, ws in [*ear, (R.eng(1, R.E_PC), [level])]:
             self.write(a, ws)
         self.write(R.eng(1, 0), [1])
+        watch(self, 2, lesson.p, [R.uio(i) for i in range(3)])
+        self.write(R.eng(2, 0), [1])
         self.write(R.glob(R.G_CTRL), 0x101)
         self.clock(100)
 

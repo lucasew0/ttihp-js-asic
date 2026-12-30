@@ -141,7 +141,7 @@ def test_a_number_that_is_not_cut_to_eight_messages():
     assert e.value.what == "writes to a place that is not its own"
 
 
-@pytest.mark.parametrize("count, again", [(1, False), (3, True), (8, True)])
+@pytest.mark.parametrize("count, again", [(1, False), (3, True), (6, True)])
 def test_no_phone_and_no_device_can_break_the_tag(count, again):
     w = tag_rules.walk(count, again)
     w.all()

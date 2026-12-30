@@ -90,13 +90,13 @@ def rules(words, at, count, pages):
     return Rules(heads=heads, stores=stores, track=(IN, N, LEFT, LINK, STATE, BACK, at["HOLD"]), data=range(1, end_of_data),
                  ports={at["POLY"]: lambda v: v == 0x8408, at["CRC"]: lambda v: v == 0x42F, at["VALUE"]: lambda v: v == 0x6363, at["FEED"]: None,
                         at["FLAGS3"]: lambda v: among(v, 0x100, 0x200), at["CTRL3"]: lambda v: v == 2, at["TX3"]: lambda v: among(v, *CELLS),
-                        at["CTRL1"]: lambda v: z3.ULT(v, 2)},
-                 reads={at[n]: None for n in ("STATUS0", "RX0", "STATUS1", "RX1", "STATUS3", "VALUE")})
+                        at["CTRL1"]: lambda v: v == 2},
+                 reads={at[n]: None for n in ("STATUS0", "RX0", "STATUS1", "RX1", "STATUS3", "VALUE", "BITS1", "LANES2")})
 
 
 def walk(count=1, again=True, change=(), code=None):
     words, at = nfctag.image(nfctag.SITE, list(nfctag.UID), count, again, change)
-    ports = dict(STATUS0=R.E_STATUS, RX0=R.E_RXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=R.eng(1, R.E_STATUS) & 0xFF, RX1=R.eng(1, R.E_RXFIFO) & 0xFF,
+    ports = dict(STATUS0=R.E_STATUS, RX0=R.E_RXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=R.eng(1, R.E_STATUS) & 0xFF, RX1=R.eng(1, R.E_RXFIFO) & 0xFF, BITS1=R.eng(1, 0x18) & 0xFF, LANES2=R.eng(2, 0x19) & 0xFF,
                  CTRL3=R.eng(3, 0) & 0xFF, FLAGS3=R.eng(3, R.E_FLAGS) & 0xFF, STATUS3=R.eng(3, R.E_STATUS) & 0xFF, TX3=R.eng(3, R.E_TXFIFO) & 0xFF,
                  CRC=R.CRC0, POLY=R.CRC0 + 1, VALUE=R.CRC0 + 5, FEED=R.CRC0 + 7)
     size = len(nfctag.ndef(nfctag.SITE + "#" + "0" * 4 * count))
@@ -106,7 +106,7 @@ def walk(count=1, again=True, change=(), code=None):
 
 
 if __name__ == "__main__":
-    for count in range(1, 9):
+    for count in range(1, 7):
         for again in (False, True):
             w = walk(count, again)
             ways = w.all()

@@ -5,6 +5,7 @@ Phones read such tags by themselves, without an app. In the tag lies a web addre
 
   engine 0      looks at the reader's field (is it there or not) four times a bit; every edge restarts its clock
   engine 1      listens to the device, in whatever protocol it was taught (see teach/)
+  engine 2      notices when the device is silent, so that a message that was broken off is forgotten
   engine 3      answers: 16 cells a bit, the first cell on the very moment that the standard asks for, counted from the end of the reader's last pause
   byte-engine   turns pauses into bits and bytes, does what a tag has to do, checks and makes the checksums
 
@@ -23,6 +24,7 @@ from design import CHIP, TOP  # noqa: E402
 from braavos.bitasm import assemble as bitasm  # noqa: E402
 from braavos.byteasm import assemble as byteasm  # noqa: E402
 from kin import taught  # noqa: E402
+from silence import watch  # noqa: E402
 
 FC = 13.56e6                                    # the reader's carrier. A bit is 128 of its periods
 FIELD, LOAD = 4, 7                              # pins: uio4 is high while there is a field, uio7 loads the coil
@@ -387,7 +389,7 @@ odd:    jr   r7
 ; has the device said anything?
 poll:   in   r1, STATUS1
         andi r1, 0x20
-        beq  none
+        beq  hush
         st   r5, [r0+HOLD]
         ldi  r5, NEW+{count}
         ld   r1, [r0+LEFT]
@@ -404,14 +406,26 @@ poll:   in   r1, STATUS1
         st   r1, [r0+LEFT]
         st   r1, [r0+WAITING]
 {again}none:   jr   r7
+hush:   in   r1, BITS1                          ; a message that is not finished?
+        andi r1, 31
+        bne  part
+        ld   r1, [r0+LEFT]
+        cmpi r1, {count}
+        beq  none
+part:   in   r1, LANES2                         ; and silence (teach/silence.py; asked second, or the first bit of a new one would be taken for old)
+        beq  none
+        ldi  r1, {count}
+        st   r1, [r0+LEFT]
+        ldi  r1, 2
+        out  r1, CTRL1
+        jr   r7
 """
-AGAIN = """        out  r0, CTRL1                          ; the listener begins anew
+AGAIN = """        ldi  r1, 2                              ; the listener begins anew
+        out  r1, CTRL1
         in   r1, RX1                            ; (and forgets what it took for a message in the silence)
         in   r1, RX1
         in   r1, RX1
         in   r1, RX1
-        ldi  r1, 1
-        out  r1, CTRL1
 """
 
 
@@ -459,7 +473,7 @@ def image(site, uid, count=1, listen=False, change=()):
     names["TEXT"] = names["MEMORY"] + 16 + len(data) - 1 - 4 * count
     assert names["MEMORY"] < 256 and names["TEXT"] < 256 and names["HEX"] < 32
     ports = dict(STATUS0=R.E_STATUS, RX0=R.E_RXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=R.eng(1, R.E_STATUS) & 0xFF, RX1=R.eng(1, R.E_RXFIFO) & 0xFF,
-                 CTRL3=R.eng(3, 0) & 0xFF, FLAGS3=R.eng(3, R.E_FLAGS) & 0xFF, STATUS3=R.eng(3, R.E_STATUS) & 0xFF, TX3=R.eng(3, R.E_TXFIFO) & 0xFF,
+                 BITS1=R.eng(1, 0x18) & 0xFF, LANES2=R.eng(2, 0x19) & 0xFF, CTRL3=R.eng(3, 0) & 0xFF, FLAGS3=R.eng(3, R.E_FLAGS) & 0xFF, STATUS3=R.eng(3, R.E_STATUS) & 0xFF, TX3=R.eng(3, R.E_TXFIFO) & 0xFF,
                  CRC=R.CRC0, POLY=R.CRC0 + 1, VALUE=R.CRC0 + 5, FEED=R.CRC0 + 7, PAGES=pages)
     text = FIRMWARE.format(count=count, again=AGAIN if listen else "").replace("        .data\n", "".join(f"        .word {w}\n" for w in ws_all))
     for old, new in change:
@@ -497,6 +511,8 @@ class Tag(Board):
             for a, ws in [*ear, (R.eng(1, R.E_PC), [level])]:
                 self.write(a, ws)
             self.write(R.eng(1, 0), [1])
+            watch(self, 2, lesson.p, [R.uio(i) for i in range(3)])
+            self.write(R.eng(2, 0), [1])
         self.write(R.glob(R.G_CTRL), 0x109)
         self.clock(200)
 

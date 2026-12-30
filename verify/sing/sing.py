@@ -6,6 +6,7 @@ what a bit-engine has heard into text, adds the redundancy, and sings it in the 
   engine 0   shifts the sound out: 64 steps to a sample, 37,500 samples a second. How many of the 64 are high is the sound's level (a capacitor and the
              speaker itself smooth it)
   engine 1   listens to the device, in whatever protocol it was given
+  engine 2   notices when the device is silent, so that a message that was broken off is forgotten (teach/silence.py)
   byte-engine  adds up to 16 tones for each sample, from a table of 64 sines; between two samples it looks whether engine 1 has heard anything new.
              Before a message it works out ggwave's Reed-Solomon code
 
@@ -25,6 +26,7 @@ from design import CHIP, TOP  # noqa: E402
 from braavos.bitasm import assemble  # noqa: E402
 from braavos.byteasm import assemble as basm  # noqa: E402
 from kin import taught  # noqa: E402
+from silence import watch  # noqa: E402
 
 DIV, STEPS = 25, 64
 FRAME = 800                                                     # samples in a frame of ggwave: 37,500 a second
@@ -42,7 +44,7 @@ main:   st   r0, [r0+HEAD]
         ldi  r1, {count}
         st   r1, [r0+LEFT]
 quiet:  st   r0, [r0+QUIET]
-idle:   jal  r6, poll
+idle:   jal  r6, ear
         ld   r1, [r0+HEAD]
         ld   r2, [r0+TAIL]
         sub  r1, r2
@@ -63,7 +65,7 @@ text:   ld   r1, [r0+HEAD]
         st   r1, [r0+AT]
 ; the words as text: four hexadecimal digits each
 take:   ldi  r5, TEXT
-digits: jal  r6, poll
+digits: jal  r6, ear
         ld   r1, [r0+TAIL]
         ld   r2, [r0+AT]
         sub  r2, r1
@@ -116,7 +118,7 @@ clear:  st   r0, [r5+1]
 root:   ld   r5, [r0+COUNT]
         ldi  r1, GEN
         add  r5, r1
-term:   jal  r6, poll
+term:   jal  r6, ear
         ld   r1, [r5]
         ld   r2, [r0+N]
         call mul
@@ -146,7 +148,7 @@ byte:   st   r5, [r0+FROM]
         st   r1, [r0+N]
         ld   r1, [r0+ECC]
         st   r1, [r0+COUNT]
-over:   jal  r6, poll
+over:   jal  r6, ear
         ld   r1, [r0+N]
         ld   r2, [r5+NEXT]
         call mul
@@ -241,6 +243,7 @@ full:   out  r2, TX0
         st   r1, [r0+COUNT]
         bne  sample
 ; the next tones: 0 the beginning, then the bytes, then the end
+        jal  r6, ear
         ld   r1, [r0+CHUNKS]
         addi r1, r1, -1
         st   r1, [r0+CHUNKS]
@@ -332,6 +335,7 @@ back:   ret
 poll:   in   r1, STATUS1
         andi r1, 0x20
         beq  none
+heard:
         ld   r1, [r0+HEAD]
         addi r2, r1, 1
         st   r2, [r0+HEAD]
@@ -342,20 +346,42 @@ poll:   in   r1, STATUS1
         in   r1, RX1
         st   r1, [r2]
 {again}none:   jr   r6
+; the same, and is something unfinished? (While the sound is made this is asked only between two tones, there is no time for more)
+ear:    in   r1, STATUS1
+        andi r1, 0x20
+        bne  heard
+        in   r1, BITS1                  ; a message that is not finished?
+        andi r1, 31
+{unfinished}part:   in   r1, LANES2                 ; and silence (teach/silence.py; asked second, or the first bit of a new one would be taken for old)
+        beq  none
+first:
+{first}        ldi  r1, 2
+        out  r1, CTRL1
+{empty}        jr   r6
+"""
+WORDS_TOO = """        bne  part
+        ld   r1, [r0+LEFT]
+        cmpi r1, {count}
+        beq  none
+""", """        ldi  r1, {count}
+        st   r1, [r0+LEFT]
+""", """        in   r1, RX1                    ; (and forgets what it took for a message in the silence)
+        in   r1, RX1
+        in   r1, RX1
+        in   r1, RX1
 """
 AGAIN = """        ld   r1, [r0+LEFT]
         addi r1, r1, -1
         st   r1, [r0+LEFT]
         bne  none
+        b    first                      ; the listener begins anew
+"""
+COUNTED = """        ld   r1, [r0+LEFT]
+        addi r1, r1, -1
+        st   r1, [r0+LEFT]
+        bne  none
         ldi  r1, {count}
         st   r1, [r0+LEFT]
-        out  r0, CTRL1                  ; the listener begins anew
-        in   r1, RX1                    ; (and forgets what it took for a message in the silence)
-        in   r1, RX1
-        in   r1, RX1
-        in   r1, RX1
-        ldi  r1, 1
-        out  r1, CTRL1
 """
 
 
@@ -375,12 +401,16 @@ def image(lesson, speed="normal", change=()):
     names |= dict(TEXT=names["MSG"] + 3, THIRDS=names["MSG"] - 2, REST=names["MSG"] + 36, LONG=names["ECCS"] - 1, GEN=names["PACE"], BEFORE=names["PACE"] - 1)
     names["NEXT"] = names["GEN"] + 1 - names["REST"]           # (at most 31, so that it fits into an instruction)
     assert at < 256
-    text = FIRMWARE.format(count=lesson.p.count, words=WORDS, chunk=SPEEDS[speed] * FRAME, again=AGAIN.format(count=lesson.p.count) if lesson.listen else "")
+    # The listener that counts the bits of a whole message (slow pulse distance) must not be started anew after each, but its words count
+    parts = (AGAIN, *WORDS_TOO) if lesson.listen else (COUNTED, *WORDS_TOO[:2], "") if lesson.p.family == "ppm" else ("", "        beq  none\n", "", "")
+    again, unfinished, first, empty = (x.format(count=lesson.p.count) for x in parts)
+    text = FIRMWARE.format(count=lesson.p.count, words=WORDS, chunk=SPEEDS[speed] * FRAME, again=again, unfinished=unfinished, first=first, empty=empty)
     text = text.replace("        .data\n", "".join(f"        .word {w}\n" for w in data))
     for old, new in change:
         assert text.count(old) == 1, old
         text = text.replace(old, new)
-    ports = dict(STATUS0=R.E_STATUS, TX0=R.E_TXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=(R.eng(1, 0) & 0xFF) + R.E_STATUS, RX1=(R.eng(1, 0) & 0xFF) + R.E_RXFIFO)
+    ports = dict(STATUS0=R.E_STATUS, TX0=R.E_TXFIFO, CTRL1=R.eng(1, 0) & 0xFF, STATUS1=(R.eng(1, 0) & 0xFF) + R.E_STATUS, RX1=(R.eng(1, 0) & 0xFF) + R.E_RXFIFO,
+                 BITS1=R.eng(1, 0x18) & 0xFF, LANES2=R.eng(2, 0x19) & 0xFF)
     code, labels = basm(text, origin=0, consts={**names, **ports})
     assert len(code) <= 512, len(code)
 
@@ -410,6 +440,8 @@ class Singer(Board):
             self.write(a, ws)
         self.write(R.eng(0, 0), [1])
         self.write(R.eng(1, 0), [1])
+        watch(self, 2, lesson.p, [R.uio(i) for i in range(3)])
+        self.write(R.eng(2, 0), [1])
         self.write(R.glob(R.G_CTRL), 0x100)
         self.clock(200)
 

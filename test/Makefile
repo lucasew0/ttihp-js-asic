@@ -15,7 +15,8 @@ ifneq ($(DELAYS),)
 
 # make DELAYS=DIR/slow.sdf [CLOCK_HIGH=55]: gates with the delays of their layout, see delays.py
 export GATES = yes
-export CLOCK_HIGH SDF_DELAYS = 1
+export CLOCK_HIGH
+export SDF_DELAYS = 1
 SIM_BUILD				= sim_build/delays
 COMPILE_ARGS += -DSIM -DGL_TEST -DSDF -gspecify -Ttyp
 COCOTB_PLUSARGS += +sdf=$(abspath $(DELAYS)) -sdf-warn

@@ -48,6 +48,39 @@ def enc_comma(rd):
     return cw, -rd                         # K28.5 has disparity +-2
 
 
+# K28.y: the 4b half after 001111 (its complement after 110000). K23.7, K27.7, K29.7 and K30.7 are the data 6b with A7
+K28 = ("0100", "1001", "0101", "0011", "0010", "1010", "0110", "1000")
+CONTROL = tuple(28 | y << 5 for y in range(8)) + tuple(x | 7 << 5 for x in (23, 27, 29, 30))
+
+
+def enc_k(val, rd):
+    """Encode one of the twelve control symbols K.x.y. Returns (10-bit string, new rd)."""
+    assert val in CONTROL
+    low, high = val & 0x1F, val >> 5
+    if low == 28:
+        cw = "001111" + K28[high]
+        cw = cw if rd < 0 else "".join("10"[int(c)] for c in cw)
+    else:
+        cw = SIX[low][rd > 0]
+        cw += A7[rd < 0]                    # the 6b half turned the disparity over
+    return cw, rd if disp(cw) == 0 else -rd
+
+
+class Listener:
+    """A strict receiver: which symbols may come next follows from the encoder alone. Returns (byte, is control, is wrong) for each symbol."""
+
+    def __init__(self, rd=-1):
+        self.rd = rd
+        self.may = {r: {**{enc_byte(b, r)[0]: (b, 0) for b in range(256)}, **{enc_k(k, r)[0]: (k, 1) for k in CONTROL}} for r in (-1, 1)}
+
+    def hear(self, sym):
+        got = self.may[self.rd].get(sym)
+        for half in (sym[:6], sym[6:]):     # after a wrong symbol the disparity follows what was on the wire
+            d = disp(half)
+            self.rd = self.rd if d == 0 else 1 if d > 0 else -1
+        return (*got, 0) if got else (None, 0, 1)
+
+
 # reverse maps (both columns decode to the same data value)
 _R6, _R4 = {}, {}
 for v, (m, p) in SIX.items():

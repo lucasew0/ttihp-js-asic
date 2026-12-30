@@ -151,7 +151,7 @@ feed:   in   r2, 0x2B               ; engine 1 STATUS
 """
 
 
-def stream_wire(byte_list, div=UNIT, track=True):
+def stream_wire(byte_list, div=UNIT, track=True, raw=False):
     """Encode then stream the symbols out of uio5 via a bit-engine; return the wire bit string (MSB/a first)."""
     import test_cores as cores
     from braavos.bitasm import assemble as basm
@@ -180,6 +180,8 @@ def stream_wire(byte_list, div=UNIT, track=True):
     # idle-high -> 0 transition, a clean bit boundary to anchor the sampling on.
     start = next(i for i, (oe, o) in enumerate(wire) if oe and o == 0)
     nbits = 10 * (len(byte_list) + 1)
+    if raw:                                      # the level at every clock, the resting line in front
+        return [1] * 40 * div + [o for _, o in wire[start:start + nbits * div]]
     return "".join(str(wire[start + m * div + div // 2][1]) for m in range(nbits))
 
 

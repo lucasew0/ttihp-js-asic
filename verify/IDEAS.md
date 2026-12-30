@@ -1791,7 +1791,7 @@ Limits: the `test/` SWD target model in simulation, single lost/doubled edges at
 
 ## 8b/10b SerDes by program alone (Dec 29 2026): works in simulation, firmware only, 77-serdes.patch
 
-**Idea.** A real DC-balanced self-clocking SerDes line code, 8b/10b (Widmer & Franaszek, IBM 1983; the code of PCIe, SATA and Gigabit Ethernet), run by the chip's own program on an ordinary pin. The byte-engine encodes a byte stream to 10-bit symbols with running disparity, from the small sub-block tables in its SRAM; a bit-engine streams the symbols, framed by a K28.5 comma, onto uio5. Inspired by the Tiny Tapeout 26 entry "PCS Lite: Asynchronous 8b10b SerDes" (credit; no code taken). This is the SENDER; the receiver, comma word-alignment and recovery are not built.
+**Idea.** A real DC-balanced self-clocking SerDes line code, 8b/10b (Widmer & Franaszek, IBM 1983; the code of PCIe, SATA and Gigabit Ethernet), run by the chip's own program on an ordinary pin. The byte-engine encodes a byte stream to 10-bit symbols with running disparity, from the small sub-block tables in its SRAM; a bit-engine streams the symbols, framed by a K28.5 comma, onto uio5. Inspired by the Tiny Tapeout 26 entry "PCS Lite: Asynchronous 8b10b SerDes" (credit; no code taken). This is the SENDER; the receiver is idea 79.
 
 **Built** (`verify/serdes/`): `codec.py`, an 8b/10b codec in Python written from the published tables (a public standard, transcribed, no code borrowed), which also supplies the chip's tables; `serdes.py`, the byte-engine encoder (both sub-block columns in SRAM, selected by the running disparity, with the D.x.A7 alternate) and a bit-engine streamer; `test_serdes.py`, 7 tests.
 
@@ -1809,7 +1809,7 @@ Limits: the `test/` SWD target model in simulation, single lost/doubled edges at
 
 **Corrected Dec 29 2026.** The first text called the codec independent and said the chip would work with real 8b/10b silicon. Neither was shown: the chip's tables come from that codec, so an error in the transcribed tables would not show as a difference. Since then an outside codec has confirmed the tables and read the chip's line (Dec 30); no real 8b/10b hardware has. The first control was worked out in Python and never ran on the chip.
 
-Limits: RTL simulation; 7.5 Mbit/s on an ordinary pin, far below PCIe, SATA or Gigabit Ethernet, so it is their code and not their link; one comma at the start and no other control symbols; build-then-stream (the symbols are built in SRAM then streamed, so a bounded block per run, not yet an endless live stream); the device-player engine is borrowed as the streamer while sending; the receiver (10b->8b, comma word-alignment, disparity check and recovery after a bit slip) is not built. No first claimed: 8b/10b is a 1983 standard and SerDes PCS blocks are everywhere; what is ours is doing it in this emulator's firmware.
+Limits: RTL simulation; 7.5 Mbit/s on an ordinary pin, far below PCIe, SATA or Gigabit Ethernet, so it is their code and not their link; one comma at the start and no other control symbols; build-then-stream (the symbols are built in SRAM then streamed, so a bounded block per run, not yet an endless live stream); the device-player engine is borrowed as the streamer while sending; the receiver (10b->8b, comma word-alignment, disparity check and recovery after a bit slip) is idea 79. No first claimed: 8b/10b is a 1983 standard and SerDes PCS blocks are everywhere; what is ours is doing it in this emulator's firmware.
 
 **Credit.** 8b/10b: Widmer & Franaszek, IBM 1983 (the tables are the ANSI/IEEE standard's). Tiny Tapeout 26 "PCS Lite: Asynchronous 8b10b SerDes" for the nudge. No code borrowed.
 
@@ -1841,3 +1841,30 @@ Limits: RTL simulation; 7.5 Mbit/s on an ordinary pin, far below PCIe, SATA or G
 Limits: simulation, one accident at a time, one register of 16 bits, 200 kHz, the target of `test/` and not the port of idea 34. The 8.5 % depends on the values and the length.
 
 **Credit.** The state machine is IEEE 1149.1's; that a reset by TMS passes UPDATE is a consequence of it, not our discovery. No code borrowed.
+
+## The chip receives 8b/10b by program alone (Dec 30 2026): works in simulation, firmware only, 79-listen.patch
+
+**Idea.** The other half of idea 77. One wire carries 8b/10b, with no clock beside it and nothing that says where a symbol begins. The chip follows the line's own edges, finds the comma, cuts the line into symbols and decodes them, without end and without a computer. Real receivers do this in special circuits. Files: `verify/serdes/listen.py`, `test_listen.py`.
+
+**How.** Two engines sample the line, and every edge restarts their tick (half mode, two ticks a bit), so a sample always falls a quarter or three quarters into a bit, whatever phase they began with. One looks for the comma at every bit: the reflex table compares at a fixed count of received bits, and as this engine never hands a word over, its count stays at 31, so the table compares every time. It raises uo1; the other engine sees that and begins a new word where the comma's symbol ends. The byte-engine needs two look-ups for a symbol, 6 bits to 5 and 4 bits to 3; each entry also names the next table, so the running disparity, control symbols and wrong symbols cost nothing extra. A third engine sends the result out on two pins: byte, control, wrong. 21 words of byte-engine program and 288 of tables, 20 words in the three engines, one engine free.
+
+**Judge.** A strict listener in Python that knows only the encoder, and a model of the whole receiver, garbage included. The chip must send exactly the model's words (for a symbol marked wrong the byte doesn't count). encdec8b10b from PyPI agrees about all twelve control symbols too.
+
+| 5 Mbit/s, on the Verilog, 60 symbols a run | the chip sends exactly what the model does |
+|---|---|
+| a clean line from any phase | 60 of 60 |
+| the sender's clock 2 or 3 % slower or faster | 240 of 240 |
+| 4 % slower, 4 % faster | 60 of 60, 20 of 60 |
+| every edge moved by up to 1 clock (17 ns), up to 1.5 clocks | 60 of 60, 8 of 60 |
+| a bit lost, a bit added | 150 of 150, 150 of 150 |
+| five bits turned over | 300 of 300 |
+| the sender of idea 77 on another chip, its very levels | all 60 bytes |
+| control: a chip that looks for the comma only once | a clean line right, wrong after one lost bit |
+
+**What a lost bit costs.** With a comma every 16 symbols, 2,000 accidents on the model: up to the next comma 6,445 symbols are marked wrong and 10,311 are wrong without a mark. 8b/10b is a line code and not a checksum, so a message needs its own. After the comma nothing is wrong without a mark, but 1,206 right symbols are marked: the comma was spent on finding the place, so its disparity is missing from the count.
+
+**Found on the way.** The first program for cutting overlooked a second comma five bits after the first, 2 of 150 damaged streams. Only damage can make that; repaired, with a test. The line that says "comma" must rest low, or the cutter clears itself for ever.
+
+Limits: simulation; 5 Mbit/s, because the byte-engine needs about 114 clocks for a symbol (the sender does 7.5); K28.7 is not used, as it can look like a comma in the wrong place; one good comma is believed at once, a real receiver waits for several; no real 8b/10b hardware tried.
+
+**Credit.** Widmer & Franaszek, IBM 1983; Tiny Tapeout 26 "PCS Lite: Asynchronous 8b10b SerDes" for the nudge; Ola Groettvik's encdec8b10b as outside judge. No code borrowed.

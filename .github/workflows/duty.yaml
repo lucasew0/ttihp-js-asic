@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { chip: margin, run: 52710886211 }    # 34d909f, combined-undo-twins-margin
+          - { chip: margin, run: 52785334355 }    # 4cc7978, combined-undo-twins-margin
     steps:
       - uses: actions/checkout@v7
       - uses: TinyTapeout/ciel-action@v1

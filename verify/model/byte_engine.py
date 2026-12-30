@@ -29,7 +29,6 @@ class ByteEngine:
     addr: int = 0
     data: int = 0
     halted: int = 0         # one-clock pulse
-    stopped: int = 0        # HALT seen, until run drops
 
     def set_reg(self, i, v):
         for k in range(1, 8):
@@ -50,7 +49,7 @@ class ByteEngine:
         if not (waits or coming) or (written - here) & 511 > 2:
             return False
         self.pc, self.req, self.phase = here & 511, 0, FETCH
-        self.halted, self.stopped = 0, self.stopped & run
+        self.halted = 0
         return True
 
     def execute(self):
@@ -123,7 +122,7 @@ class ByteEngine:
             self.set_reg(rd, v)
             self.flags(v)
         elif bit(ir, 0):                                    # HALT, else NOP
-            self.halted = self.stopped = 1
+            self.halted = 1
 
     def step(self, run, grant, valid, data, events, written=None):
         """One clock. grant: the bus took our request. valid, data: a read comes back. `written`: somebody else has just written
@@ -131,9 +130,8 @@ class ByteEngine:
         if the word is it or one of the next two; older ones run what they have."""
         if written is not None and self.fetch_again(written, run, grant, events):
             return
-        may_run = run & (self.stopped ^ 1)
+        may_run = run & (self.halted ^ 1)         # the chip takes `run` back on this clock, unless a start comes
         self.halted = 0
-        self.stopped = self.stopped & run
         phase = self.phase
         if phase == FETCH:
             if self.req & grant:

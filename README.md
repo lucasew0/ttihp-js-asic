@@ -14,6 +14,9 @@ measures every answer. Run it: `python demos/1-spec-to-wire/run.py`, 35 seconds.
 ## What we claim, and where to check it
 
 Everything here ran on the Verilog of commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), in simulation. **Nothing has run on hardware yet.**
+The chip on this branch differs from that commit in one repair: starting the byte-engine again on the exact clock on which it halted left it
+stopped (a plain start: dead, though the run bit read 1; a start with a reset, one clock earlier: lost). `python -m fetchahead.halt` proves
+that the byte-engine is otherwise the same on every clock.
 The commands start from a clean clone ([how to install](#try-it)). Times are for a computer with 4 cores.
 
 | Claim | Result | Look closer | Command | Time |

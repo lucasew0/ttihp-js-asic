@@ -12,6 +12,7 @@ from braavos.byteasm import assemble as basm
 FEED = R.glob(0xC0)                                     # channel k at + 4 * k: CTRL, ADDR, LEFT, KEPT
 RUN, ENDLESS, TO_MEMORY, LOOK, HOLD = 0x80, 8, 4, 0x400, 0x2000
 AHEAD = 0x800
+FIRST = 143
 CTRL = R.glob(R.G_CTRL)
 
 
@@ -205,3 +206,28 @@ async def test_late(dut):
     await ClockCycles(dut.clk, 40 * 20)
     await h.write(R.eng(0, R.E_TXFIFO), 0x1111)
     assert await h.read(R.eng(0, R.E_STATUS)) >> 14 & 1 == 1
+
+
+@cocotb.test()
+async def test_start_meets_halt(dut):
+    """The host starts the byte-engine again, with and without a reset, on every clock around the one on which it halts."""
+    h = await reset(dut)
+    h.half = 2
+    code, _ = basm("again: ldi r3, 60\nw: addi r3, r3, -1\nbne w\nld r1, [r0+20]\naddi r1, r1, 1\nst r1, [r0+20]\nldi r2, 1\naddi r2, r2, 1\n"
+                   "halt\nb again")
+    await h.write(0, code)
+    for again, before in ((0x100, FIRST), (0x500, FIRST - 5)):
+        rounds = []
+        for wait in range(before, before + 10):
+            await h.write(20, 0)
+            await h.write(CTRL, AHEAD | 0x500)
+            await ClockCycles(dut.clk, wait)
+            await h.write(CTRL, again)
+            await ClockCycles(dut.clk, 700)
+            h.half = 6
+            assert await h.read(CTRL) >> 8 & 1 == 0, f"{again:#x} after {wait}: it says that it runs"
+            rounds.append(await h.read(20))
+            h.half = 2
+        dut._log.info("%#x: %s", again, rounds)
+        first = rounds.index(2)
+        assert 0 < first and rounds == [1] * first + [2] * (10 - first), rounds

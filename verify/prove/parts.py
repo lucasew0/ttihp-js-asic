@@ -100,7 +100,7 @@ def crc(src, off=False, without=False):
 
 
 BYTE_REGS = dict(phase="state", pc="pc", ir="ir", r="r", z="fz", c="fc", n="fn", dest="ld_rd", req="bus_req", we="bus_we",
-                 addr="bus_addr", data="bus_wdata", halted="halted", stopped="hlt")
+                 addr="bus_addr", data="bus_wdata", halted="halted")
 
 
 def byte_engine(src, phase, op):

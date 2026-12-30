@@ -214,7 +214,7 @@ class Glue:
         self.ram_on, self.ram_write = on_bus | b.look, on_bus & b.we
         self.ram_addr, self.ram_data = pick(b.look == 1, b.place, b.addr & 511), b.data
         self.timer = (self.timer + 1) & 0xFFFF
-        self.byte_run = self.byte_run & (byte_halted ^ 1)
+        self.byte_run = self.byte_run & (byte_halted & (self.byte_reset ^ 1) ^ 1)
         self.g_start = self.g_stop = self.byte_reset = self.twin_new = 0
         if b.writes_register():
             a, v = b.addr & 255, b.data

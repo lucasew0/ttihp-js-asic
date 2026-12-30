@@ -4,8 +4,8 @@
    program, and after every host write except one made on the clock just before. For any address and any traffic.
 2. effect: running an instruction, or a loaded value coming in, changes the registers, the flags, the program counter and
    the bus request exactly as the golden model (verify/model/byte_engine.py) says; on every other clock nothing changes.
-3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks. And one that has
-   been fetched never waits for the fetch of a later one.
+3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks (one
+   more just after a halt). And one that has been fetched never waits for the fetch of a later one.
 4. slow (with --old DIR, the Verilog before the change): with fetching ahead off, as after reset, the bus and the host see
    the same on every clock as before the change, for all inputs.
 5. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
@@ -28,7 +28,7 @@ from prove.parts import OPS
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "src")
 REGS = dict(z="fz", c="fc", n="fn", dest="ld_rd", req="bus_req", we="bus_we", addr="bus_addr", data="bus_wdata",
-            halted="halted", stopped="hlt")
+            halted="halted")
 DEPTH = 3
 
 
@@ -88,6 +88,9 @@ def fresh(src):
 
 def slow(src, old):
     text = open(os.path.join(old, "braavos_byte_engine.v")).read().replace("module braavos_byte_engine", "module old_byte_engine")
+    # v0.1 stops dead if a start meets its halt (halt.py); beside that, its register for it says nothing that `halted` does not
+    text = text.replace("run && !hlt", "run && !halted").replace("reg        hlt;", "wire       hlt = halted;")
+    text = text.replace("hlt <= 1'b0;", "").replace("hlt <= 1'b1;", "").replace("if (!run) ", "")
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "old.v")
         open(path, "w").write(text)
@@ -99,22 +102,22 @@ def slow(src, old):
         empty = z3.And(n("have") == 0, n("f1") == 0, n("f2") == 0)
         idle = z3.And(n("loading") == 0, n("d1") == 0, n("d2") == 0)
         off = n("bus_req") == 0
-        holds = z3.And(n("have") == 1, n("f1") == 0, n("f2") == 0, idle, off, n("q_0_") == o("ir"), o("pc") == n("pc") + 1, n("hlt") == 0)
+        holds = z3.And(n("have") == 1, n("f1") == 0, n("f2") == 0, idle, off, n("q_0_") == o("ir"), o("pc") == n("pc") + 1, n("halted") == 0)
         steady = z3.And(o("pc") == n("pc"), o("bus_req") == n("bus_req"))
         lines = z3.And(o("bus_we") == n("bus_we"), o("bus_addr") == n("bus_addr"))
         dest = z3.Or(n("bus_we") == 1, o("ld_rd") == n("ld_rd"))
         by_phase = [
-            z3.And(empty, idle, steady, z3.Or(off, z3.And(n("data") == 0, n("bus_we") == 0, lines, n("hlt") == 0))),
-            z3.And(n("have") == 0, n("f1") ^ n("f2") == 1, n("f1") == s["v1"], n("f2") == s["v2"], idle, off, steady, n("hlt") == 0),
+            z3.And(empty, idle, steady, z3.Or(off, z3.And(n("data") == 0, n("bus_we") == 0, lines, n("halted") == 0))),
+            z3.And(n("have") == 0, n("f1") ^ n("f2") == 1, n("f1") == s["v1"], n("f2") == s["v2"], idle, off, steady, n("halted") == 0),
             z3.And(holds, n("slept") == 0),
             z3.And(empty, n("bus_req") == 1, n("data") == 1, steady, lines, dest, n("loading") == ~n("bus_we"), n("d1") == 0, n("d2") == 0,
-                   z3.Or(n("bus_we") == 0, o("bus_wdata") == n("bus_wdata")), n("hlt") == 0),
+                   z3.Or(n("bus_we") == 0, o("bus_wdata") == n("bus_wdata")), n("halted") == 0),
             z3.And(empty, off, steady, n("loading") == 1, n("d1") ^ n("d2") == 1, n("d1") == s["v1"], n("d2") == s["v2"],
-                   o("ld_rd") == n("ld_rd"), n("hlt") == 0),
+                   o("ld_rd") == n("ld_rd"), n("halted") == 0),
             z3.And(holds, n("slept") == 1, op == 11)]
         out = [z3.ULE(phase, 5), o("bus_req") == n("bus_req"), z3.Implies(z3.And(phase != 1, phase != 4), z3.And(s["v1"] == 0, s["v2"] == 0))]
         out += [z3.Implies(phase == k, c) for k, c in enumerate(by_phase)] + [z3.Implies(z3.Or(phase == 2, phase == 5), n("have") == 1)]
-        out += [o(x) == n(x) for x in ("fz", "fc", "fn", "hlt", "halted", *(f"r_{k}_" for k in range(1, 8)))]
+        out += [o(x) == n(x) for x in ("fz", "fc", "fn", "halted", *(f"r_{k}_" for k in range(1, 8)))]
         return z3.And(out)
     now = same(r.state)
     after = z3.substitute(now, *[(r.state[n], r.next[n]) for n in r.state])
@@ -143,7 +146,7 @@ def effect(src, op):
     def run():
         m = _model(r, phase=M.EXECUTE, ir=Sym(ir), pc=(Sym(r.outputs["pc"]) + 1) & 511, req=0)
         m.step(i["run"], 0, 0, 0, i["events"])
-        out = _regs(r, m, ("z", "c", "n", "halted", "stopped")) + [("pc", m.pc, r.next["u.pc"])]
+        out = _regs(r, m, ("z", "c", "n", "halted")) + [("pc", m.pc, r.next["u.pc"])]
         if op in (4, 5, 6, 7):
             out += _regs(r, m, ("req", "we", "addr"))[7:] + [("own", 1, r.next["u.data"])]
             out += _regs(r, m, ("data",) if op in (5, 7) else ("dest",))[7:]
@@ -167,12 +170,12 @@ def between(src):
     def value():
         m = _model(r, phase=M.BUS_WAIT, req=0)
         m.step(i["run"], 0, 1, Sym(r.state["d2"]), i["events"])
-        return _regs(r, m, ("z", "c", "n", "stopped"))
+        return _regs(r, m, ("z", "c", "n"))
 
     def nothing():
         m = _model(r, phase=M.SLEEP)
         m.step(i["run"], 0, 0, 0, 0)
-        return _regs(r, m, ("z", "c", "n", "stopped", "halted"))
+        return _regs(r, m, ("z", "c", "n", "halted"))
     n = check_paths(value, idle + [d2 == 1]) + check_paths(nothing, idle + [d2 == 0])
     valid(z3.And(r.next["u.pc"] == r.state["u.pc"], r.next["u.ld_rd"] == r.state["u.ld_rd"]), idle)
     # an access of the program keeps the bus lines still until it is granted, and is asked for once
@@ -187,7 +190,7 @@ def between(src):
 
 def restart(src):
     r = load(src)
-    left = _regs(r, M.ByteEngine(), ("z", "c", "n", "halted", "stopped", "req")) + [
+    left = _regs(r, M.ByteEngine(), ("z", "c", "n", "halted", "req")) + [
         (x, 0, r.next["u." + x]) for x in ("pc", "have", "f1", "f2", "d1", "d2", "data", "loading", "slept")]
     valid(z3.And([was == v for _, v, was in left]), [r.inputs["rst"] == 1])
     return 0
@@ -196,7 +199,7 @@ def restart(src):
 def lively(src):
     r = load(src)
     easy = {"rst": 0, "run": 1, "fast": 1, "h_req": 0, "events": 255}
-    inv = [invariant(r, r.state), r.state["u.hlt"] == 0]
+    inv = [invariant(r, r.state), r.state["u.halted"] == 0]
     # the address and the data of the words don't matter here; a WAITEV that waits for nothing never wakes
     wakes = lambda ir: z3.Not(z3.And(z3.Extract(15, 12, ir) == 11, z3.Extract(7, 0, ir) == 0))
     st, ran, ok = dict(r.state), [], []
@@ -210,7 +213,7 @@ def lively(src):
     valid(z3.Or(ran), inv + ok)
     u, ir = (lambda n: r.state["u." + n]), r.outputs["ir"]
     valid(r.outputs["go"] == 1, [r.inputs[n] == v for n, v in (("rst", 0), ("run", 1), ("fast", 1))] + [
-        invariant(r, r.state), u("hlt") == 0, u("have") != 0, z3.Or(u("bus_req") == 0, u("data") == 0), u("loading") == 0,
+        invariant(r, r.state), u("halted") == 0, u("have") != 0, z3.Or(u("bus_req") == 0, u("data") == 0), u("loading") == 0,
         z3.Or(z3.Extract(15, 12, ir) != 11, z3.Extract(7, 0, ir) & r.inputs["events"] != 0)])
     return 0
 

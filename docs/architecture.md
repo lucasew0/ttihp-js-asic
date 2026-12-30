@@ -213,6 +213,9 @@ Feeder, lookups, HOLD, guards, twins and fetch ahead are off after reset.
 | 14 | SHI rd, imm | shift by constant |
 | 15 | HALT / NOP | |
 
+After a HALT the run bit falls, and the next start goes on with the instruction behind it; a start with a reset begins at address 0.
+The host may write either at any moment, also just as the program halts (`verify/fuzz/test_halt.py` tries every clock around it).
+
 ## 7. Host port and memory map
 
 SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment;

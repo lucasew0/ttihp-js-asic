@@ -123,7 +123,7 @@ class Walk:
             m.pc, m.ir = pc + 1, ir
             m.execute()
             clocks += CLOCKS.get(ir >> 12, 4)
-            if m.stopped:
+            if m.halted:
                 raise Broken("stops", None, self.place(pc))
             if m.phase == BUS:
                 self.bus(m, mem, pc)

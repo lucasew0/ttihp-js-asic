@@ -422,7 +422,7 @@ module tt_um_lucasew0_braavos (
       timer    <= 16'd0;
     end else begin
       timer <= timer + 16'd1;
-      if (be_halted) be_run <= 1'b0;
+      if (be_halted && !be_rst_req) be_run <= 1'b0;   // not if it was told to begin anew just as it halted
       if (csr_we) begin
         if (ca == 8'h80) begin
           g_start    <= b_wdata[3:0];

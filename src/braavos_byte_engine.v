@@ -42,7 +42,6 @@ module braavos_byte_engine #(
   reg [15:0] r [1:7];
   reg        fz, fc, fn;
   reg [2:0]  ld_rd;
-  reg        hlt;           // set by HALT, cleared once run drops
   reg        slept;         // slow only: the WAITEV in q[0] has stood there for a clock
 
   wire [15:0] ir = q[0];
@@ -108,7 +107,7 @@ module braavos_byte_engine #(
     endcase
   end
 
-  wire       on      = run & ~hlt;
+  wire       on      = run & ~halted;              // run falls a clock after halted, unless a start comes just then
   wire       goes_on = on | ~fast;                 // slow: an instruction already asked for still runs after a stop
   wire       granted = bus_req & bus_gnt;
   wire       mem_op  = (op[3:2] == 2'b01);
@@ -143,12 +142,11 @@ module braavos_byte_engine #(
       pc <= 9'd0; have <= 2'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
       fz <= 1'b0; fc <= 1'b0; fn <= 1'b0; ld_rd <= 3'd0;
       bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
-      halted <= 1'b0; hlt <= 1'b0; slept <= 1'b0;
+      halted <= 1'b0; slept <= 1'b0;
       for (i = 0; i < DEPTH; i = i + 1) q[i] <= 16'd0;
       for (i = 1; i < 8; i = i + 1) r[i] <= 16'd0;
     end else begin
       halted <= 1'b0;
-      if (!run) hlt <= 1'b0;
 
       slept <= (have != 2'd0) & (op == 4'd11) & ~go;
 
@@ -182,7 +180,7 @@ module braavos_byte_engine #(
           fn <= alu[15];
           if (set_c) fc <= alu[16];
         end
-        if (op == 4'd15 && ir[0]) begin halted <= 1'b1; hlt <= 1'b1; end
+        if (op == 4'd15 && ir[0]) halted <= 1'b1;
       end
       if (d2) begin
         if (ld_rd != 3'd0) r[ld_rd] <= bus_rdata;

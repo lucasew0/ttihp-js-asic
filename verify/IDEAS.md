@@ -2762,3 +2762,29 @@ So one general fence does for a program with an unknown mistake what the proof a
 **Limits.** Rough layouts, stopped before the wires were drawn: the power uses estimated wires, 1.2 V and 25 degrees, and leaves out the pads. Not built on GitHub. The proof assumes that a gate's enable is settled before the clock's edge, which timing analysis has to show, and that the memory macro answers only from what it is asked (its inputs are compared). It says "the same as our source", not "right". `python-sat` is a new dependency of the tests.
 
 **Also tried, and dropped: a seal on every received word.** The checksum unit would mark each received word if a message ending there were a good one, as Zilog's SCC hands the checksum's state along with every character. The receiver would never have to know the length in advance. It cost 2.35 % of area, and a program gets nearly the same today: it feeds each byte to the checksum unit (6 clocks) and compares at the end (about 30).
+
+## Is the chip that was laid out the chip we wrote? (Dec 31 2026), 108-samechip.patch
+
+**Question.** Everything we prove, we prove about our Verilog. What is made is what the layout tools turn it into: other gates, thousands of buffers and delay cells, registers kept twice, a clock tree. In between stood only simulation of the netlist, 17 to 81 tests. Does a finished layout do the same as its source, always?
+
+**Known.** Every chip company does this (equivalence checking: Formality, Conformal; in open source EQY, which LibreLane can run). We claim nothing new. We had never done it.
+
+**How** (`verify/samechip/`). Both are brought to gates and registers with Yosys. Registers have the same names on both sides. A solver then gets every register and every pin as a free unknown and is asked whether any register or pin could next become something different, on a rising or a falling edge. Clock gates, clock tree and the latches of the program stores are part of it (see 107). If synthesis kept a register twice, the copy is guessed from random numbers and then proved like the rest.
+
+**Result, the builds of GitHub**, each against the source of its own commit (`.github/workflows/same-chip.yaml`, on GitHub):
+
+| build | next values compared | different |
+|---|---|---|
+| v0.1-baseline (a477263) | 5,003 | 0 |
+| v0.1-merged (f67400c) | 5,111 | 0 |
+| v0.1-half-clock (0bc2113) | 5,222 | 0 |
+| combined-undo-twins (1773146) | 5,573 | 0 |
+| combined-undo-twins-margin (26efc2d) | 5,572 | 0 |
+
+and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5,222, second combined chip 5,573, none different. The build's own check of the drawing against its netlist (LVS) closes the last step from netlist to drawing.
+
+**Would it notice?**
+- 25 mistakes planted in the finished netlist of merged v0.1, five kinds (`plant.py`: a gate of the other kind, swapped inputs, two registers with each other's input, an input upside down, a wrong bit of the program store): 25 of 25 found, and the answer names the registers that go wrong.
+- The build of the repaired combined chip against the source **before** the repair, a few changed lines that matter only when a start comes on the very clock of a halt: 224 next values differ. (An easy one: the older source has one register that the newer chip lacks.)
+
+**Limits.** "The same as our source", not "right": for that there are the model and the tests. The cells do what the kit's tables say. Speed is the business of timing analysis, and so is that a clock gate's enable is settled in time. The memory macro is only asked the same questions. Registers start from any content, so nothing is said about power-up that a reset would not repair anyway. For another chip the few lines at the top of `chip.py` have to change.

@@ -60,8 +60,10 @@ State per engine: PC (6 b, the low 5 address the engine's own 32-word store, wit
 (8 b counters), TSR and RSR (16 b shift registers with bit counters), a 16.8 fractional
 clock divider producing a `tick`, 4 lanes, flags (reflex, collision, error, irq).
 
-Every instruction takes exactly `1 + dly` ticks, so wire timing is exact and readable from
-the listing. WAIT polls its condition every clock (not every tick), so edge latency is
+An instruction that does not wait takes exactly `1 + dly` ticks, so wire timing is exact and
+readable from the listing. JMP and LD have no dly and take 1 tick. In Manchester mode OUT and
+IN through the coder take `1 + dly` ticks for each half of the bit, and a stuffed bit adds its
+own time (4.2). WAIT polls its condition every clock (not every tick), so edge latency is
 2 clocks of input sync, independent of the divider.
 
 ### 4.1 Encoding (16 bits)
@@ -204,7 +206,7 @@ Feeder, lookups, HOLD, guards, twins and fetch ahead are off after reset.
 | 3 | LUI rd, imm8 | rd[15:8] = imm8 |
 | 4 / 5 | LD / ST rd, [rs+imm6] | SRAM data |
 | 6 / 7 | IN / OUT rd, port8 | CSR bus (FIFOs, CRC, engine config, mailbox, timer) |
-| 8 | B cond, off8 | eq ne cs cc mi pl always |
+| 8 | B cond, off8 | [11:8] cond, from 0: always eq ne cs cc mi pl, 7 to 15 never |
 | 9 | JAL rd, addr9 | |
 | 10 | JR rs | |
 | 11 | WAITEV mask8 | sleep until one of these is true, and go on at once if one already is ([bits](registers.md)): RX data (per engine), TX space, mailbox, reflex IRQ, timer |

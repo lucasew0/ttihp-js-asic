@@ -222,7 +222,7 @@ async def test_eth_hardware_manchester(dut):
     # The coder cannot make the idle pulse: the line stays at the last bit's second half
     assert len(bits) % 32 == 0
     wave = await run_sender(dut, h, bits, eth.BIT_NS)
-    (r,) = eth.decode(wave + [(wave[-1][0] + 500, 1), (wave[-1][0] + 1000, 0)])
+    r = eth.decode(wave + [(wave[-1][0] + 500, 1), (wave[-1][0] + 1000, 0)])[0]     # the tail reads as a second frame if the last bit is 0
     assert r.raw == f and r.jitter_ns < 1, r.errors
     # Finished gates switch the two pins one after the other at the same instant: only levels that last count
     same = [end - start for (start, v), (end, _) in zip(pair.wave, pair.wave[1:]) if v in (0b00, 0b11)]

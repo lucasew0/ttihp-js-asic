@@ -20,6 +20,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 38 | Lookup: a received word is an address | a processor runs its program out of our chip | 1.1 % on top of 19 |
 | 40 | Undo: a message counts only if its checksum is right | bad messages leave no trace, refused ones go again by themselves | 2.1 % on top of 38 |
 | 42 | Twins: two engines do the same job and the chip compares them on every clock | every harmful flip in an engine noticed, wires let go in 2 clocks, the message sent again by itself | 1.0 %, and one engine per job |
+| 97 | A second byte-engine that gets only the clocks the first one leaves | a second program runs beside a finished one and can't disturb it, not even by a clock (proved); a new device beside USB mouse, keyboard, Ethernet, I2C; made for this branch | 6.8 % more logic |
 
 ## New abilities by program alone (they run on merged v0.1)
 

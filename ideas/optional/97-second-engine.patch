@@ -1,0 +1,223 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 5604d4c..9e7a963 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -168,6 +168,20 @@ clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
+ | 14 | SHI rd, imm | shift by constant |
+ | 15 | HALT / NOP | |
+ 
++### 6.1 A second byte-engine
++
++The same machine once more, with its own registers, flags and program counter, in the same memory.
++Writing `0x8000 | address` to SECOND (0xB4) starts it at that address from its reset state; writing 0
++stops it; HALT stops it too. Host and first byte-engine can both do that. It sees the same events and
++the same registers as the first one.
++
++It gets the bus only on clocks on which neither the host nor the first byte-engine wants it. So the
++first program runs clock for clock as if the second were not there, as long as the second keeps to its
++own words of the memory and its own bit-engine, and the first one doesn't read those or wait for them
++(`verify/aside/apart.py` proves it and names every condition). An instruction of the second one
++takes a few clocks longer while the first one is busy; it can't be starved for long, because each byte-engine
++uses the bus on at most one clock in three on average.
++
+ ## 7. Host port and memory map
+ 
+ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment;
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..314e78d 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -97,6 +97,8 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | 0x32 | HOST_IRQ | 0x0 | 0 | LEVEL | rw | level of uo[6] |
+ | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
+ |  |  |  | 9 | RUN | ro |  |
++| 0x34 | SECOND | 0x0 | 8:0 | PC | rc | write: where the second byte-engine begins; read: where it is |
++|  |  |  | 15 | RUN | rc | write 1: it begins there, from its reset state; 0: it stops |
+ | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+ 
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+diff --git a/src/braavos_byte_engine.v b/src/braavos_byte_engine.v
+index ef88bce..52102bb 100644
+--- a/src/braavos_byte_engine.v
++++ b/src/braavos_byte_engine.v
+@@ -11,6 +11,7 @@ module braavos_byte_engine (
+     input  wire        clk,
+     input  wire        rst,
+     input  wire        run,
++    input  wire [8:0]  entry,       // where the program begins after rst
+ 
+     output reg         bus_req,
+     output reg         bus_we,
+@@ -97,7 +98,7 @@ module braavos_byte_engine (
+   integer i;
+   always @(posedge clk) begin
+     if (rst) begin
+-      state <= S_FETCH; pc <= 9'd0; ir <= 16'd0;
++      state <= S_FETCH; pc <= entry; ir <= 16'd0;
+       fz <= 1'b0; fc <= 1'b0; fn <= 1'b0; ld_rd <= 3'd0;
+       bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
+       halted <= 1'b0; hlt <= 1'b0;
+diff --git a/src/project.v b/src/project.v
+index 75a5069..20cdedb 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -44,12 +44,13 @@ module tt_um_lucasew0_braavos (
+   wire        bus_rvalid;
+   wire [15:0] bus_rdata;
+   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
++  reg         rd_by_sec2;     // ... by the second one
+ 
+   braavos_host_spi u_host (
+       .clk(clk), .rst(rst),
+       .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
+       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
+-      .bus_rvalid(bus_rvalid & ~rd_by_be2), .bus_rdata(bus_rdata)
++      .bus_rvalid(bus_rvalid & ~rd_by_be2 & ~rd_by_sec2), .bus_rdata(bus_rdata)
+   );
+ 
+   // ------------------------------------------------------------------
+@@ -64,19 +65,36 @@ module tt_um_lucasew0_braavos (
+   wire [8:0]  be_pc;
+ 
+   braavos_byte_engine u_be (
+-      .clk(clk), .rst(rst | be_rst_req), .run(be_run),
++      .clk(clk), .rst(rst | be_rst_req), .run(be_run), .entry(9'd0),
+       .bus_req(be_req), .bus_we(be_we), .bus_addr(be_addr), .bus_wdata(be_wdata),
+       .bus_gnt(be_gnt), .bus_rvalid(bus_rvalid & rd_by_be2), .bus_rdata(bus_rdata),
+       .events(be_events), .halted(be_halted), .pc_o(be_pc)
+   );
+ 
++  // The second byte-engine: a program of its own in the same memory. It gets the bus only on
++  // clocks that neither the host nor the first one wants, so it can't delay the first one.
++  wire        se_req, se_we;
++  wire [15:0] se_addr, se_wdata;
++  wire        se_gnt = se_req & ~h_req & ~be_req;
++  reg         se_run, se_rst_req;
++  reg  [8:0]  se_entry;
++  wire        se_halted;
++  wire [8:0]  se_pc;
++
++  braavos_byte_engine u_se (
++      .clk(clk), .rst(rst | se_rst_req), .run(se_run), .entry(se_entry),
++      .bus_req(se_req), .bus_we(se_we), .bus_addr(se_addr), .bus_wdata(se_wdata),
++      .bus_gnt(se_gnt), .bus_rvalid(bus_rvalid & rd_by_sec2), .bus_rdata(bus_rdata),
++      .events(be_events), .halted(se_halted), .pc_o(se_pc)
++  );
++
+   // ------------------------------------------------------------------
+   // Shared bus (one access per cycle, fixed 2-cycle read latency)
+   // ------------------------------------------------------------------
+-  wire        b_req   = h_req | be_gnt;
+-  wire        b_we    = h_req ? h_we    : be_we;
+-  wire [15:0] b_addr  = h_req ? h_addr  : be_addr;
+-  wire [15:0] b_wdata = h_req ? h_wdata : be_wdata;
++  wire        b_req   = h_req | be_req | se_req;
++  wire        b_we    = h_req ? h_we    : se_gnt ? se_we    : be_we;
++  wire [15:0] b_addr  = h_req ? h_addr  : se_gnt ? se_addr  : be_addr;
++  wire [15:0] b_wdata = h_req ? h_wdata : se_gnt ? se_wdata : be_wdata;
+   wire        b_by_be = ~h_req;
+ 
+   wire sel_sram = (b_addr[15:14] == 2'b00);
+@@ -248,14 +266,18 @@ module tt_um_lucasew0_braavos (
+     g_start <= 4'd0;
+     g_stop  <= 4'd0;
+     be_rst_req <= 1'b0;
++    se_rst_req <= 1'b0;
+     if (rst) begin
+       for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
+       be_run   <= 1'b0;
++      se_run   <= 1'b0;
++      se_entry <= 9'd0;
+       host_irq <= 1'b0;
+       timer    <= 16'd0;
+     end else begin
+       timer <= timer + 16'd1;
+       if (be_halted) be_run <= 1'b0;
++      if (se_halted & ~se_rst_req) se_run <= 1'b0;
+       if (csr_we) begin
+         if (ca == 8'h80) begin
+           g_start    <= b_wdata[3:0];
+@@ -266,6 +288,11 @@ module tt_um_lucasew0_braavos (
+         end
+         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
+         if (ca == 8'hB2) host_irq <= b_wdata[0];
++        if (ca == 8'hB4) begin               // {start, address}: begins there with a reset, or stops
++          se_run     <= b_wdata[15];
++          se_rst_req <= b_wdata[15];
++          if (b_wdata[15]) se_entry <= b_wdata[8:0];
++        end
+         if (ca == 8'hB8) timer <= b_wdata;
+       end
+     end
+@@ -286,20 +313,22 @@ module tt_um_lucasew0_braavos (
+     else if (ca == 8'hB1) csr_rd = {8'd0, ~b2h_empty, ~h2b_empty, b2h_lvl, h2b_lvl};
+     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
+     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
++    else if (ca == 8'hB4) csr_rd = {se_run, 6'd0, se_pc};
+     else if (ca == 8'hB8) csr_rd = timer;
+   end
+ 
+   // Read pipeline: data returns two cycles after the request
+-  reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1;
++  reg        rd1, rd2, rd_sram1, rd_sram2, rd_by_be1, rd_by_sec1;
+   reg [15:0] rd_q1, rd_q2;
+   always @(posedge clk) begin
+     if (rst) begin
+       rd1 <= 1'b0; rd2 <= 1'b0; rd_sram1 <= 1'b0; rd_sram2 <= 1'b0;
+-      rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
++      rd_by_be1 <= 1'b0; rd_by_be2 <= 1'b0; rd_by_sec1 <= 1'b0; rd_by_sec2 <= 1'b0; rd_q1 <= 16'd0; rd_q2 <= 16'd0;
+     end else begin
+       rd1 <= b_req & ~b_we; rd2 <= rd1;
+       rd_sram1 <= sel_sram; rd_sram2 <= rd_sram1;
+-      rd_by_be1 <= b_by_be; rd_by_be2 <= rd_by_be1;
++      rd_by_be1 <= ~h_req & ~se_gnt; rd_by_be2 <= rd_by_be1;
++      rd_by_sec1 <= se_gnt; rd_by_sec2 <= rd_by_sec1;
+       rd_q1 <= csr_rd;
+       rd_q2 <= rd_bank1 ? e_instr[bank_raddr[6:5]] : rd_q1;
+     end
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..991da9a 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -19,7 +19,7 @@ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks m
+ # Global CSRs
+ G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
+ CRC0, CRC1 = 0x90, 0xA0
+-MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, SECOND, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB8
+ CHIP_ID = 0xC401
+ 
+ # Pin numbers for the crossbar
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..d5f5cc5 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -207,6 +207,12 @@ at = 0x33
+ reset = 0
+ fields = [["PC", 8, 0, "ro", ""], ["RUN", 9, 9, "ro", ""]]
+ 
++[[blocks.global.regs]]
++name = "SECOND"
++at = 0x34
++reset = 0
++fields = [["PC", 8, 0, "rc", "write: where the second byte-engine begins; read: where it is"], ["RUN", 15, 15, "rc", "write 1: it begins there, from its reset state; 0: it stops"]]
++
+ [[blocks.global.regs]]
+ name = "TIMER"
+ at = 0x38
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index bb23063..c73c744 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -197,6 +197,11 @@
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_PC_MASK 0x01ffu
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_RUN_SHIFT 9u
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_RUN_MASK 0x0200u
++#define BRAAVOS_GLOBAL_SECOND (0x80b4u)
++#define BRAAVOS_GLOBAL_SECOND_PC_SHIFT 0u
++#define BRAAVOS_GLOBAL_SECOND_PC_MASK 0x01ffu
++#define BRAAVOS_GLOBAL_SECOND_RUN_SHIFT 15u
++#define BRAAVOS_GLOBAL_SECOND_RUN_MASK 0x8000u
+ #define BRAAVOS_GLOBAL_TIMER (0x80b8u)
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_SHIFT 0u
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_MASK 0xffffu

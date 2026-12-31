@@ -3044,3 +3044,32 @@ With 0x1B the words come in the order of the queue, none missing, none twice, a 
 **Limits.** Simulation; no real board. Who takes MISO when SCK falls must not use the early commands. With 0x0B the first word is taken out of a queue at the end of the address, as with 0x03. The Raspberry Pi's program runs in an emulator, and what its processor does between messages is only the 200 ns. Not tried in the combined chip, nor with 109.
 
 `python -m pytest swift` (15 s), `python swift/rate.py` (10 min), `python swift/proofs.py` (3 s).
+
+### A USB device at full speed, five clocks a bit (Dec 31 2026) keep, 117-full.patch, program only
+
+**Idea.** Our USB programs were all slow ones (1.5 Mbit/s): mouse, keyboard, adapter. Full speed is eight times as fast. At 60 MHz a bit then lasts five clocks, one instruction of the byte-engine, and an answer has to begin 6.5 bits after the question, 32 clocks. Raspberry Pi's PIO does this
+with a program at 120 MHz (Pico-PIO-USB by sekigon-gonnoc; known by its description, nothing taken). We have half of that, no change of the chip, and 512 words.
+
+**What it is** (`verify/full/`): a USB-to-serial adapter that needs no driver. Two engines are the USB port, two the serial line (115,200 baud), the byte-engine does all the rest in 436 words.
+
+**How a program can be faster than its own answer.**
+- The receiver finds the end of a packet by itself, and the checksum stands still from then on.
+- The sender, once armed, starts the first eight bits of the answer (SYNC) by itself, and even the ACK behind it. Meanwhile the byte-engine reads the checksum. If it is wrong, it breaks the answer off after 9 to 12 of its 16 bits. For a computer that is as good as none.
+- Everything slow (requests, characters, the next packet) is a task that lets go every few instructions, so no packet is ever missed.
+
+| Checked by a computer model that knows the standard | |
+|---|---|
+| 580 random conversations, 2 to 30 bits between packets, damaged, repeated, lost and other devices' packets between them | 158,000 answers, none wrong, 4.8 to 6.4 bit times after the question (2 to 6.5 allowed) |
+| Every single bit of 11 packets wrong, at random moments | no ACK, but for one bit that harms nobody (below) |
+| All 127 addresses; a bus reset at any moment; packets that are too long | right |
+| The computer's crystal ±2,000 ppm off (allowed: ±500); edges that shake by ±12 ns at 600 ppm | right; at ±2,500 ppm it fails |
+| **An unchanged Linux kernel** in an emulator, its driver cdc-acm, a program that writes into /dev/ttyACM0 | "new full-speed USB device", 24 of 24 lines of 1 to 119 bytes came back from the device at the serial line |
+
+**What the tests found, all repaired.** One packet in 64 ends with a stuffed bit; the engine then takes one bit too many, and the sum is another one. Packets at round distances (2, 3, 5 bits) were all right, at any distance one answer in 5,000 came up to half a bit too late: now an answer to IN waits for the same event in any
+case, so it always comes at the same time. An ACK between the computer and another device is so short that it could fall between two looks of the program. After a broken answer a word stayed in a queue, and the next packet was misunderstood.
+
+**Limits.** Simulation; no cable. Without the delay of real pads, which may add a quarter of a bit: the latest answers would then come 6.6 bits after the question, a little later than allowed, though a computer waits for at least 16. When one bit of a packet's checksum (always the first one) is damaged and the packet ends with a stuffed bit,
+it may be taken all the same; its text is right. A disturbance just before a packet can cost that packet, the computer then asks again. If the computer does not ask for 0.4 ms, characters are lost (drivers ask all the time). Packets of 8 bytes, one baud rate, the
+program store is full. A device needs 1.5 kΩ from D+ to 3.3 V, and something that can stand 12 Mbit/s on the board.
+
+`python -m pytest full` (3 min; with `linux/fetch.sh` also the kernel), `python full/kernel.py`, `python full/full.py`.

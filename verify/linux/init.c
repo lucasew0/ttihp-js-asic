@@ -17,6 +17,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <termios.h>
 #include <unistd.h>
 
 static void load(const char *name) {
@@ -65,7 +66,10 @@ int main(void) {
         close(s); s = -1; sleep(1);
     }
     char line[64];
-    int n = sprintf(line, "0 %d 65538 1", s), fd = open("/sys/devices/platform/vhci_hcd.0/attach", O_WRONLY);   /* 1: low speed */
+#ifndef SPEED
+#define SPEED 1                                         /* 1: low speed, 2: full speed */
+#endif
+    int n = sprintf(line, "0 %d 65538 %d", s, SPEED), fd = open("/sys/devices/platform/vhci_hcd.0/attach", O_WRONLY);
     printf("BENCH attach %s\n", write(fd, line, n) == n ? "ok" : "FAILED");
     close(fd);
 #ifdef TEXT                                             /* what somebody who types into this Linux's screen gets: lines of text */
@@ -81,6 +85,32 @@ int main(void) {
     }
     show("/proc/bus/input/devices", "inputs");
     printf("BENCH end\n");
+    sleep(1);
+    reboot(LINUX_REBOOT_CMD_POWER_OFF);
+#endif
+#ifdef SERIAL                                           /* a program that talks through a serial port: writes a line, reads as many bytes as an answer */
+    static const unsigned char lines[][256] = {SERIAL};
+    int port = -1;
+    for (int i = 0; i < 10 * SECONDS && port < 0; i++) { usleep(100000); port = open("/dev/ttyACM0", O_RDWR | O_NOCTTY); }
+    printf("BENCH port %s\n", port < 0 ? "FAILED" : "ok");
+    struct termios t;
+    tcgetattr(port, &t); cfmakeraw(&t); cfsetspeed(&t, B115200); tcsetattr(port, TCSANOW, &t);
+    struct pollfd come = {.fd = port, .events = POLLIN};
+    for (unsigned i = 0; port >= 0 && i < sizeof lines / sizeof *lines; i++) {
+        int all = lines[i][0], n = 0;
+        if (write(port, lines[i], 1 + all) != 1 + all) printf("BENCH write FAILED\n");
+        printf("BENCH answer %u ", i);
+        for (unsigned char got[256]; n < all && poll(&come, 1, SECONDS * 1000) > 0;) {
+            int k = read(port, got, sizeof got);
+            for (int j = 0; j < k; j++) printf("%02x", got[j]);
+            if (k <= 0) break;
+            n += k;
+        }
+        printf("\n");
+        if (n < all) break;
+    }
+    printf("BENCH end\n");
+    close(port);
     sleep(1);
     reboot(LINUX_REBOOT_CMD_POWER_OFF);
 #endif

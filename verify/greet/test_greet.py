@@ -1,5 +1,6 @@
 """The chip that says how full its queues are while the host is still asking, and has two commands for queues (greet.patch)."""
 
+import os
 import random
 
 import pytest
@@ -17,7 +18,7 @@ MAIL, G = R.glob(R.MBOX), R.glob(R.G_CTRL)
 
 
 def test_proofs():
-    assert proofs.old() == 24 and proofs.queue() == 22 and forgets.prove(**proofs.NEW) == 23
+    assert proofs.old() == 24 and proofs.queue() == 23 and forgets.prove(**proofs.NEW) == 23
     for broken in (lambda: proofs.old(never=False), lambda: proofs.queue(command=False), lambda: forgets.prove(quiet_clock=False, **proofs.NEW)):
         with pytest.raises(Counterexample):
             broken()
@@ -98,7 +99,7 @@ def test_one_register_again_and_again():
     b.write(0x20, [0xBEEF, 0xCAFE])
     assert words(talk(b, FETCH, 0x20, [0] * 7)[4:]) == [0xBEEF] * 3
     t = words(talk(b, FETCH, R.glob(0xB8), [0] * 9)[4:])        # the timer
-    assert [(y - x) & 0xFFFF for x, y in zip(t, t[1:])] == [17 * 8, 16 * 8, 16 * 8]      # the first look comes before the dummy byte
+    assert [(y - x) & 0xFFFF for x, y in zip(t, t[1:])] == [16 * 8 + 4, 16 * 8, 16 * 8]  # the first look comes when the dummy byte begins
     talk(b, FILL, 0x20, [1, 2, 3, 4])
     assert b.read(0x20, 2) == [0x0304, 0xCAFE]
 
@@ -118,3 +119,39 @@ def test_how_soon_the_next_message_may_begin():
     seen = {gap: [first_byte(gap, k / 16) for k in range(16)] for gap in (2.5, 3, 3.5)}
     assert set(seen[3] + seen[3.5]) == {0xC1}
     assert set(seen[2.5]) == {0xC0, 0xC1}
+
+
+def promises(engine, src=None):
+    """A word comes into the queue at any clock of a message that fetches from it. [(clock, was it promised, was it right)]"""
+    seen = []
+    files = CHIP if src is None else [src if os.path.basename(f) == src.name else f for f in CHIP]
+    for at in range(90, 215):
+        b = Board(files, TOP, half=4)
+        b.setup_engine(engine, bits("in l0\n" * 9 + "wait rise l1\npush\nhalt"), div=1,
+                       shift=R.shift_cfg(autopush=False, autopull=False), lanein0=R.lane_in(R.ui(0), R.ui(1)))
+        b.ui = 1
+        b.write(G, [1 << engine])
+        b.clock(50)
+        n = [0]
+
+        def wire(_):
+            n[0] += 1
+            b.ui = 1 | 2 * (n[0] >= at)
+        b.every_clock.append(wire)
+        a = talk(b, FETCH, R.eng(engine, R.E_RXFIFO), fetch=lambda a: 2)
+        if greeting(a[:4])["there"][engine]:
+            seen.append((at, words(a[4:]) == [0x1FF]))
+    return seen
+
+
+def test_a_promised_word_is_there(tmp_path):
+    """Also if it came a moment before it was promised. Control: the first version looked into the queue half a period too early"""
+    for engine in (0, 3):
+        seen = promises(engine)
+        assert 0 < len(seen) < 125 and all(right for _, right in seen)
+    port = tmp_path / "braavos_host_spi.v"
+    text = open(os.path.join(os.environ["VERIFY_SRC"], port.name)).read()
+    old, new = "bus_req <= !stay; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;", "bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= stay;"
+    assert old in text and "if (bidx == 4'd3 && is_read && stay)" in text
+    port.write_text(text.replace(old, new).replace("if (bidx == 4'd3 && is_read && stay)", "if (1'b0)"))
+    assert all(right for _, right in promises(0, port)) and not all(right for _, right in promises(3, port))

@@ -51,7 +51,7 @@ index 0da9039..d750e90 100644
  
    // ------------------------------------------------------------------
 diff --git a/src/braavos_host_spi.v b/src/braavos_host_spi.v
-index 73700b4..0f15504 100644
+index 73700b4..672929e 100644
 --- a/src/braavos_host_spi.v
 +++ b/src/braavos_host_spi.v
 @@ -3,6 +3,9 @@
@@ -91,7 +91,7 @@ index 73700b4..0f15504 100644
        end else begin
          if (rise) begin
            sr_in   <= byte_in;
-@@ -68,32 +75,40 @@ module braavos_host_spi (
+@@ -68,32 +75,44 @@ module braavos_host_spi (
                4'd1: addr[15:8] <= byte_in;
                4'd2: begin
                  addr[7:0] <= byte_in;
@@ -99,7 +99,8 @@ index 73700b4..0f15504 100644
 -                  bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
 -                  addr <= {addr[15:8], byte_in} + 16'd1;
 +                if (is_read) begin
-+                  bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= stay;
++                  // a queue is looked at when byte 3 has said how full it is, not before: a word may come in between
++                  bus_req <= !stay; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
 +                  addr <= {addr[15:8], byte_in} + {15'd0, ~stay};
                  end
                end
@@ -126,6 +127,9 @@ index 73700b4..0f15504 100644
 -          if (bit_cnt == 3'd0 && cmd == 8'h03 && bidx >= 4'd4) begin
 +          if (bit_cnt == 3'd0 && bidx < 4'd4) begin
 +            sr_out <= (bidx == 4'd0) ? greet[31:24] : (bidx == 4'd1) ? greet[23:16] : (bidx == 4'd2) ? greet[15:8] : greet[7:0];
++            if (bidx == 4'd3 && is_read && stay) begin
++              bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= 1'b1;
++            end
 +          end else if (bit_cnt == 3'd0 && is_read) begin
              if (!bidx[0]) begin
                // next byte is a high byte: take the prefetched word, fetch the following one

@@ -23,6 +23,7 @@ def same(a, b, ra, rb, commands=(3,), silent=True, writes=(2,)):
     n, k = a["bidx"], a["bit_cnt"]
     asked = z3.And(a["bus_req"] == 1, a["bus_we"] == 0)
     reading, writing = z3.Or([a["cmd"] == c for c in commands]), z3.Or([a["cmd"] == c for c in writes])
+    waits = z3.Or([z3.BoolVal(False)] + [a["cmd"] == c for c in commands if c & 0x18 == 0x10])            # ../greet looks into a queue when SCK falls again
     return {
         "pins and counters": z3.And(eq("sck_d"), eq("bit_cnt"), eq("bidx"), eq("sr_out")),
         "silent before the words": z3.Implies(z3.ULT(n, 4), z3.And(a["sr_out"] == 0, b["sr_out"] == 0)) if silent else True,
@@ -33,8 +34,9 @@ def same(a, b, ra, rb, commands=(3,), silent=True, writes=(2,)):
         "command": z3.Implies(z3.UGE(n, 1), eq("cmd")),
         "address": z3.And(z3.Implies(z3.UGE(n, 2), z3.Extract(15, 8, a["addr"]) == z3.Extract(15, 8, b["addr"])), z3.Implies(z3.UGE(n, 3), eq("addr"))),
         "high byte": z3.Implies(z3.And(writing, z3.UGE(n, 4)), eq("hi_byte")),
-        "word that was fetched": z3.Implies(z3.And(reading, z3.UGE(n, 3)), z3.Or(eq("rbuf"), z3.And(n == 3, k == 0, z3.Or(z3.And(asked, a["sck_d"] == 1), ra)))),
-        "word that is sent": z3.Implies(z3.And(reading, z3.UGE(n, 4)), z3.Or(eq("cur"), z3.And(a["cmd"] != 0x0B, n == 4, k == 0, a["sck_d"] == 1))),
+        "word that was fetched": z3.Implies(z3.And(reading, z3.UGE(n, 3)), z3.Or(eq("rbuf"), z3.And(n == 3, k == 0, z3.Or(z3.And(asked, a["sck_d"] == 1), ra)),
+                                                                                 z3.And(waits, n == 3, z3.Or(z3.And(k == 0, z3.Or(asked, a["sck_d"] == 1)), z3.And(k == 1, ra))))),
+        "word that is sent": z3.Implies(z3.And(reading, z3.UGE(n, 4)), z3.Or(eq("cur"), z3.And(z3.Extract(3, 3, a["cmd"]) == 0, n == 4, k == 0, a["sck_d"] == 1))),
     }
 
 

@@ -78,7 +78,7 @@ def order(s, gone, r1, r2, q):
     looking = z3.And(s["bus_req"] == 1, s["bus_spec"] == 1)
     data = z3.UGE(n, 4)
     begun = z3.And(data, even, k == 0, z3.Not(high))                                             # the word is on MISO, and nobody has taken a bit
-    ahead = z3.Or(z3.And(data, z3.Or(z3.And(even, k == 0), z3.And(z3.Not(even), k != 0))), n == 3)     # the next word is in rbuf or on its way
+    ahead = z3.Or(z3.And(data, z3.Or(z3.And(even, k == 0), z3.And(z3.Not(even), k != 0))), z3.And(n == 3, z3.Or(k != 0, z3.Not(high))))     # the next word is in rbuf or on its way
     word = z3.If(begun, q(taken), q(taken - 1))
     half = z3.If(even, z3.Extract(15, 8, word), z3.Extract(7, 0, word))
     before = z3.If(even, z3.Extract(7, 0, q(taken - 1)), z3.Extract(15, 8, q(taken - 1)))          # SCK is still high after the last bit of this one
@@ -88,13 +88,13 @@ def order(s, gone, r1, r2, q):
         "the command": z3.Implies(n != 0, s["cmd"] == FETCH),
         "only reads, at one address": z3.Implies(s["bus_req"] == 1, z3.And(s["bus_we"] == 0, s["bus_addr"] == s["addr"], z3.UGE(n, 3))),
         "taken with the first bit": z3.Implies(taking, z3.And(data, even, k == 1, high)),
-        "looked at": z3.Implies(looking, z3.Or(z3.And(n == 3, k == 0, high), z3.And(data, z3.Not(even), k == 1, high))),
+        "looked at": z3.Implies(looking, z3.Or(z3.And(n == 3, k == 0, z3.Not(high)), z3.And(data, z3.Not(even), k == 1, high))),
         "the next word": z3.Implies(ahead, z3.Or(s["rbuf"] == q(taken), looking, z3.And(r1[0], r1[1] == q(taken)), z3.And(r2[0], r2[1] == q(taken)))),
         "how long a look takes": z3.Implies(z3.And(ahead, s["rbuf"] != q(taken), z3.Not(looking)), z3.And(z3.Or(n == 3, z3.Not(even)), z3.Or(
-            z3.And(r1[0], z3.ULE(edges, z3.If(n == 3, z3.BitVecVal(1, 8), z3.BitVecVal(3, 8)))),
-            z3.And(r2[0], z3.ULE(edges, z3.If(n == 3, z3.BitVecVal(2, 8), z3.BitVecVal(4, 8))))))),
+            z3.And(r1[0], z3.ULE(edges, z3.If(n == 3, z3.BitVecVal(2, 8), z3.BitVecVal(3, 8)))),
+            z3.And(r2[0], z3.ULE(edges, z3.If(n == 3, z3.BitVecVal(3, 8), z3.BitVecVal(4, 8))))))),
         "every answer comes soon": z3.And([z3.Implies(r[0], z3.Or(
-            z3.And(n == 0, z3.ULT(k, late)), z3.And(n == 3, z3.ULE(edges, late), r[1] == q(taken)),
+            z3.And(n == 0, z3.ULT(k, late)), z3.And(n == 3, z3.UGE(edges, 1), z3.ULE(edges, 1 + late), r[1] == q(taken)),
             z3.And(data, z3.UGE(edges, 2), z3.ULE(edges, 2 + late), r[1] == z3.If(even, q(taken - 1), q(taken))))) for r, late in ((r1, 1), (r2, 2))]),
         "the word that is sent": z3.Implies(z3.And(data, z3.Not(z3.And(k == 0, high))), z3.Extract(7, 0, s["cur"]) == z3.Extract(7, 0, word)),
         "and when a byte is over": z3.Implies(z3.And(data, k == 0, high, z3.Not(even)), z3.Extract(7, 0, s["cur"]) == z3.Extract(7, 0, q(taken - 1))),
@@ -132,7 +132,9 @@ def queue(command=True):
     rises = z3.And(s["sck_d"] == 0, sck == 1, csn == 0, z3.UGE(s["bidx"], 4), z3.Not(asks))
     valid(out["miso"] == z3.Extract(0, 0, z3.LShR(word, place)), now + [rises])
     valid(z3.And(nx["bus_req"] == 1, nx["bus_spec"] == 0) == z3.And(rises, first), now + [z3.Not(asks), *pins])
-    return n + 2
+    # the first look is on the bus one clock after byte 3 of the greeting was taken, and byte 2 is older still: what they promise is there
+    valid(nx["sr_out"] == z3.Extract(7, 0, greet), now + [*pins, csn == 0, s["bidx"] == 3, nx["bus_req"] == 1])
+    return n + 3
 
 
 if __name__ == "__main__":

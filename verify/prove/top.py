@@ -191,7 +191,7 @@ def glue(src, lo, hi):
 def reset(src):
     r, g = load(src, BLOCKS + MEMORIES), C.Glue()
     keep = {"ui1", "ui2", "uio1", "uio2", "store_addr", "from_store", "ui_early", "uio_early", "ui_early2", "uio_early2", "twin_read"}
-    at = {n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}
+    at = r.next.each(lambda t: r.subst(t, {"rst": 1}))
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
                  + [at[f"grd_{k}_"] == 0 for k in range(4)] + [at["grd_on"] == 0] + [at[n] == 0 for n in ("be_fast",) if n in at]
@@ -206,7 +206,7 @@ def low(src):
     the opposite of run."""
     r = pins.engine(src, cut=["braavos_fifo"])
     o, opposite = r.outputs, lambda at: at["halt_s"] == ~at["run"]
-    valid(opposite({n: r.subst(t, {"rst": 1}) for n, t in r.next.items()}))
+    valid(opposite(r.next.each(lambda t: r.subst(t, {"rst": 1}))))
     valid(z3.And(opposite(r.next), o["run_store"] == o["running"]), [opposite(r.state)])
     valid(z3.And(pins.parts(o, "")))
     return 0

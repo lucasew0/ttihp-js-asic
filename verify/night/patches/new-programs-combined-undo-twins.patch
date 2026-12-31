@@ -1,0 +1,115 @@
+From 4cc5dad1f206c3188330ef5acbc91fae3157a879 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 06:06:29 +0000
+Subject: [PATCH] Tests: the host changes a program while the engine runs it
+ [skip ci]
+
+Verilator lets an opening latch pass its word on the same edge, a clock too early, so this test uses a store made of flops.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
+---
+ verify/fuzz/store_flops.v    | 24 ++++++++++++++++++++++++
+ verify/fuzz/test_lockstep.py | 35 +++++++++++++++++++++++++++++++++--
+ 2 files changed, 57 insertions(+), 2 deletions(-)
+ create mode 100644 verify/fuzz/store_flops.v
+
+diff --git a/verify/fuzz/store_flops.v b/verify/fuzz/store_flops.v
+new file mode 100644
+index 0000000..4c0e27d
+--- /dev/null
++++ b/verify/fuzz/store_flops.v
+@@ -0,0 +1,24 @@
++/* For Verilator, in tests that change a program while it runs. Verilator lets an opening latch pass its new word to the flops
++   on the very same edge, a clock before Icarus and the gates do. This is braavos_store with flops instead of latches:
++   a word is readable from the same clock as on the chip. */
++`default_nettype none
++
++module braavos_store (
++    input  wire        clk,
++    input  wire        we,
++    input  wire [4:0]  waddr,
++    input  wire [15:0] wdata,
++    input  wire [4:0]  raddr,
++    output wire [15:0] rdata
++);
++  reg [15:0] mem [0:31];
++  reg        we_q;
++  reg [4:0]  waddr_q;
++  reg [15:0] wdata_q;
++  assign rdata = mem[raddr];
++  always @(posedge clk) begin
++    we_q <= we;
++    if (we) begin waddr_q <= waddr; wdata_q <= wdata; end
++    if (we_q) mem[waddr_q] <= wdata_q;
++  end
++endmodule
+diff --git a/verify/fuzz/test_lockstep.py b/verify/fuzz/test_lockstep.py
+index a9df229..610f2bb 100644
+--- a/verify/fuzz/test_lockstep.py
++++ b/verify/fuzz/test_lockstep.py
+@@ -3,6 +3,8 @@
+ When they part, Hypothesis shrinks the case: fewer instructions, fewer settings, fewer clocks, until
+ nothing can be left out, and prints it."""
+ 
++import os
++
+ import pytest
+ from hypothesis import event, given, settings
+ from hypothesis import strategies as st
+@@ -22,6 +24,7 @@ Crc.settings = 0x1FFF if EXTRAS else 0x7FF
+ # What to try
+ # ---------------------------------------------------------------------------------------------
+ word = st.integers(0, 0xFFFF)
++FLOPS = [f for f in CHIP if not f.endswith("braavos_store.v")] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_flops.v")]
+ FEEDS = st.builds(lambda how, more: how | more << 10, st.integers(0, 0x7F), st.just(0) | st.integers(0, 15))        # with lookups and HOLD
+ GUARD = st.builds(lambda pin, bits, lanes: pin | bits << 5 | lanes << 12, st.sampled_from([0, 1, 2, 3, 8, 9, 16, 17]) | st.integers(0, 31),
+                   st.integers(0, 15) | st.just(2), st.integers(0, 15))
+@@ -131,8 +134,8 @@ def test_bit_engine(program, config, actions, loop):
+ class Pair:
+     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
+ 
+-    def __init__(self, half=3):
+-        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH, AHEAD), half
++    def __init__(self, half=3, chip=CHIP):
++        self.chip, self.model, self.half = Sim(chip, TOP), Chip(FIXES, SEARCH, AHEAD), half
+         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
+         for _ in range(4):
+             self.clock(0)
+@@ -623,5 +626,33 @@ again:  ld   r1, [r7+0]
+         p.read(R.SRAM_BASE + 128, 1)
+ 
+ 
++@given(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings()), min_size=1, max_size=2), st.integers(0, 3),
++       st.lists(st.tuples(st.integers(0, 60), st.integers(0, 1), st.integers(0, 11), st.lists(bit_instruction(), min_size=1, max_size=6),
++                          st.integers(0, 31), st.none() | word), min_size=1, max_size=10), st.integers(2, 4))
++@settings(max_examples=examples(100))
++def test_new_programs(engines, first, steps, half):
++    """The host writes other instructions into engines while they run, also into the word that is being executed."""
++    p = Pair(half, chip=FLOPS)
++    for k, (program, config) in enumerate(engines):
++        e = (first + k) % 4
++        p.write(R.BANK_BASE + 32 * e, program + [0xE000] * (12 - len(program)))
++        for reg, v in config.items():
++            p.write(R.eng(e, reg), [v])
++        for lane in range(4):
++            p.write(R.glob(R.G_PINSEL + 4 * k + lane), [R.pinsel(e, lane)])
++    p.write(R.glob(R.G_CTRL), [sum(1 << (first + k) % 4 for k in range(len(engines)))])
++    for wait, k, at, words, low, send in steps:
++        e, p.low = (first + k % len(engines)) % 4, low
++        if send is not None:
++            p.write(R.eng(e, R.E_TXFIFO), [send])
++        p.clock(n=1 + wait)
++        p.write(R.BANK_BASE + 32 * e + at, words)
++    p.clock(n=40)
++    p.half = 4
++    for k in range(len(engines)):
++        p.read(R.eng((first + k) % 4, R.E_STATUS), 1)
++        p.read(R.eng((first + k) % 4, R.E_RXFIFO), 1)
++
++
+ if __name__ == "__main__":
+     pytest.main([__file__, "-x", "-q"])
+-- 
+2.43.0
+

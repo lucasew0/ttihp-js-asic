@@ -22,6 +22,7 @@ from model.parts import Fifo
 # What to try
 # ---------------------------------------------------------------------------------------------
 word = st.integers(0, 0xFFFF)
+FLOPS = [f for f in CHIP if not f.endswith("braavos_store.v")] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_flops.v")]
 
 
 @st.composite
@@ -119,10 +120,10 @@ def test_bit_engine(program, config, actions, loop):
 class Pair:
     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
 
-    def __init__(self, half=3, power=1, defines=()):
+    def __init__(self, half=3, power=1, defines=(), chip=CHIP):
         if GATES:
             os.environ["VERIFY_POWERUP"] = str(power)
-        self.chip, self.model, self.half = Sim(CHIP, TOP, defines), Chip(FIXES), half
+        self.chip, self.model, self.half = Sim(chip, TOP, defines), Chip(FIXES), half
         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
         for _ in range(4):
             self.clock(0)
@@ -383,6 +384,35 @@ again:  ld   r1, [r7+0]
         p.read(R.glob(R.G_CTRL), 1)
         p.read(R.glob(R.BE_STAT), 1)
         p.read(R.SRAM_BASE + 128, 1)
+
+
+@given(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings()), min_size=1, max_size=2), st.integers(0, 3),
+       st.lists(st.tuples(st.integers(0, 60), st.integers(0, 1), st.integers(0, 11), st.lists(bit_instruction(), min_size=1, max_size=6),
+                          st.integers(0, 31), st.none() | word), min_size=1, max_size=10), st.integers(2, 4))
+@settings(max_examples=examples(100))
+@pytest.mark.skipif(bool(GATES), reason="Verilator shows a new word in a latch one clock early")
+def test_new_programs(engines, first, steps, half):
+    """The host writes other instructions into engines while they run, also into the word that is being executed."""
+    p = Pair(half, chip=FLOPS)
+    for k, (program, config) in enumerate(engines):
+        e = (first + k) % 4
+        p.write(R.BANK_BASE + 32 * e, program + [0xE000] * (12 - len(program)))
+        for reg, v in config.items():
+            p.write(R.eng(e, reg), [v])
+        for lane in range(4):
+            p.write(R.glob(R.G_PINSEL + 4 * k + lane), [R.pinsel(e, lane)])
+    p.write(R.glob(R.G_CTRL), [sum(1 << (first + k) % 4 for k in range(len(engines)))])
+    for wait, k, at, words, low, send in steps:
+        e, p.low = (first + k % len(engines)) % 4, low
+        if send is not None:
+            p.write(R.eng(e, R.E_TXFIFO), [send])
+        p.clock(n=1 + wait)
+        p.write(R.BANK_BASE + 32 * e + at, words)
+    p.clock(n=40)
+    p.half = 4
+    for k in range(len(engines)):
+        p.read(R.eng((first + k) % 4, R.E_STATUS), 1)
+        p.read(R.eng((first + k) % 4, R.E_RXFIFO), 1)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 From 880c5c1efdb33ea2c073df738e5a05c893b1ecf3 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 16:48:14 +0000
-Subject: [PATCH 1/9] Tests without waves, two relaxed tests
+Subject: [PATCH 01/10] Tests without waves, two relaxed tests
 
 ---
  test/tb.v          | 2 --
@@ -55,7 +55,7 @@ index 0b785c2..0bfc6bc 100644
 From 7350063c0daa8f9486bf52492e48c2ebbd501e78 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 17:05:52 +0000
-Subject: [PATCH 2/9] Random tests: chips without feeder, two writers, and a
+Subject: [PATCH 02/10] Random tests: chips without feeder, two writers, and a
  board aimed at guards and undo
 
 ---
@@ -286,7 +286,7 @@ index 3e1605e..4cae68c 100644
 From d9e304c090c60f63a31787ac06e9d3480ca537ee Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 18:51:11 +0000
-Subject: [PATCH 3/9] Model: a chip without checksums in the engine has no
+Subject: [PATCH 03/10] Model: a chip without checksums in the engine has no
  inverted-checksum bit in the CRC units
 
 ---
@@ -338,7 +338,7 @@ index d0ae2f7..6c05a5e 100644
 From 9177535f82bdffd6b8225ec6f92fc14fe748df1a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 28 Dec 2026 21:50:12 +0000
-Subject: [PATCH 4/9] Simulator: free the context too; without that a run of
+Subject: [PATCH 04/10] Simulator: free the context too; without that a run of
  10,000 cases ends in an abort
 
 ---
@@ -365,7 +365,7 @@ index d4c30a3..91211a2 100644
 From d23787a2b1638f4437357769721da7d23a54ae30 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 02:59:18 +0000
-Subject: [PATCH 5/9] Planted bugs: the new random tests, and --until-caught
+Subject: [PATCH 05/10] Planted bugs: the new random tests, and --until-caught
 
 ---
  verify/mutate/__main__.py  | 10 +++++++---
@@ -448,7 +448,7 @@ index 9c1e421..0a64c9c 100644
 From 383dfeb28c1c6576a91cc323990481e0c7af0c12 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 05:54:09 +0000
-Subject: [PATCH 6/9] Random programs for the byte-engine beside a plain
+Subject: [PATCH 06/10] Random programs for the byte-engine beside a plain
  interpreter, with fetch ahead on and off
 
 ---
@@ -628,8 +628,8 @@ index 0a64c9c..ce1257f 100644
 From 35b2dabd25e69d042e12d65e6c8c929d0400f2a7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 11:49:02 +0000
-Subject: [PATCH 7/9] Tests: a restart of the byte-engine clears registers and
- flags (proof and random programs)
+Subject: [PATCH 07/10] Tests: a restart of the byte-engine clears registers
+ and flags (proof and random programs)
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
@@ -715,7 +715,7 @@ index 77809a4..73d65a7 100644
 From b6c7dcbaac10b5ed0e53282a28b4b88eb0c7d87c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 13:05:52 +0000
-Subject: [PATCH 8/9] Tests: random traffic through the mailboxes
+Subject: [PATCH 08/10] Tests: random traffic through the mailboxes
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
@@ -778,7 +778,7 @@ index 73d65a7..2b29fbf 100644
 From d1d0721a28151be19b6c79ad3bccb286662705d7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 23:33:30 +0000
-Subject: [PATCH 9/9] Tests: engines and byte-engine started, stopped, halted
+Subject: [PATCH 09/10] Tests: engines and byte-engine started, stopped, halted
  and restarted in any order
 
 ---
@@ -822,6 +822,122 @@ index 2b29fbf..a9df229 100644
 +        p.read(R.glob(R.G_CTRL), 1)
 +        p.read(R.glob(R.BE_STAT), 1)
 +        p.read(R.SRAM_BASE + 128, 1)
++
++
+ if __name__ == "__main__":
+     pytest.main([__file__, "-x", "-q"])
+-- 
+2.43.0
+
+
+From 45cd2a026302b7f3a231efcc54652504f22251a5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 06:06:30 +0000
+Subject: [PATCH 10/10] Tests: the host changes a program while the engine runs
+ it [skip ci]
+
+Verilator lets an opening latch pass its word on the same edge, a clock too early, so this test uses a store made of flops.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
+---
+ verify/fuzz/store_flops.v    | 24 ++++++++++++++++++++++++
+ verify/fuzz/test_lockstep.py | 35 +++++++++++++++++++++++++++++++++--
+ 2 files changed, 57 insertions(+), 2 deletions(-)
+ create mode 100644 verify/fuzz/store_flops.v
+
+diff --git a/verify/fuzz/store_flops.v b/verify/fuzz/store_flops.v
+new file mode 100644
+index 0000000..4c0e27d
+--- /dev/null
++++ b/verify/fuzz/store_flops.v
+@@ -0,0 +1,24 @@
++/* For Verilator, in tests that change a program while it runs. Verilator lets an opening latch pass its new word to the flops
++   on the very same edge, a clock before Icarus and the gates do. This is braavos_store with flops instead of latches:
++   a word is readable from the same clock as on the chip. */
++`default_nettype none
++
++module braavos_store (
++    input  wire        clk,
++    input  wire        we,
++    input  wire [4:0]  waddr,
++    input  wire [15:0] wdata,
++    input  wire [4:0]  raddr,
++    output wire [15:0] rdata
++);
++  reg [15:0] mem [0:31];
++  reg        we_q;
++  reg [4:0]  waddr_q;
++  reg [15:0] wdata_q;
++  assign rdata = mem[raddr];
++  always @(posedge clk) begin
++    we_q <= we;
++    if (we) begin waddr_q <= waddr; wdata_q <= wdata; end
++    if (we_q) mem[waddr_q] <= wdata_q;
++  end
++endmodule
+diff --git a/verify/fuzz/test_lockstep.py b/verify/fuzz/test_lockstep.py
+index a9df229..610f2bb 100644
+--- a/verify/fuzz/test_lockstep.py
++++ b/verify/fuzz/test_lockstep.py
+@@ -3,6 +3,8 @@
+ When they part, Hypothesis shrinks the case: fewer instructions, fewer settings, fewer clocks, until
+ nothing can be left out, and prints it."""
+ 
++import os
++
+ import pytest
+ from hypothesis import event, given, settings
+ from hypothesis import strategies as st
+@@ -22,6 +24,7 @@ Crc.settings = 0x1FFF if EXTRAS else 0x7FF
+ # What to try
+ # ---------------------------------------------------------------------------------------------
+ word = st.integers(0, 0xFFFF)
++FLOPS = [f for f in CHIP if not f.endswith("braavos_store.v")] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_flops.v")]
+ FEEDS = st.builds(lambda how, more: how | more << 10, st.integers(0, 0x7F), st.just(0) | st.integers(0, 15))        # with lookups and HOLD
+ GUARD = st.builds(lambda pin, bits, lanes: pin | bits << 5 | lanes << 12, st.sampled_from([0, 1, 2, 3, 8, 9, 16, 17]) | st.integers(0, 31),
+                   st.integers(0, 15) | st.just(2), st.integers(0, 15))
+@@ -131,8 +134,8 @@ def test_bit_engine(program, config, actions, loop):
+ class Pair:
+     """Chip and model on the same board: pulled-up bidirectional pins that the test can pull low."""
+ 
+-    def __init__(self, half=3):
+-        self.chip, self.model, self.half = Sim(CHIP, TOP), Chip(FIXES, SEARCH, AHEAD), half
++    def __init__(self, half=3, chip=CHIP):
++        self.chip, self.model, self.half = Sim(chip, TOP), Chip(FIXES, SEARCH, AHEAD), half
+         self.chip.ena, self.spi, self.ui, self.low, self.n = 1, 1 << 6, 0, 0, 0
+         for _ in range(4):
+             self.clock(0)
+@@ -623,5 +626,33 @@ again:  ld   r1, [r7+0]
+         p.read(R.SRAM_BASE + 128, 1)
+ 
+ 
++@given(st.lists(st.tuples(st.lists(bit_instruction(), min_size=1, max_size=12), engine_settings()), min_size=1, max_size=2), st.integers(0, 3),
++       st.lists(st.tuples(st.integers(0, 60), st.integers(0, 1), st.integers(0, 11), st.lists(bit_instruction(), min_size=1, max_size=6),
++                          st.integers(0, 31), st.none() | word), min_size=1, max_size=10), st.integers(2, 4))
++@settings(max_examples=examples(100))
++def test_new_programs(engines, first, steps, half):
++    """The host writes other instructions into engines while they run, also into the word that is being executed."""
++    p = Pair(half, chip=FLOPS)
++    for k, (program, config) in enumerate(engines):
++        e = (first + k) % 4
++        p.write(R.BANK_BASE + 32 * e, program + [0xE000] * (12 - len(program)))
++        for reg, v in config.items():
++            p.write(R.eng(e, reg), [v])
++        for lane in range(4):
++            p.write(R.glob(R.G_PINSEL + 4 * k + lane), [R.pinsel(e, lane)])
++    p.write(R.glob(R.G_CTRL), [sum(1 << (first + k) % 4 for k in range(len(engines)))])
++    for wait, k, at, words, low, send in steps:
++        e, p.low = (first + k % len(engines)) % 4, low
++        if send is not None:
++            p.write(R.eng(e, R.E_TXFIFO), [send])
++        p.clock(n=1 + wait)
++        p.write(R.BANK_BASE + 32 * e + at, words)
++    p.clock(n=40)
++    p.half = 4
++    for k in range(len(engines)):
++        p.read(R.eng((first + k) % 4, R.E_STATUS), 1)
++        p.read(R.eng((first + k) % 4, R.E_RXFIFO), 1)
 +
 +
  if __name__ == "__main__":

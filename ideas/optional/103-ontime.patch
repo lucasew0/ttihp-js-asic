@@ -1,0 +1,196 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 43b29de..55f127b 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -77,7 +77,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
+ | op | name | arg | meaning |
+ |---|---|---|---|
+ | 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
+-| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
++| 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit, 5 moment, 6 pin edge with its moment (4.6) | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+ | 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
+ | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
+ | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
+@@ -134,6 +134,23 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
+   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
+ 
++### 4.6 Moments
++
++All engines see the chip's timer (CSR 0xB8), which counts clocks. So they can act together, or a chosen
++number of clocks apart, whatever the byte-engine is doing meanwhile.
++
++- `wait time`: until the timer has reached the next word of the TX queue; the word is taken. With a side-set
++  the lane changes in that very clock, so `wait time side ~` in a loop plays any list of edges, one word an
++  edge, on consecutive clocks if need be. Up to 32767 clocks (0.5 ms) ahead: for a longer wait put a
++  moment on the way into the queue first. A moment that has gone by is taken at once, and ERROR is set.
++- `wait rise l0 stamp` (or `fall`): until the edge, and the timer's value in that clock goes into the RX
++  queue. If the queue is full the moment is lost, and ERROR is set.
++
++If an edge is played D clocks after the moment of another one, D + 2 to 3 clocks lie between the two on the
++pins (input synchroniser and output flop). Words and moments share the queues, in the order in which the program asks for them.
++Writing the timer moves all moments that are still in a queue: a program that uses it for time-outs must
++not write it. An engine that is stopped while it waits leaves the word in the queue.
++
+ ## 5. Mid-plane
+ 
+ - Per engine: TX FIFO and RX FIFO, 4 x 16 b each.
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..2319275 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -122,6 +122,8 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |---|---|---|
+ | `000nccccllaaaaaa` | `jmp [!]{c} [l{l}] {a}` | branch; x-- and y-- are true when the counter is not 0, and count down afterwards |
+ | `001ssdddprll000q` | `wait high\|low\|rise\|fall l{l} [resync]` | until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock |
++| `001ssdddprll0110` | `wait rise\|fall l{l} [resync] stamp` | until a lane rises or falls; the timer's value in that clock goes into the RX queue |
++| `001ssdddxrxx0101` | `wait time [resync]` | until the timer has reached the next word of the TX queue, and takes that word; if it had gone by already, ERROR is set |
+ | `001ssdddpxxxeeee` | `wait [!]txavail\|doorbell\|reflex` | until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4) |
+ | `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
+ | `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..d4fe595 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -21,6 +21,9 @@ module braavos_bit_engine (
+     input  wire        g_start,
+     input  wire        g_stop,
+ 
++    // The chip's timer, the clock that all engines share
++    input  wire [15:0] now,
++
+     // Program fetch from this engine's store
+     output wire [5:0]  pc_o,
+     output wire        running,
+@@ -230,14 +233,19 @@ module braavos_bit_engine (
+   end
+   wire jmp_taken = cond_raw ^ instr[12];
+ 
++  // `wait time`: the word at the head of the TX queue is a moment of the timer. Up to 32767 clocks
++  // ahead it is waited for; a moment that has gone by is taken at once, and sets the error flag.
++  wire [15:0] since = now - txf_head;
++
+   reg wait_true;
+   always @* begin
+     case (w_src)
+       4'd0:    wait_true = (lin[w_lane] == w_pol);
+-      4'd1:    wait_true = w_pol ? (lin[w_lane] & ~lane_d[w_lane]) : (~lin[w_lane] & lane_d[w_lane]);
++      4'd1, 4'd6: wait_true = w_pol ? (lin[w_lane] & ~lane_d[w_lane]) : (~lin[w_lane] & lane_d[w_lane]);
+       4'd2:    wait_true = (tx_avail == w_pol);
+       4'd3:    wait_true = (doorbell == w_pol);
+       4'd4:    wait_true = (rflx_hit == w_pol);
++      4'd5:    wait_true = ~txf_empty & ~since[15];
+       default: wait_true = 1'b0;
+     endcase
+   end
+@@ -346,7 +354,16 @@ module braavos_bit_engine (
+         OP_WAIT: begin
+           if (wait_true) begin
+             resync = w_resync;
+-            if (w_src == 4'd0 || w_src == 4'd1) rx_prev_n = lin[w_lane];
++            if (w_src == 4'd0 || w_src == 4'd1 || w_src == 4'd6) rx_prev_n = lin[w_lane];
++            if (w_src == 4'd5) begin
++              txf_pop = 1'b1;
++              if (since[14:0] != 15'd0) err_n = 1'b1;
++            end
++            if (w_src == 4'd6) begin     // stamp: the moment of the edge goes into the RX queue
++              rxf_wdata = now;
++              if (rxf_full) err_n = 1'b1;
++              else          rxf_push = 1'b1;
++            end
+             tx_seen_n = 1'b0; rx_seen_n = 1'b0;
+             dly_n = {2'd0, dly};
+             pc_n  = next_pc_seq;
+diff --git a/src/project.v b/src/project.v
+index 75a5069..ac64d2b 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -162,6 +162,7 @@ module tt_um_lucasew0_braavos (
+   wire [3:0]  e_lin   [0:3];
+   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
+   reg  [3:0]  g_start, g_stop;
++  reg  [15:0] timer;
+ 
+   // Input sources for the lane crossbar
+   wire [5:0]  uo_proto;
+@@ -177,7 +178,7 @@ module tt_um_lucasew0_braavos (
+           .csr_we(csr_we & ~ca[7] & (ca[6:5] == ge)),
+           .csr_re(csr_re & ~ca[7] & (ca[6:5] == ge)),
+           .csr_addr(ca[4:0]), .csr_wdata(b_wdata), .csr_rdata(e_rdata[ge]),
+-          .g_start(g_start[ge]), .g_stop(g_stop[ge]),
++          .g_start(g_start[ge]), .g_stop(g_stop[ge]), .now(timer),
+           .pc_o(e_pc[ge]), .running(e_running[ge]), .instr(e_instr[ge]),
+           .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
+           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
+@@ -242,7 +243,6 @@ module tt_um_lucasew0_braavos (
+   // ------------------------------------------------------------------
+   // Global CSRs
+   // ------------------------------------------------------------------
+-  reg [15:0] timer;
+   integer    pi;
+   always @(posedge clk) begin
+     g_start <= 4'd0;
+diff --git a/sw/braavos/bitasm.py b/sw/braavos/bitasm.py
+index 249de8a..79a5942 100644
+--- a/sw/braavos/bitasm.py
++++ b/sw/braavos/bitasm.py
+@@ -7,6 +7,8 @@ Syntax (one instruction per line, `;` or `#` comments):
+     jmp  [!]cond [lN] target     cond: always x-- y-- pin reflex coll txavail rxspace
+                                        err txempty doorbell
+     wait high|low|rise|fall lN [resync]
++    wait rise|fall lN [resync] stamp            the moment of the edge (the timer) goes into the RX queue
++    wait time [resync]                          until the moment that is the next word of the TX queue
+     wait txavail|!txavail|doorbell|reflex
+     out  lN tsr|0|1|reflex [crc]
+     in   lN [dec] [crc]
+@@ -145,6 +147,12 @@ def _encode(pc, line, labels):
+             src = 0 if what in ("high", "low") else 1
+             pol = 1 if what in ("high", "rise") else 0
+             resync = int("resync" in args[2:])
++            if "stamp" in args[2:]:
++                if src == 0:
++                    raise AsmError("only an edge has a moment")
++                src = 6
++        elif what == "time":
++            src, resync = 5, int("resync" in args[1:])
+         else:
+             pol = 0 if what.startswith("!") else 1
+             src = {"txavail": 2, "doorbell": 3, "reflex": 4}[what.lstrip("!")]
+diff --git a/sw/braavos/spec.py b/sw/braavos/spec.py
+index eb15115..35e8249 100644
+--- a/sw/braavos/spec.py
++++ b/sw/braavos/spec.py
+@@ -55,6 +55,10 @@ def disassemble_bit(word):
+             return f"jmp {'!' * f['n']}{t['cond'][f['c']]}{lane} {f['a']}"
+         if n == "wait" and "q" in f:
+             s = f"wait {(('low', 'high'), ('fall', 'rise'))[f['q']][f['p']]} l{f['l']}" + " resync" * f["r"]
++        elif n == "wait" and "l" in f:
++            s = f"wait {('fall', 'rise')[f['p']]} l{f['l']}" + " resync" * f["r"] + " stamp"
++        elif n == "wait" and "r" in f:
++            s = "wait time" + " resync" * f["r"]
+         elif n == "wait":
+             if f["e"] not in (2, 3, 4):
+                 return None
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..b8fe079 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -278,6 +278,18 @@ bits = "001ssdddprll000q"
+ text = "wait high|low|rise|fall l{l} [resync]"
+ doc = "until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock"
+ 
++[[bit_engine.ops]]
++name = "wait"
++bits = "001ssdddprll0110"
++text = "wait rise|fall l{l} [resync] stamp"
++doc = "until a lane rises or falls; the timer's value in that clock goes into the RX queue"
++
++[[bit_engine.ops]]
++name = "wait"
++bits = "001ssdddxrxx0101"
++text = "wait time [resync]"
++doc = "until the timer has reached the next word of the TX queue, and takes that word; if it had gone by already, ERROR is set"
++
+ [[bit_engine.ops]]
+ name = "wait"
+ bits = "001ssdddpxxxeeee"

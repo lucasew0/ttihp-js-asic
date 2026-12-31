@@ -2606,3 +2606,33 @@ The three in the middle are in idea 74, one chip that teaches another: a length 
 **Limits.** Words, not single bits. The registers of the engines are all reset in our chip, so they are not watched. Simulation.
 
 **Rule for us:** a new program runs once with `POWERUP=1` and the watcher before it is finished, `ends.py` has nothing to say, and `G_CTRL` starts only engines that have a program.
+
+## Engines that keep appointments (Dec 31 2026), a chip change, 103-ontime.patch
+
+**The gap.** Our bit-engines are exact to the clock inside a message. Between messages somebody has to say when to begin, and that is the byte-engine, which comes a little sooner or later depending on what else it is doing. Whoever wants something done "at this moment", on several wires, or an answer a chosen time after an edge, had to measure and correct in the program.
+
+**Borrowed, with thanks.** ARTIQ, the system that runs many quantum physics experiments (Sébastien Bourdeauducq and others), does all its input and output with times: an event to send carries its moment, an event that came in gets one (RTIO). Intel's network chips send a packet at a launch time. The idea is theirs; for a small protocol engine it takes two new kinds of `wait`:
+
+```
+    wait time side ~            ; until the moment that is the next word of the queue; change the wire in that clock
+    wait rise l0 stamp          ; until the edge, and its moment goes into the receive queue
+```
+
+All engines look at the timer that the chip has already. A moment may be 32,767 clocks (0.5 ms) ahead. One that has gone by is taken at once and sets the error flag, so a program learns that it was late.
+
+**What it is good for.** `wait time side ~` alone is a player for any list of edges, up to one on every clock; the other one is a recorder with a step of 16.7 ns. Several engines act on the same clock. Pulse-distance codes, time slots, clocks that are shared over a wire, "answer 40 us after the end of the question" become additions in the byte-engine.
+
+**Public bench: an echo** (`verify/ontime/echo.py`). Every edge on one wire has to come again on two others a chosen number of clocks later, while the byte-engine is busy with something else.
+
+| | the echo is off by |
+|---|---|
+| with the change, up to four edges on their way | 0 clocks, on both wires, at every delay tried |
+| the best program for the chip as it is, one edge at a time | up to 53 clocks, the more the busier the byte-engine is |
+
+**Checks.** From every state, whatever comes in, a program that doesn't use the new waits does exactly the same on the changed chip and on ours (z3, no bound on time). In every state the Verilog does what the golden model says, and an engine that waits goes on in the clock of its moment, not before and not after. Random programs full of the new waits beside the golden model, pins compared on every clock, with a host that stops and starts engines and sets the timer; two models with a planted mistake are caught. If the host stops an engine that waits, the moment stays in the queue and is kept after a new start.
+
+**Cost.** 1.1 % more logic, no new flip-flop. In a rough local layout the slow corner has 3.46 ns to spare at 60 MHz (3.72 without the change).
+
+**Not new to us either.** An early flexible version of our engine (v0.2, not chosen) had a counter of its own in each engine for the time since its last event. Here all engines share one clock, and the moments wait in the queue.
+
+**Limits.** Simulation, not in our submitted chip. Times and data share the queues, four words each. A program that sets the timer moves all appointments.

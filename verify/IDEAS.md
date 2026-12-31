@@ -2589,7 +2589,7 @@ A bit of the number takes two instructions, or one, instead of three. That also 
 - *The same slip elsewhere?* `python verify/powerup/ends.py` looks at the text of every engine program in `verify/` and `test/`: none of 196 jumps behind its end or runs over it any more. It names the old one of 91.
 - *Four of our benches* had relied on zeros themselves (inputs that nobody set or connected, the word that an empty queue gives). Repaired.
 - Benches that put the golden model beside the chip also compare the word of an empty queue, and the model starts with zeros. They go on starting with zeros.
-- In all other programs no word is used that nobody has written, apart from queues that are emptied on purpose.
+- In all other programs no word is used that nobody has written, apart from queues that are emptied on purpose. One more, harmless: the oscilloscope of 91 draws its first picture while the first sweep is still filling its memory, so a real monitor shows random lines for a moment.
 
 **Would it notice?** We left out one `st` at a time, 42 in five programs, and ran their tests:
 
@@ -2608,6 +2608,8 @@ The three in the middle are in idea 74, one chip that teaches another: a length 
 **Rule for us:** a new program runs once with `POWERUP=1` and the watcher before it is finished, `ends.py` has nothing to say, and `G_CTRL` starts only engines that have a program.
 
 ## Engines that keep appointments (Dec 31 2026), a chip change, 103-ontime.patch
+
+**Corrected Dec 31 2026.** Another session of this project ran this again and found that our tests and random programs set the timer at a wrong address (0x8038, not 0x80B8), so they never set it. The chip change is right: with the right address the tests pass and fresh random programs agree with the golden model. The tests now begin at 40,000, where a timer that was not set would show. A moment 32,768 clocks ahead is the last that is waited for.
 
 **The gap.** Our bit-engines are exact to the clock inside a message. Between messages somebody has to say when to begin, and that is the byte-engine, which comes a little sooner or later depending on what else it is doing. Whoever wants something done "at this moment", on several wires, or an answer a chosen time after an edge, had to measure and correct in the program.
 

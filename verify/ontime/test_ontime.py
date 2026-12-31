@@ -85,14 +85,14 @@ def player(program="wait time side 0\nwait time side 1"):
     return b, edges
 
 
-TIMER = R.glob(0x38)
+TIMER, BASE = R.glob(R.TIMER), 40000               # so far on that a timer that nobody could set would take every moment for long gone
 
 
 def test_four_edges_on_four_clocks():
     b, edges = player()
-    b.write(TIMER, 0)
+    b.write(TIMER, BASE)
     for t in (9000, 9001, 9002, 9004):
-        b.write(R.eng(0, R.E_TXFIFO), t)
+        b.write(R.eng(0, R.E_TXFIFO), BASE + t)
     b.write(R.glob(R.G_CTRL), 1)
     b.clock(9000)
     assert [e - edges[0] for e in edges] == [0, 1, 2, 4] and not b.read(R.eng(0, R.E_FLAGS)) & 4
@@ -100,8 +100,8 @@ def test_four_edges_on_four_clocks():
 
 def test_too_late_is_at_once_and_is_noted():
     b, edges = player()
-    b.write(TIMER, 0)
-    b.write(R.eng(0, R.E_TXFIFO), 1)                                # gone by when the engine starts
+    b.write(TIMER, BASE)
+    b.write(R.eng(0, R.E_TXFIFO), BASE + 1)                                # gone by when the engine starts
     b.write(R.glob(R.G_CTRL), 1)
     b.clock(20)
     assert len(edges) == 1 and b.read(R.eng(0, R.E_FLAGS)) & 4
@@ -110,8 +110,8 @@ def test_too_late_is_at_once_and_is_noted():
 def test_the_host_stops_an_engine_that_waits():
     """The moment stays in the queue, and is kept if the engine is started again in time"""
     b, edges = player()
-    b.write(TIMER, 0)
-    b.write(R.eng(0, R.E_TXFIFO), 9000)
+    b.write(TIMER, BASE)
+    b.write(R.eng(0, R.E_TXFIFO), BASE + 9000)
     b.write(R.glob(R.G_CTRL), 0x01)
     b.clock(100)
     b.write(R.glob(R.G_CTRL), 0x10)

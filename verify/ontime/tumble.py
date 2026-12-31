@@ -17,7 +17,7 @@ from braavos.byteasm import assemble  # noqa: E402
 from ontime import OnTimeChip  # noqa: E402
 from test_lockstep import Pair  # noqa: E402
 
-TIMER = R.glob(0x38)
+TIMER = R.glob(R.TIMER)
 BUSY = """
         li   r5, 0x80B8
 l:      ld   r1, [r5]

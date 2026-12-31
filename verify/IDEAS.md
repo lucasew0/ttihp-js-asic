@@ -2206,7 +2206,7 @@ Neither is a mistake by itself. The watcher finds two toy benches with the mista
 
 Voltages read from the screen are at most 0.03 of the supply off (110 of them, without the highest voltage of pull-ups that are too weak: it is never reached there). A new picture comes every 0.02 to 0.14 s.
 
-**The picture is never late.** If a word of the picture came too late, a line would tear. The longest time between two visits, worked out from the machine code as in 88 and corrected with idea 98, is 956 clocks. A word is needed after 1,408.
+**The picture is never late.** If a word of the picture came too late, a line would tear. The longest time between two visits, worked out from the machine code as in 88 and corrected with idea 98, is 957 clocks. A word is needed after 1,408.
 
 **Two mistakes of the program, found by the judge.** Strokes of an old time base stayed on the screen. And on one of four boards the time base changed by itself: centring the picture asked for more than the pulses can do, the number ran over into the instruction beside it, and the engine misread the buttons. Now the centring stops at the last possible place, and a test uses pins at the limits.
 
@@ -2414,7 +2414,7 @@ The sweep now also asks right behind the keep-alive. With the repaired program, 
 | a store | 4 | 6 |
 | a load | 6 | 8 |
 | the chip's description | "2 to 3 clocks, about 24 MIPS" | at most 12 MIPS |
-| a host that talks | not counted at all | takes one clock in 64 at most |
+| a host that talks | not counted at all | takes one clock in 64 at most, and one more at the start of a read |
 
 The chip and its golden model always agreed with each other. Only our own calculations and one sentence in `docs/architecture.md` were wrong, from idea 59 on. The first runs with the plugin found 6,810 of 9,231 loops of idea 48's program slower than the proof said. With the right clocks some runs were still late by exactly one clock: the host had taken the bus. The numbers now stand in one place (`lib/cost.py`), and a test compares them with the Verilog.
 
@@ -2427,9 +2427,11 @@ The chip and its golden model always agreed with each other. Only our own calcul
 | shouting chip (85) | 12 to 39 µs | 15 to 53 µs |
 | monitor (87) | 12 to 30 µs | 16 to 41 µs |
 
-The oscilloscope's picture (91) is still never late: 956 clocks of the 1,408 it has, not 716. The proofs of what the programs do stand, and the one statement about time among them (the learner of idea 58 is back before the next word can be there) was repeated with the right clocks and holds.
+The oscilloscope's picture (91) is still never late: 957 clocks of the 1,408 it has, not 716. The proofs of what the programs do stand, and the one statement about time among them (the learner of idea 58 is back before the next word can be there) was repeated with the right clocks and holds.
 
-**Was a device ever misheard because of it?** We could not find one. 32 fresh made-up devices, eight for each program, spoke again from 3,686 moments of the busiest time, after the right pause, after the old one and after half of it: none was misheard. So the promise was wrong, and the programs had more room than it said.
+**Was a device ever misheard because of it?** Not at the old pause, as far as we know. 32 fresh made-up devices, eight for each program, spoke again from 3,686 moments of the busiest time, after the right pause, after the old one and after half of it: none was misheard. Another session of this project looked at faster devices and did find some for the singing chip: three with four words a message are misheard at 1 to 4 of about 129 moments after half of the old pause, two of them still after 0.6 of it, none from 0.65 on. With the old and the new pause it found none (40 devices, 468 moments, a silent host and one that reads without a break). So the promise was wrong, but no device we know was hurt by it, and there is no factor of two to spare.
+
+**One clock was still missing** in our first correction, and the same session found it: at the start of a read the host port fetches two words half as far apart as later ones. The test of the host's share now measures it on the Verilog, with reads that begin at any moment, instead of assuming the distance.
 
 **A proof that took too much for granted.** The proof that no block can disturb a bit-engine (Dec 25) let the two copies of the chip differ in everything except the pads, without saying so. But what another engine sends comes back in through its pads. Now all pads may differ, and "the engine listens to that pad" is a fourth named way in; all four engines are proved again, and without the new rule the proof fails. (Idea 97 had the same gap.) In idea 82 the assumption "no word is on its way to the host" turned out to be unnecessary and is gone.
 

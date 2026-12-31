@@ -58,13 +58,34 @@ def test_the_clocks_of_every_instruction(text):
     assert cost.clocks(word) == on_the_chip(text) == in_the_model(text)
 
 
-def test_the_clocks_that_the_host_takes():
-    """One at most for each of its words, which are 64 clocks apart: counted on every clock for a host that begins at any moment"""
-    for n in range(1, 700):
-        most = max(sum((t + first) % 64 == 0 for t in range(n + 20)) for first in range(64))         # (never more than 20 here)
-        assert cost.beside_host(n) - n <= most <= 12
-        need = n + cost.beside_host(n) - n
-        assert (need - 1) // 64 + 1 == cost.beside_host(n) - n
+@pytest.mark.parametrize("half", (2, 3, 4))
+def test_the_clocks_that_the_host_takes(half):
+    """The host reads bursts of one to five words from any moment on, and every stretch of a program that needs no jump is timed. SCK is clk / (2 half)"""
+    make = lambda: Board(CHIP, TOP, uio_in=0xFF, ena=1, half=half)
+    b, r, late, tight = make(), random.Random(98), 0, 0
+    at, _, _, _ = find(b.sim, make)
+    phase, when = ctypes.c_uint8.from_address(state(b.sim) + at), []
+    kinds = ["nop", "ld r1, [r0+20]", "st r1, [r0+20]", "in r1, 0xB8"]
+    for _ in range(12):
+        code = assemble("\n".join(["nop"] * 22 + [r.choice(kinds) for _ in range(440)] + ["halt"]))[0]
+        b.write(R.glob(R.G_CTRL), 0x200)
+        b.write(0, code)
+        when.clear()
+        b.every_clock = [lambda s: when.append(b.n) if phase.value == along.EXECUTE else None]
+        b.write(R.glob(R.G_CTRL), 0x500)
+        b.clock(20)
+        while b.n < when[0] + 2000:
+            b.clock(r.randrange(40))
+            b.read(0x100, r.randrange(1, 6))
+        b.every_clock = []
+        need = [cost.clocks(w) for w in code]
+        for first in range(len(when) - 1):
+            n = 0
+            for k in range(first, min(first + 40, len(when) - 1)):
+                n += need[k]
+                room = cost.beside_host(n) - (when[k + 1] - when[first])
+                late, tight = late + (room < 0), tight + (room == 0)
+    assert late == 0 and tight > 100                                    # never too short, and not a clock too long everywhere
 
 
 def test_all_sixteen_kinds():

@@ -29,7 +29,7 @@ LOOK = "main: in r1, STATUS1\n andi r1, 0x20\n beq main\n in r1, RX1\n"
 
 def test_by_hand():
     """It has just looked and seen nothing: 5 + 5, then 8 + 5 + 5 + 8, and the times at both ends. Or it is still busy with an earlier word"""
-    assert small(LOOK + " b main\n", restarts=False).longest(1)[0] == 5 + 5 + 8 + 5 + 5 + 8 + 2 * soon.SEEN + 12 + 1          # (1: the host's)
+    assert small(LOOK + " b main\n", restarts=False).longest(1)[0] == 5 + 5 + 8 + 5 + 5 + 8 + 2 * soon.SEEN + 12 + 2          # (2: the host's)
     slow = LOOK + " ldi r2, 9\nmore: addi r2, r2, -1\n bne more\n b main\n"
     assert small(slow, restarts=False, turns=dict(more=9)).longest(1)[0] == 5 + 9 * 10 + 5 + 26 + 2 * soon.SEEN + 12 + 3
 

@@ -10,12 +10,13 @@ def clocks(word):
     return COST.get(word >> 12, 5)
 
 
-HOST = 64                                   # a word from or to the host is 16 bits, and SCK is at most a quarter of the clock
+HOST = 64                                   # a word from or to the host is 16 bits, and SCK is at most a quarter of the clock (docs/ ask for an eighth)
+AHEAD = 32                                  # but a read begins with two words fetched only half as far apart: the second one ahead of its time
 
 
 def beside_host(n):
     """The same work while the host talks without a pause: each of its words may take the bus for one clock (granted/ saw that this was missing too)"""
     k = 0
-    while k < (n + k - 1) // HOST + 1:
+    while k < (n + k - 1 + AHEAD) // HOST + 1:
         k += 1
     return n + k

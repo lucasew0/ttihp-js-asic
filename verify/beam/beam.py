@@ -162,9 +162,7 @@ same:   ld   r1, [r0+WHICH]
         add  r2, r1
         ld   r2, [r2]
         out  r2, DIV1
-        ldi  r2, 0                      ; as many short strokes below the picture
-        addi r2, r2, -1
-        li   r3, UNDER
+        li   r3, UNDER                  ; as many short strokes below the picture
         st   r0, [r3+1]
         st   r0, [r3+2]
         st   r0, [r3+3]

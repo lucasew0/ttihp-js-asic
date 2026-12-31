@@ -1812,6 +1812,8 @@ Limits: the `test/` SWD target model in simulation, single lost/doubled edges at
 
 **Corrected Dec 29 2026.** The first text called the codec independent and said the chip would work with real 8b/10b silicon. Neither was shown: the chip's tables come from that codec, so an error in the transcribed tables would not show as a difference. Since then an outside codec has confirmed the tables and read the chip's line (Dec 30); no real 8b/10b hardware has. The first control was worked out in Python and never ran on the chip.
 
+**Corrected Dec 31 2026 (idea 100).** The program kept its variables on its own first four instructions, because it set a pointer in register 0. It did no harm in 256 messages in a row, by luck. They have words of their own now.
+
 Limits: RTL simulation; 7.5 Mbit/s on an ordinary pin, far below PCIe, SATA or Gigabit Ethernet, so it is their code and not their link; one comma at the start and no other control symbols; build-then-stream (the symbols are built in SRAM then streamed, so a bounded block per run, not yet an endless live stream); the device-player engine is borrowed as the streamer while sending; the receiver (10b->8b, comma word-alignment, disparity check and recovery after a bit slip) is idea 79. No first claimed: 8b/10b is a 1983 standard and SerDes PCS blocks are everywhere; what is ours is doing it in this emulator's firmware.
 
 **Credit.** 8b/10b: Widmer & Franaszek, IBM 1983 (the tables are the ANSI/IEEE standard's). Tiny Tapeout 26 "PCS Lite: Asynchronous 8b10b SerDes" for the nudge. No code borrowed.
@@ -2484,3 +2486,45 @@ In the last line one device asks and has to be answered from a table before its 
 **Limits.** Simulation. The order is fixed: if the lower event never stops, the higher one waits for ever; put the urgent one on the lower engine. It shortens the wait, not the work behind it. On a chip that fetches ahead (idea 14) an instruction costs less, so there is less to win; not tried yet; there a jump would also have to throw away the words that were fetched too early. The layout was only a rough one, without routing.
 
 **Not new:** XMOS has had events with a place to go to for each since 2008, and interrupt tables are older than microprocessors. The word that comes along is our addition; we make no claim to be first with it.
+
+## Does every instruction do something? (Dec 31 2026), verification, 100-needless.patch
+
+**Question.** Nobody writes an instruction that does nothing. If a finished program has one, somebody wanted something else. Xie and Engler looked for such places in the Linux kernel in 2002 ("Using redundancies to find errors") and found that they are a good sign of mistakes. We ask it of all programs of the byte-engine, from the machine code, for every input, without running a test.
+
+**How** (`verify/needless/flow.py`). Forwards: which values can each register and flag have in front of each instruction? A few exact ones, or the bits that are sure; whatever comes from a pin, a queue or the memory can be anything. A return address is a value like any other, so calls need no special treatment. Backwards: what does any later instruction still ask for? It lists
+
+- instructions whose result nobody uses, and those that no way leads to,
+- branches that always or never go,
+- registers set to the value that they have already,
+- ways that run into a table or past the end,
+- stores that land on the program's own instructions.
+
+It takes about 15 ms for a program. As a plugin it asks every program that a test bench assembles: `python -m pytest -p needless.look crowd`.
+
+**Is the check itself right?** 40,000 random programs ran on the golden model with random numbers from outside. Every register had a value that the check allows, at every step, and with a `nop` in place of each useless instruction the outside saw the same. Three versions of the check with a planted mistake are caught.
+
+**What it found.** 220 programs, 69,000 words.
+
+- *A slip in idea 77, the 8b/10b sender.* It sets a pointer in register 0, which is always 0. So its four variables landed on its own first four instructions. All tests had passed. We sent 256 messages one after the other without loading the program again: all right, but only because the words that it wrote there happen to be instructions that harm nothing at that place. Repaired: the variables have words of their own, and the bench now looks whether the program is still what it was.
+- *Two useless instructions in the oscilloscope of idea 91*, left over from an earlier version, taken out. One more in the lock of 69, left as it is: it costs 5 clocks and the lock's time is proved.
+- Nothing in the others. What it lists there is known: second halves of a two-word constant that is small, a variable set to 0 once more, a branch that a fixed word length decides.
+- Of our benches' own programs with a mistake put in on purpose, it lists 14 without being told which they are.
+
+**How many mistakes does it notice?** 2,100 single mistakes in seven finished programs (an instruction left out or swapped with its neighbour, a wrong register, number, condition or target): 859 leave a trace, 41 %. Wrong registers 225 of 391, swapped 346 of 571, left out 205 of 599, wrong numbers 22 of 339.
+
+*Does it see what our tests miss?* 225 such mistakes in five programs, each through that program's own tests:
+
+| | tests notice | tests miss |
+|---|---|---|
+| the check notices | 67 | 13 |
+| the check notices nothing | 114 | 31 |
+
+So the tests alone find 181, both together 194. (For the USB mouse only one of its test sets ran.)
+
+*And the mistakes that we really made?* We took the programs as they were before nine of our repairs (the CAN node, the NFC tag, the singing chip, the lock, four wires, the keyboard and others). Not one of the nine had left a trace: they were mistakes of moment and order (a device pulled out, a second message too soon), and every instruction had its use. So this check finds slips of the pen, and is no substitute for the others.
+
+**What it can't do.** A wrong number is seldom useless. It does not know time, wires or protocols. It takes for granted that a jump to an address out of the memory goes to a label or behind a call.
+
+**Rule for us:** a program is finished only when this check has nothing to say, or we can say why it does.
+
+**Credit.** Xie and Engler 2002 for the thought; the means (known bits, live variables) are those of every compiler. New for us, no first claimed.

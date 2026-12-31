@@ -14,8 +14,8 @@ sys.path[:0] = [HERE] + [os.path.join(HERE, "..", x) for x in ("", "fuzz", "core
 import codec as ref  # noqa: E402
 
 # SRAM layout (word addresses)
-T6, T4, A7, CNT, SCR, IN, OUT = 128, 160, 168, 169, 176, 192, 320
-RD, C6, RD6, E6 = 0, 1, 2, 3                      # scratch offsets from SCR
+T6, T4, A7, CNT, IN, OUT = 128, 160, 168, 169, 192, 320
+RD, C6, RD6, E6 = 1, 2, 3, 4                      # variables, behind the first word of the program where [r0+n] reaches them
 
 
 def tables(track=True):
@@ -35,8 +35,12 @@ def tables(track=True):
 
 
 ENC = f"""
-start:  li   r0, {SCR}
-        ldi  r1, 0
+        b    start
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+start:  ldi  r1, 0
         st   r1, [r0+{RD}]          ; running disparity: 0 = negative
         li   r3, {IN}
         li   r4, {OUT}
@@ -212,6 +216,7 @@ def encode_to_sram(byte_list):
     b.write(R.glob(R.G_CTRL), 0x100)             # the byte-engine only
     b.clock(300 * len(byte_list) + 800)
     out = b.read(R.SRAM_BASE + OUT, len(byte_list) + 1)
+    assert b.read(R.SRAM_BASE + 5, len(code) - 5) == code[5:]        # the program is still what it was (words 1 to 4 are its variables)
     assert out[0] == 250, out[0]                 # the leading comma
     return out[1:]
 

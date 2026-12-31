@@ -63,7 +63,7 @@ def test_pins_at_the_limits(limit, hyst):
 
 def test_without_time_for_the_slow_voltage():
     """control"""
-    *_, ideal, x, wrong = trial("r91", 4, settle=60)
+    *_, ideal, x, wrong = trial("r91", 2, settle=60)
     assert wrong or abs(x["high"] - ideal["high"]) > 0.1 or abs(x["low"] - ideal["low"]) > 0.1
 
 

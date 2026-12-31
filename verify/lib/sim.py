@@ -103,6 +103,8 @@ class Sim:
         self._lib.quiet.argtypes, self._lib.quiet.restype = [ctypes.c_void_p, ctypes.c_uint32], ctypes.c_uint32
         for f in ("state_get", "state_put"):
             getattr(self._lib, f).argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        for put in self._set.values():             # an input that nobody sets is 0, also when the memories start at random (POWERUP)
+            put(self._p, 0)
 
     def __getattr__(self, n):
         try:

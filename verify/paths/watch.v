@@ -15,7 +15,7 @@ module watch_top (
     input  wire [8:0]  peek, output wire [15:0] mem_a, mem_b
 );
   wire [3:0] drive_a, drive_b, level;
-  cable_top c (.clk(clk), .hold_b(hold_b), .rst_n(rst_n), .ui_a(ui_a), .ui_b(ui_b), .uo_a(uo_a), .uo_b(uo_b), .net_a(net_a), .net_b(net_b), .rate(rate),
+  cable_top c (.clk(clk), .hold_b(hold_b), .rst_n(rst_n), .off(2'b00), .ui_a(ui_a), .ui_b(ui_b), .uo_a(uo_a), .uo_b(uo_b), .net_a(net_a), .net_b(net_b), .rate(rate),
                .stuck(stuck), .noise(noise), .spike(spike), .drive_a(drive_a), .drive_b(drive_b), .level(level), .fights(fights));
   assign div_a = {c.a.g_eng[3].u_eng.cfg_div_int[7:0], c.a.g_eng[2].u_eng.cfg_div_int[7:0], c.a.g_eng[1].u_eng.cfg_div_int[7:0], c.a.g_eng[0].u_eng.cfg_div_int[7:0]};
   assign div_b = {c.b.g_eng[3].u_eng.cfg_div_int[7:0], c.b.g_eng[2].u_eng.cfg_div_int[7:0], c.b.g_eng[1].u_eng.cfg_div_int[7:0], c.b.g_eng[0].u_eng.cfg_div_int[7:0]};

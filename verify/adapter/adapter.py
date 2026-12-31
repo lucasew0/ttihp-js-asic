@@ -509,7 +509,7 @@ async def setup(h, program=PROGRAM):
     await h.write(R.glob(R.CRC0), [typist.TAP, 0xA001, 0, 0, 0])
     await h.write(R.glob(R.CRC1), [4 | typist.TAP & ~(1 << 10) & ~15, 0x14, 0, 0, 0])
     await h.write(R.SRAM_BASE, image(program)[0])
-    await h.write(R.glob(R.G_CTRL), 0x10F)
+    await h.write(R.glob(R.G_CTRL), 0x107)                      # not engine 3: its store is empty until a driver comes, and that means random bits in a real chip
 
 
 def every_packet():

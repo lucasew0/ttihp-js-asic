@@ -117,6 +117,7 @@ def run(w, board=None):
         state[place] = dict(zip(("status", "sending", "flags", "pc", "y", "lanes"),
                                 b.read(at + R.E_STATUS, 2) + b.read(at + R.E_FLAGS, 2) + b.read(at + R.E_YCNT, 2)),
                             words=[b.read(at + R.E_RXFIFO)[0] for _ in range(4)])               # a burst takes only one out
+        del state[place]["words"][state[place]["status"] >> 11 & 7:]                            # (an empty queue gives a word that says nothing)
     return Seen(wires, state)
 
 

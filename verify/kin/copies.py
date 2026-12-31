@@ -3,10 +3,15 @@ python kin/copies.py clocks SEED FROM TO   the same, the second chip's clock 0.2
 python kin/copies.py fast SEED FROM TO     the same with pulses of 40 to 150 ns
 python kin/copies.py swap SEED FROM TO     two of three chips are swapped for blank ones at the same moment, then chips are pulled out while they talk"""
 
+import os
 import random
 import sys
 
 from row import Row, pair
+
+
+# A blank chip with random bits in it (POWERUP, and every real one) is taken for a living one at the first look, and loaded a round later
+SLOW = 2 if "POWERUP" in os.environ else 1
 
 
 def answers(b, r, n=1):
@@ -18,7 +23,7 @@ def born(seed, i, messages=4, slowest=1000, skip=0):
     r = random.Random(f"born {seed} {i}")
     b = Row(3, pair(seed, i, slowest), skip=skip)
     b.load()
-    b.clock(600000)
+    b.clock(600000 * SLOW)
     b.sim.closed = 1
     out = []
     for _ in range(messages):

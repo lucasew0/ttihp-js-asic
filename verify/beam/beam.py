@@ -77,7 +77,7 @@ point2: out  l0 tsr
 """
 PULSES = """
 .wrap_target
-        set  l1=1 side ~
+top:    set  l1=1 side ~
         ld   x 0
 up:     jmp  x-- up
         set  l1=0
@@ -90,10 +90,9 @@ a:      set  l2=1
         nop
 b:      jmp  pin l3 c
         set  l3=0
-        jmp  d
+        jmp  top
 c:      set  l3=1
         nop
-d:
 .wrap
 """
 CURVE = """

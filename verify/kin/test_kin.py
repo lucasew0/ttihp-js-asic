@@ -35,7 +35,7 @@ def test_every_part_has_its_sum():
 def test_a_computer_loads_one_and_four_more_wake_up_one_after_the_other():
     b, r, seen = row(5, 0), random.Random(0), []
     for _ in range(12):
-        b.clock(100000)
+        b.clock(100000 * copies.SLOW)
         seen.append(sum(well(b, r)))
     assert seen[0] == 1 and seen[-1] == 5 and seen == sorted(seen), seen
 

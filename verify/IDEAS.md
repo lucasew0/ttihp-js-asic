@@ -1308,7 +1308,7 @@ Being born and being healed is one and the same thing: a neighbour that shows no
 |---|---|
 | wires between two chips | four, uio4 to uio7 to the host port; no change to the chip |
 | the image | 384 to 416 words: about 240 of code, the rest the programs and settings of three engines, the answers, and one sum for every 32 words |
-| a blank chip works after | about 2 ms if the one before it has just begun; 3 to 7 ms when put into a running ring; two of three at once 8 to 12 ms (67 of 67, the third made no mistake meanwhile) |
+| a blank chip works after | about 2 ms if the one before it has just begun and its memory happens to be all zeros, 4 ms with the random bits of a real chip (corrected Dec 31, idea 102); 3 to 7 ms when put into a running ring; two of three at once 8 to 12 ms (67 of 67, the third made no mistake meanwhile) |
 | engines | one is the hand that reaches for the neighbour, two do the work, one is free |
 
 **The rule that makes it safe: nobody hands on what he has not checked.** A chip adds up 32 words before it writes them into the next chip, and if the sum is wrong it leaves them out; somebody has to heal it first. Without the rule a ring can be worse than no ring, because the mistake is copied as faithfully as the program. `walk.py` follows one word through every order of events, for 2 to 7 chips: with the rule, damage always ends as long as one chip still has the right word, and that last right copy can't be lost.
@@ -2188,6 +2188,8 @@ Neither is a mistake by itself. The watcher finds two toy benches with the mista
 
 ## An oscilloscope on any old monitor, without a computer (Dec 30 2026): works in simulation, firmware and four cheap parts, 91-beam.patch
 
+**Corrected Dec 31 2026 (idea 102).** The first program worked only if the memory behind it was full of zeros, as in a simulator. On a real chip the picture would have been wrong. Repaired.
+
 **Idea.** The chip can see voltages with ordinary pins (89) and it can draw on a monitor while the beam runs (87). Together that is an oscilloscope: touch a wire with the probe and see its shape, live, on a VGA screen that nobody wants any more. Files: `verify/beam/`.
 
 ![What the monitor shows with four kinds of wiring](beam/picture.png)
@@ -2569,3 +2571,38 @@ A bit of the number takes two instructions, or one, instead of three. That also 
 **Limits.** Simulation. Only for bits without a line code (not NRZI, not Manchester). The loser's checksum goes on with its own bits, so it is of no use to hear the winner's message with; a second engine listens. `yield` holds back only this lane and only in `out ... tsr`: a side-set or a `set` in another instruction still pulls the line, and with a differential pair the second wire stays low after a loss. A real CAN bus is far slower than this; the change is for faster made-up buses and for shorter programs.
 
 **Not new:** every CAN controller does this. New for us is only that it costs two bits of an instruction in a small programmable engine.
+
+## Does a program rest on memory that nobody wrote? (Dec 31 2026), verification, 102-powerup.patch
+
+**Question.** A fresh memory in our simulator is full of zeros. In a real chip it holds random bits. A program that forgets to set a variable to 0, or an engine that is started before its program has come, works on the desk and fails on the board. Our gate-level tests start with random bits, but the made-up devices and demonstrations of `verify/` never had. Valgrind and MemorySanitizer ask this of ordinary programs, bit by bit; here a word is enough.
+
+**How** (`verify/powerup/`).
+
+- `POWERUP=1` (or 2, 3 ...) in the environment: every simulation of `verify/` starts with random bits in all memories, each number with other ones. Without it everything is as before.
+- `python -m pytest -p powerup.watch DIRECTORY`: a watcher sits beside the chip, remembers which words of the memory, of the four program stores and of the queues have been written since the power came on, and lists who used one that had not, at which instruction and in which test. It adds nothing to the chip's own files.
+
+**What it found.** All 60 groups of tests, 1,286 tests, with random bits:
+
+- *The USB adapter (idea 95) started an engine without a program.* It started all four bit-engines at the beginning, but the fourth one gets its program with the first driver. Until then it carried out random bits: in a real chip it can fill its queue and leave its registers anywhere. In our tests that went wrong once: the first message after the driver had come was misread. Repaired: it is started with the driver. The 38 tests are right with random bits, too.
+- *Chips that load each other (idea 60) wake up more slowly than we had written.* A chip looks twice whether the one behind it counts. A blank chip whose memory is all zeros was taken for blank at the first look, one with random bits a round later. So a row of blank chips needs about 4 ms for each, not 2. Nothing goes wrong. The table there is corrected.
+- *The oscilloscope on a monitor (idea 91) would not have worked on a real chip.* One engine makes the voltage that moves the level and reads the buttons. As long as no button was pressed it jumped behind the end of its program. A word full of zeros there happens to be a jump back to the start, so all tests were right. Random bits there are random instructions: all four pictures tried were wrong. Repaired, and right with zeros and with random bits.
+- *The same slip elsewhere?* `python verify/powerup/ends.py` looks at the text of every engine program in `verify/` and `test/`: none of 196 jumps behind its end or runs over it any more. It names the old one of 91.
+- *Four of our benches* had relied on zeros themselves (inputs that nobody set or connected, the word that an empty queue gives). Repaired.
+- Benches that put the golden model beside the chip also compare the word of an empty queue, and the model starts with zeros. They go on starting with zeros.
+- In all other programs no word is used that nobody has written, apart from queues that are emptied on purpose.
+
+**Would it notice?** We left out one `st` at a time, 42 in five programs, and ran their tests:
+
+| | |
+|---|---|
+| their own tests notice | 36 |
+| nobody notices, but the watcher names a word | 3 |
+| nobody notices | 3 |
+
+The three in the middle are in idea 74, one chip that teaches another: a length that is not stored, and two words of an engine's program that never arrive. The tests go on passing, with zeros *and* with random bits. So random bits alone are not enough; the list is what helps. The last three do no harm: the computer has written a 0 there already.
+
+**What we learned.** A synchronous reset needs a clock. Between power-on and the first clock with reset held the pins of a real chip can be anything; a circuit around the chip must bear that (hold reset while the supply rises, and pull-ups on wires that must not twitch).
+
+**Limits.** Words, not single bits. The registers of the engines are all reset in our chip, so they are not watched. Simulation.
+
+**Rule for us:** a new program runs once with `POWERUP=1` and the watcher before it is finished, `ends.py` has nothing to say, and `G_CTRL` starts only engines that have a program.

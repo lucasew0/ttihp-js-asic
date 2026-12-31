@@ -10,6 +10,7 @@ import stream
 from braavos.bitasm import assemble as bits
 from braavos.byteasm import assemble as code
 from lib.prove import Counterexample
+from talk import CSN, SCK, Computer, T, Wire
 from stream import CHIP, FETCH, FILL, READ, TOP, WRITE, Board, R, greeting, talk, words
 
 MAIL, G = R.glob(R.MBOX), R.glob(R.G_CTRL)
@@ -100,3 +101,20 @@ def test_one_register_again_and_again():
     assert [(y - x) & 0xFFFF for x, y in zip(t, t[1:])] == [17 * 8, 16 * 8, 16 * 8]      # the first look comes before the dummy byte
     talk(b, FILL, 0x20, [1, 2, 3, 4])
     assert b.read(0x20, 2) == [0x0304, 0xCAFE]
+
+
+def first_byte(gap, phase):
+    """Byte 0 of the message whose CS_n falls `gap` clocks after the last rise of SCK of a write to TXFIFO 0"""
+    w, c = Wire(phase * T, delay=0, apart=0), Computer(8 * T)
+    before, _, _ = c.message([2, 0x80, 0x0C, 0, 1], w.now)
+    rose = max(t for t, pin, v in before if pin == SCK and v)
+    edges, looks, end = c.message([3, 0x80, 0x80, 0], rose + (gap - 3) * T)
+    w.run([e for e in before if e[0] <= rose] + [(rose + gap / 2 * T, SCK, 0), (rose + gap / 2 * T, CSN, 1)] + edges[1:], end)
+    return int("".join(str(w.at(t)) for t in looks[:8]), 2)
+
+
+def test_how_soon_the_next_message_may_begin():
+    """The manual says 3 clocks from SCK's last rise to the next fall of CS_n. Sooner, the greeting may not know of the last word."""
+    seen = {gap: [first_byte(gap, k / 16) for k in range(16)] for gap in (2.5, 3, 3.5)}
+    assert set(seen[3] + seen[3.5]) == {0xC1}
+    assert set(seen[2.5]) == {0xC0, 0xC1}

@@ -1,8 +1,8 @@
 diff --git a/docs/architecture.md b/docs/architecture.md
-index b228e3b..c4b8e2e 100644
+index b228e3b..1d3449e 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -194,6 +194,22 @@ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment
+@@ -194,6 +194,23 @@ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment
  (FIFO pops); later words are prefetched, so FIFOs are read one word per transaction.
  Host accesses win arbitration; the byte-engine waits a cycle.
  
@@ -20,6 +20,7 @@ index b228e3b..c4b8e2e 100644
 +
 +So a host needs no message to ask. It reads bytes 0 and 1 before its first word is due, and all four before the first word comes.
 +As long as nobody else serves the same queue, there is never less to fetch, and never less room, than it was told.
++After a write to a queue the next fall of CS_n must come 3 clocks after the last rise of SCK or later; before, byte 0 may not count the new word yet.
 +Who fetches more words than there are gets something that nobody has said, and the queue stays in order.
 +
  Times the host keeps, in clocks of the chip: SCK low 1.25 and high 1.25 at least; MOSI steady from

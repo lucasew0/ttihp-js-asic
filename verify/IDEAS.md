@@ -2980,3 +2980,5 @@ that follows the manual. Not tried together with 109 and 111, nor in the combine
 with 0x03, so what idea 110 found about reading holds here, too.
 
 `python -m pytest greet` (10 s), `python greet/stream.py` (1 min), `python greet/proofs.py` (3 s).
+
+**Added the same day (113b-pause.patch).** Byte 0 is fixed when CS_n falls. If that happens less than 3 clocks after SCK's last rise in a write to a queue, which the shortest times of the manual allow, it doesn't count the new word yet and promises one place too many. Found in another thread of ours, which also fitted the patch to the combined chip (all tests there pass, no layout). The manual of the patch now asks for 3 clocks, and a test shows that 3 are enough and 2.5 are not.

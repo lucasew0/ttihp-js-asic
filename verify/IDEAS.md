@@ -2791,6 +2791,10 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 
 **Corrected the same day (108b-shared.patch).** A friend's Codex, reading `same.py`, found a hole: if two registers of the source share one in the netlist, both were taken to hold the same value and only their steps were compared, never how they begin. Two registers that hold different values for ever would have slipped through, as a circuit of two registers shows (`test_same.py`). Now such pairs must be equal after a reset, pins that only one side has count as a difference, two more pins of the memory are compared, and the control asks for "it differs" and doesn't take a crash for it. Found and repaired in another thread of ours; the five builds were compared again with it, 17 pins of the memory more in each (5,020 to 5,590 values): none different, no pair of registers in one.
 
+**Added the same day (108c-lost.patch).** With sleeping registers (idea 107) synthesis drops the names of the 112 bits of r1 to r7, and the comparison reported 45 differences that were none. `lost.py` gives each nameless
+register the name of the source's register that takes the same values when a load writes it. That is only a guess, which the solver then checks like everything else. Written in another thread of ours for the combined chip,
+where 5,581 values then agree and an older source still shows 218 differences; made to know the registers of this chip, too. Tests: without these names the netlist is still our chip, and two exchanged bits of r3 are found.
+
 ## The chip starts by itself (Dec 31 2026): a program out of an ordinary flash, no computer, 109-alone.patch
 
 **Question.** Our chip is empty when the power comes on, and somebody has to load it. Many of our ideas say "no computer" and mean "after a computer has loaded it". What does it take to leave it out altogether?

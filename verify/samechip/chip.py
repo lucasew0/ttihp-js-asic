@@ -14,6 +14,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 from lib.rtl import _run_yosys  # noqa: E402
+import lost  # noqa: E402
 import same  # noqa: E402
 
 OTHER = {"braavos_store.v": "store.v", "sram_bb.v": "sram.v"}         # these two are described anew, see there
@@ -100,7 +101,11 @@ def compare(src, other, tmp, quiet=False, only=''):
         s += "read_verilog -formal -sv %s; hierarchy -top top; proc; chformal -lower; flatten; memory_map; " % source(other, tmp, "b_", False)
     s += SHAPE.format("gate") + "read_rtlil gold.il; read_rtlil gate.il; write_json both.json"
     _run_yosys(s, tmp)
-    return same.compare(json.load(open(os.path.join(tmp, "both.json")))["modules"], quiet, only)
+    both = json.load(open(os.path.join(tmp, "both.json")))["modules"]
+    named = lost.name(both) if netlist else 0
+    if named and not quiet:
+        print(f"{named} registers without a name, named by what a load writes into them")
+    return same.compare(both, quiet, only)
 
 
 if __name__ == "__main__":

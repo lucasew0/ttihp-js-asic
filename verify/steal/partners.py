@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")]
+from lib.needs import CORES, IP, needs  # noqa: E402
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 GRANT = "  wire        be_gnt = be_req & ~h_req;"
 THIEF = """  reg  [9:0]  since;
@@ -32,6 +35,7 @@ def holds(every):
 
 
 if __name__ == "__main__":
+    needs(f"{IP}/swd", CORES)                                   # without them every test of partner/ is skipped, and that looks like success
     a = argparse.ArgumentParser()
     a.add_argument("--every", type=int, nargs="*", default=[64, 16, 8, 5, 3])
     for n in a.parse_args().every:

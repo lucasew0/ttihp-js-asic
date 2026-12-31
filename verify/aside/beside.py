@@ -14,8 +14,9 @@ import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, x) for x in ("../fuzz", "../cores", "../errata", "../arrivals", "../partner", "../teach", "../hear", "..")]
+sys.path[:0] = [os.path.join(HERE, x) for x in (".", "../fuzz", "../cores", "../errata", "../arrivals", "../partner", "../teach", "../hear", "..")]
 
+import conftest  # noqa: E402,F401  (makes the changed chip)
 import test_cores  # noqa: E402,F401  (first: it sets the paths)
 from braavos.byteasm import assemble  # noqa: E402
 from hear import check  # noqa: E402

@@ -26,7 +26,7 @@ import test_swd as swd_fw  # noqa: E402
 import test_usb_ls as usb_fw  # noqa: E402
 from braavos.bitasm import assemble  # noqa: E402
 from protocols import can, jtag, ps2, swd, usb_ls as usb  # noqa: E402
-from real.recording import DUMPS, Listener, R, Recording  # noqa: E402
+from real.recording import DUMPS, Listener, R, Recording, collection  # noqa: E402
 from touch.touch import LISTEN as I2C_LISTEN  # noqa: E402
 
 Job = namedtuple("Job", "kind path lines how")
@@ -464,6 +464,7 @@ def show(v):
 
 
 if __name__ == "__main__":
+    collection()
     control = "--damage" in sys.argv
     words = [w for w in sys.argv[1:] if w != "--damage"]
     jobs = [j for k in KINDS.values() for j in k[1]() if all(w in f"{j.kind} {j.path} {j.lines}" for w in words)]

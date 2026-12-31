@@ -14,6 +14,9 @@ import sys
 import tempfile
 import xml.etree.ElementTree as xml
 
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")]
+from lib.needs import needs  # noqa: E402
+
 TEST = os.environ.get("TEST_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "test")
 # the tests in which the byte-engine works while the wires do
 TESTS = {"test": ["test_dual_plane_echo", "test_crc_read_after_last_bit"],
@@ -26,6 +29,11 @@ TESTS = {"test": ["test_dual_plane_echo", "test_crc_read_after_last_bit"],
 TOP = 1024
 
 
+def compiled():
+    """The simulation of test/"""
+    return needs(os.path.join(TEST, "sim_build/rtl/sim.vvp"), "the simulation of test/: run make there first")
+
+
 def passes(module, test, hold, every=0):
     """(passed, failed) among the tests whose name starts with `test`"""
     import cocotb_tools.config as c
@@ -35,7 +43,7 @@ def passes(module, test, hold, every=0):
                    GPI_USERS=f"{c.find_libpython.find_libpython()};{c.pygpi_entry_point()}", PYGPI_PYTHON_BIN=sys.executable)
         env.pop("COCOTB_TESTCASE", None)
         try:
-            r = subprocess.run(["vvp", "-m", str(c.lib_name_path("vpi", "icarus")), os.path.join(TEST, "sim_build/rtl/sim.vvp"), "-none", f"+steal_hold={hold}",
+            r = subprocess.run(["vvp", "-m", str(c.lib_name_path("vpi", "icarus")), compiled(), "-none", f"+steal_hold={hold}",
                                 f"+steal_every={every}"], cwd=TEST, env=env, capture_output=True, text=True, timeout=400)
         except subprocess.TimeoutExpired:
             return 0, 1                                 # nothing passes that hangs

@@ -10,7 +10,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-from real.recording import Listener, R, Recording  # noqa: E402
+from real.recording import Listener, R, Recording, collection  # noqa: E402
 from real.wires import CLOCK, assemble, one, tick, uart_jobs  # noqa: E402
 
 # A tick is an eighth of a bit. Four bits, three looks each, to a word.
@@ -50,6 +50,7 @@ def results():
 
 
 if __name__ == "__main__":
+    collection()
     all_ = results()
     for path, want, *read in all_:
         if any(r != want for r in read):

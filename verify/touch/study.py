@@ -9,6 +9,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "fuzz")]
 
+from lib.needs import needs  # noqa: E402
 from touch import buses  # noqa: E402
 from touch.touch import known, news, touch  # noqa: E402
 
@@ -56,6 +57,7 @@ def recordings():
 
     A clock chip (Epson RTC-8564) in 17 recordings at 16 MHz, one after the other through the Python count: how far is a sum from the known
     value? Then an EEPROM board of which there are two recordings with two instruments, through the chip."""
+    needs(buses.SIGROK, "sigrok's recordings: git clone https://github.com/sigrokproject/sigrok-dumps and set SIGROK_DUMPS to the folder")
     rng, runs = random.Random(0), []
     for p in sorted(glob.glob(buses.SIGROK + "/i2c/rtc_epson_8564je/8564*.sr")):
         runs += buses.levels(buses.recording(p), rng.uniform(0, 16)) + [(3, 1200)]

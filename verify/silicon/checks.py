@@ -77,3 +77,4 @@ if __name__ == "__main__":
     with open(sys.argv[1], "w") as f:
         for steps in checks(count=int(sys.argv[2]) if len(sys.argv) > 2 else 24):
             f.write(json.dumps(steps) + "\n")
+    print("written:", sys.argv[1])

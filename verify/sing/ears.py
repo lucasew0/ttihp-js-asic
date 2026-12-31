@@ -3,8 +3,12 @@ messages out. GGDEC names the program, ggdec.cpp says how to build it."""
 
 import os
 import subprocess
+import sys
 
 import numpy as np
+
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")]
+from lib.needs import needs  # noqa: E402
 
 GGDEC = os.environ.get("GGDEC", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ggdec"))
 RATE = 48000
@@ -46,5 +50,5 @@ def phone(x):
     """The messages that ggwave finds"""
     x = x - np.mean(x)
     x = (0.4 * x / np.max(np.abs(x))).astype("f4")
-    out = subprocess.run([GGDEC], input=x.tobytes(), capture_output=True, timeout=120)
+    out = subprocess.run([needs(GGDEC, "ggwave as the judge: sing/ggdec.cpp says how to build it")], input=x.tobytes(), capture_output=True, timeout=120)
     return [bytes.fromhex(s) for s in out.stdout.decode().split()]

@@ -258,7 +258,11 @@ def pytest_terminal_summary(terminalreporter):
 
 
 if __name__ == "__main__":
+    from lib.needs import needs
+    for f in sys.argv[1:3]:
+        needs(f, f"{f}: HABITS={f} and -p habits.watch make it, see the top of this file")
     old, new, everything = *map(load, sys.argv[1:3]), "all" in sys.argv
+    n = 0
     for b in new:
         lines = {}                                              # what one place after another does alike is one line
         for score, i, what in sorted(news(old.get(b, ({}, {})), new[b]), key=lambda x: x[1]):
@@ -266,3 +270,5 @@ if __name__ == "__main__":
                 lines.setdefault((what, round(score) if "clocks" in what else 0), []).append((score, i))
         for (what, _), at in sorted(lines.items(), key=lambda x: -x[1][0][0]):
             print(f"{b} {at[0][1]:03x}{f'-{at[-1][1]:03x}' if len(at) > 1 else '':4} {at[0][0]:10.0f}  {what}")
+        n += len(lines)
+    print(n, "new habits")

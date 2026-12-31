@@ -15,6 +15,7 @@ from arrivals.watch import Eye  # noqa: E402
 from braavos.byteasm import assemble  # noqa: E402
 from design import CHIP, TOP  # noqa: E402
 from lib.board import Board, R  # noqa: E402
+from lib.needs import CORES, IP, needs  # noqa: E402
 
 RESET, REPORT, TOGGLE = "ui0-", 7, 8                            # a reset or a keep-alive: D- falls alone. Two words of the mouse program
 
@@ -32,6 +33,7 @@ def test_the_eye_sees_what_the_host_reads():
 
 
 def look(which, at):
+    needs(f"{IP}/swd", CORES)                                   # else every test of partner/ is skipped and there is nothing to see
     subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "arrivals.watch", "partner/test_usb_partner.py", "-k", which],
                    cwd=os.path.join(HERE, ".."), env=os.environ | dict(ARRIVALS=str(at), PYTHONPATH="."), check=True, capture_output=True)
     (events,) = json.load(open(at)).values()

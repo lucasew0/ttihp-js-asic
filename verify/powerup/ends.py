@@ -5,14 +5,14 @@ happens to be a jump to the start, so in a simulator such a program works. Progr
 import ast
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "../..")
-sys.path[:0] = [os.path.join(ROOT, "sw")]
+sys.path[:0] = [os.path.join(ROOT, "sw"), os.path.join(ROOT, "verify")]
 
 from braavos.bitasm import assemble  # noqa: E402
+from lib.needs import ours  # noqa: E402
 
 WORDS = "jmp wait out in set ld nop pull push irq clr crcinit mode halt .wrap .wrap_target".split()
 
@@ -43,7 +43,7 @@ def loose(p):
 
 
 def files():
-    names = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "verify/*.py", "test/*.py"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    names = [n for n in ours(ROOT) if n.startswith(("verify/", "test/")) and n.endswith(".py")]
     return [n for n in names if "/ip/" not in n and "test_powerup" not in n and os.path.exists(os.path.join(ROOT, n))]
 
 

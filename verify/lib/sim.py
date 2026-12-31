@@ -10,8 +10,9 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
+
+from lib.needs import CORES, needs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS = os.path.join(HERE, "..", "fuzz", "harness.cpp")
@@ -36,6 +37,9 @@ def _ports(files, top):
 def build(files, top, defines=()):
     """Compile once per content; returns (library path, ports)."""
     files = [os.path.abspath(f) for f in files]
+    for f in files:
+        if "/cores/ip/" in f:
+            needs(f, CORES)
     key = hashlib.sha256(repr((top, sorted(defines))).encode() + open(__file__, "rb").read())
     for f in files + [HARNESS]:
         key.update(open(f, "rb").read())

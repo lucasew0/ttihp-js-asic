@@ -1,4 +1,4 @@
-"""python again/back.py moment|never SEED [SEED ...]          two chips that work together; one loses its power, comes back and is loaded again by its host
+"""python again/back.py moment|never NUMBER [NUMBER ...]        two chips that work together; one loses its power, comes back and is loaded again by its host
 
   moment   "the same moment" (verify/moment): either end. Do the two beat together again, and do they count the same beat?
   never    "never twice" (verify/never): either end. Both hosts go on talking. Of what each one says at most one word may be missing, the first after

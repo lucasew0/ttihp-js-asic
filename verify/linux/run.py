@@ -20,7 +20,8 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, "../partner")]
+sys.path[:0] = [os.path.join(HERE, "../partner"), os.path.join(HERE, "..")]
+from lib.needs import needs  # noqa: E402
 if "FIRMWARE" in os.environ:
     sys.path[:0] = [os.environ["FIRMWARE"], os.path.join(HERE, "../../sw"), os.path.join(HERE, "../../test")]
     import test_usb_ls  # noqa: F401
@@ -32,6 +33,7 @@ EPIPE, ECONNRESET, EPROTO = -32, -104, -71
 
 def image(folder, port, seconds, *flags):
     """The initial RAM disk: one program and the modules. `flags`: for the compiler"""
+    needs(f"{KERNEL}/boot", "a Linux kernel: run linux/fetch.sh first")
     root = os.path.join(folder, "root")
     os.makedirs(root)
     names = []

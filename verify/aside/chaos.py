@@ -9,6 +9,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "../fuzz"), os.path.join(HERE, "..")]
 
+import conftest  # noqa: E402,F401  (makes the changed chip)
 from lib.board import R  # noqa: E402  (first: it sets the paths)
 from design import FIXES, SEARCH  # noqa: E402
 from test_lockstep import Pair  # noqa: E402

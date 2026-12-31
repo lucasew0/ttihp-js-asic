@@ -36,3 +36,4 @@ if __name__ == "__main__":
     for k, x in enumerate(parts):
         out.paste(x, (k % 2 * 680, k // 2 * 560))
     out.save(os.path.join(HERE, "picture.png"), optimize=True)
+    print("written: beam/picture.png")

@@ -51,7 +51,7 @@ and need no change to a program. It is a separate patch (`6-half-clock-edges.pat
 |---|---|
 | Unevenness of the edges at 24.576, 22.5792 and 7.3728 MHz ticks (RTL, peak to peak) | 16.2 to 16.6 ns before, 7.8 to 8.3 ns with it |
 | Switched off | the bit-engine is proved equal to the one before; 55 of 55 tests pass on the whole chip |
-| The pin cell | right, and at most one change per half clock, in all 65,536 sequences of 8 clocks (`python -m half --old DIR`) |
+| The pin cell | right, and at most one change per half clock, in all 65,536 sequences of 8 clocks (`half/` in 6-half-clock-edges.patch) |
 | Cell area, synthesis only | +1.8 % (445,349 to 453,166 um2, slow library) |
 | Falling-edge paths, slow corner, before wires | 3.0 ns spare to the output pins, with 3.3 ns allowed outside |
 
@@ -2905,3 +2905,40 @@ Each promise fails when its condition is left out.
 **Limits.** Simulation with the delays of 110, no real board. The delay inside the chip up to its edge, a few ns, is not in the table. Who uses 0x0B must take MISO when SCK rises, not later. Not in our chip.
 
 **Known.** SPI peripherals that send early for the sake of speed are nothing new, and the number 0x0B is borrowed from the common flash chips. We claim nothing.
+
+### Does everything run that we tell others to run? (Dec 31 2026) keep, 112-stranger.patch
+
+**Question.** One of our own scripts stopped with an error when it was typed as its first line says, although all its tests passed: only pytest found a
+file that it needs. Which others are like that, and what does somebody see who has nothing but this repository?
+
+**How.** `stranger/stranger.py` collects every command from our README files, from this file and from the top of our scripts (about 300 different ones),
+puts something in for the capitals (SEED, FROM TO, FILE), and types each one in a fresh copy of what git knows, without a repository around it (as from a
+zip file) and without other people's programs, which our `fetch.sh` scripts get. A command may do its work, or still be at it after a minute, or say in
+one line what it needs. It may not break down, and it may not end well without having done anything.
+
+| Found, all repaired | |
+|---|---|
+| Stopped with a page of Python because somebody else's program was not there, and nothing said which one or how to get it | 18 commands |
+| The same inside tests, which failed instead of being skipped (`events/`, `arrivals/`) | 2 tests |
+| **Ended as if all were well without having checked anything**: `steal/partners.py` (32 of 32 tests skipped, five times), `real/wires.py`, `real/spikes.py` ("of 0") | 3 scripts |
+| **Tested our chip instead of the changed one when called by hand**, because only pytest made the changed one: `aside/beside.py`, `chaos.py` and `split.py` said "0 devices right" and ended well, `apart.py` stopped | 4 scripts |
+| Listed what is new between two files, and said nothing when the files were not there: `habits/watch.py` | 1 script |
+| Needed git, so not from a zip file: `powerup/ends.py` | 1 script |
+| Wrote a file and didn't say so | 2 scripts |
+| Named a mode that the script didn't have: `phone/air.py nothing`, which plays sound that is no message. Written now: 40 minutes each of hiss, whistling and the phone's own tones in a random order, no message heard | 1 script |
+| Not in the table of README.md: `firmware/`, `margin/`, `fastspi/`, `flips/` | 4 folders |
+
+What needs somebody else's program now says so in one line (`lib/needs.py`). The numbers in this file didn't come from the four scripts in that state:
+the tests of `aside/` give them the changed chip, and by hand they now find it, too.
+
+**Every test directory by itself in the fresh copy**: 82 directories, 1 test failed (the one in `arrivals/`), 177 skipped, each with its reason.
+
+**Controls.** With the mistake that began this put back, `early/proofs.py` is reported as broken; with the old `apart.py` its test fails. The judge
+itself is tried on nine endings.
+
+**Limits.** One round of each command and at most a minute: about 120 were still at work then, and what comes after that is not seen. Whether an answer is
+good news a reader has to see from the last line, which is shown: "0 devices right" was found that way. Tried on one kind of computer (Linux, Python 3.13)
+that has Verilator, sigrok and the Python packages of README.md; what somebody sees without those is not tried.
+
+`python -m pytest stranger` (1 min) checks that every command names something that exists, that every folder is in the table, that whatever is missing is
+said in one line, and that a script for a changed chip makes that chip. `python stranger/stranger.py run` types everything (50 min).

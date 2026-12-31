@@ -11,20 +11,27 @@ import sys
 
 import numpy as np
 
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")]
+from lib.needs import needs  # noqa: E402
+
 GGTELL = os.environ.get("GGTELL", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ggtell"))
 PROTOCOL = {"normal": 9, "fast": 10, "fastest": 11}
 RATE = 48000
 
 
+def ggtell():
+    return needs(GGTELL, "ggwave as the phone: phone/ggtell.cpp says how to build it")
+
+
 def phone(text, speed="normal"):
     """What ggwave sings for this text"""
-    return np.frombuffer(subprocess.run([GGTELL, str(len(text)), str(PROTOCOL[speed])], input=text, capture_output=True, check=True).stdout, "<f4")
+    return np.frombuffer(subprocess.run([ggtell(), str(len(text)), str(PROTOCOL[speed])], input=text, capture_output=True, check=True).stdout, "<f4")
 
 
 def ggwave(x, length):
     """The messages that ggwave's own decoder finds"""
     x = (0.4 * x / np.max(np.abs(x))).astype("f4")
-    out = subprocess.run([GGTELL, str(length)], input=x.tobytes(), capture_output=True, check=True)
+    out = subprocess.run([ggtell(), str(length)], input=x.tobytes(), capture_output=True, check=True)
     return [bytes.fromhex(s) for s in out.stdout.decode().split()]
 
 
@@ -122,6 +129,27 @@ def study(what, speed, a, b):
         print(what, speed, c, "chip", n[0], "chip without a capacitor", n[1], "ggwave", n[2], "of", n[3], "chip: another message", n[4], sep="\t", flush=True)
 
 
+def nothing(seed, minutes, seconds=20):
+    """Hiss, whistling and the phone's own tones in a random order: nobody has sent anything, so every message is one too many"""
+    times = np.arange(seconds * RATE) / RATE
+    for kind in ("hiss", "whistling", "its tones"):
+        heard = 0
+        for k in range(minutes * 60 // seconds):
+            r = np.random.default_rng([k, *seed.encode()])
+            if kind == "hiss":
+                x = r.normal(size=len(times))
+            else:
+                step = 0.1 if kind == "whistling" else 1024 / RATE * 3                          # as long as the phone holds a tone at its fastest
+                pitch = r.uniform(300, 5000, int(seconds / step) + 1) if kind == "whistling" else (24 + r.integers(0, 16, int(seconds / step) + 1)) * RATE / 1024
+                x = np.sin(2 * np.pi * np.cumsum(pitch[(times / step).astype(int)]) / RATE) + 0.1 * r.normal(size=len(times))
+            tones = windows(comparator(x), "fastest")
+            heard += sum(len(message(tones, n)) for n in (4, 8, 12, 16))
+        print(f"{kind}, {minutes} min: {heard} messages that nobody has sent", flush=True)
+
+
 if __name__ == "__main__":
     from answer import SPEEDS  # noqa: F401  (sets the paths)
+    if sys.argv[1] == "nothing":
+        nothing(sys.argv[2], int(sys.argv[3]))
+        sys.exit()
     study(sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))

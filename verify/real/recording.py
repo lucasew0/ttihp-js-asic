@@ -14,10 +14,16 @@ sys.path[:0] = [os.path.join(HERE, x) for x in ("..", "../fuzz", "../../test")]
 
 from design import CHIP, TOP  # noqa: E402
 from lib.board import CLOCK_NS, Board, R  # noqa: E402
+from lib.needs import needs  # noqa: E402
 from braavos.byteasm import assemble as basm  # noqa: E402
 
 DUMPS = os.environ.get("SIGROK_DUMPS", "sigrok-dumps")          # https://github.com/sigrokproject/sigrok-dumps
 UNITS = {"mHz": 1e-3, "": 1, "Hz": 1, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9}
+
+
+def collection():
+    """The folder with the recordings"""
+    return needs(DUMPS, "sigrok's recordings: git clone https://github.com/sigrokproject/sigrok-dumps and set SIGROK_DUMPS to the folder")
 
 
 class Recording:

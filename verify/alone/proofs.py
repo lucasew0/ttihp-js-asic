@@ -22,7 +22,7 @@ from prove.top import MEMORIES, load  # noqa: E402
 
 SRC, OLD = os.environ["VERIFY_SRC"], os.path.join(HERE, "../../src")
 A = "u_alone."
-QUIET = {"busy": 0, "hold": 0, "ok": 0, "start": 0, "f_on": 0, "f_csn": 1}      # nobody has asked since the reset
+QUIET = {"busy": 0, "again": 0, "hold": 0, "ok": 0, "start": 0, "f_on": 0, "f_csn": 1}      # nobody has asked since the reset
 FREE = {"ask", "lead", "cnt", "image", "crc", "words", "what", "f_sck", "f_out"}  # may hold anything
 
 
@@ -49,7 +49,7 @@ def resets():
     r = load(SRC, MEMORIES)
     new = {n for n in r.next if n.startswith(A)}
     assert new == {A + n for n in set(QUIET) | FREE}, new
-    valid(z3.And([r.subst(r.next[A + n], {"rst": 1}) == v for n, v in QUIET.items()]))
+    valid(z3.And([r.subst(r.next[A + n], {"rst_in": 1}) == v for n, v in QUIET.items()]))
     return 0
 
 
@@ -63,7 +63,7 @@ def old(asked=False):
         valid(a.next[n] == b.next[n], known)
     for n in sorted(a.outputs):
         valid(a.outputs[n] == b.outputs[n], known)
-    valid(z3.And([z3.Or(b.next[A + n] == v, s["rst"] == 1) for n, v in QUIET.items()]), known)     # and it stays like that
+    valid(z3.And([z3.Or(b.next[A + n] == v, s["rst_in"] == 1) for n, v in QUIET.items()]), known)     # and it stays like that
     return 0
 
 
@@ -72,7 +72,7 @@ def asks(pin=True, write=True):
     s, n = r.state, r.next
     why = [z3.And(strapped(s), s[A + "busy"] == 0)] * pin + [writes(r, 0xBC)] * write
     valid(z3.Implies(z3.And(s[A + "busy"] == 0, n[A + "busy"] == 1), z3.Or(why)))
-    valid(z3.Implies(z3.And(s[A + "ask"] == 0, n[A + "ask"] == 1), s["rst"] == 1))         # the pins count only after a reset
+    valid(z3.Implies(z3.And(s[A + "ask"] == 0, n[A + "ask"] == 1), s["rst_in"] == 1))         # the pins count only after a reset
     return 0
 
 
@@ -96,7 +96,7 @@ def deaf(hold=True):
     r = load(SRC, MEMORIES)
     s, n = r.state, r.next
     other = z3.BitVec("other", 8)
-    known = [z3.Extract(4, 0, other) == z3.Extract(4, 0, pins(s)), s["rst"] == 0, s[A + "ask"] == 0,
+    known = [z3.Extract(4, 0, other) == z3.Extract(4, 0, pins(s)), s["rst_in"] == 0, s[A + "ask"] == 0,
              z3.If(s[A + "busy"] == 1, True, z3.And(z3.Or(s[A + "hold"] == 1, not hold), z3.Extract(6, 6, other) == 0, z3.Extract(6, 6, pins(s)) == 0))]
     for x in sorted(n):
         if x.startswith("u_host.") and x != "u_host.sck_d":

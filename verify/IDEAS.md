@@ -2810,6 +2810,13 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 - Nobody there, an empty flash, zeros, noise: nothing is written, the chip tries again, and a computer that comes later finds it as after a reset. A flash that wakes up late is waited for.
 - From SCK at our pin to the answer at our pin there are 67 ns. One clock more and it doesn't start (control).
 
+**Corrected the same day (109b-repair.patch).** A second check by another thread of ours, against the data sheet of a W25Q128JV, found three weak spots and repaired them.
+- The chip held uio4 high while it read, and the program that recognises devices has the device on uio4: 3.4 ms of the two against each other. That wire is WP, which doesn't matter for reading. The chip leaves it alone now.
+- A flash that another project on the same chip has left in continuous quad reading, as TinyQV wants it, missed the first command, and for 225 clocks chip and flash drove the same wire. The second try worked, but a program that asked through BOOT has only one. Eight ones before the command now wake it up.
+- "No damaged program starts" was right, but not all: 8 of 1,024 single wrong bits sent a block to a wrong register, and the good second try left it there. A try that fails after the reset now resets the chip. The byte-engine's memory and the program stores keep what they got.
+
+With it: 38 tests, the proofs repeated, 1.21 % more logic instead of 0.95 %, 0.99 % more cell area in the rough layout, 2.60 ns to spare. 50 fresh made-up jobs: 34 right by computer, 34 from the flash, the same verdict in every one. Three of the 22 programs were started from the flash again (crowd, scope, teach); the other 19 and the chip's own 72 tests were not. A computer that talks in mode 3, where SCK rests high, must hold CS_n high until the reset ends, or the chip looks for a flash.
+
 **Made-up protocols.** 50 fresh jobs of ten kinds, on merged v0.1 loaded by a computer and on the changed chip loaded from a flash: 34 and 35 right, the same verdict in 49. The one that differs is 14 ns too late from the computer and just in time from the flash, because it meets the chip's clock at another moment.
 
 **Price.** 0.95 % more logic. Rough layout: 0.70 % more cell area, 2.80 ns to spare in the slow corner (3.72 before). The slowest path lies in a bit-engine and touches nothing new; such a difference is what another placement gives.
@@ -2850,6 +2857,8 @@ So at the speed of our own manual the usual PIO program writes perfectly and nev
 **A trap.** The RP2350's own SPI block lifts CS_n after every byte in mode 0 if it drives that pin itself. The chip then takes every byte for a new message: nothing is written, everything reads 0. Mode 3 keeps CS_n low and works as well as mode 0, which the manual didn't say either. Or a program drives CS_n.
 
 **A computer that breaks off.** `forgets.py` proves by induction, for messages of any length, that after one clock with CS_n high two host ports that were in any two states ask the bus the same and answer the same for ever: nothing is left of a message. Broken off after each of its edges, a write has written its whole words and nothing else. Pins that fall to 0 while the computer starts again do no harm. But a read that breaks off after the address has taken its word out of a queue, and nobody has it.
+
+**A second check** by another thread of ours moved the delay of the pads: taken at the rise, clk/8 is right at all phases up to 16 ns, clk/10 up to 28 ns, clk/12 up to 50 ns. As the 20 ns come from one die at room temperature, the manual now recommends clk/12 for the usual way. It also found that the corrected manual page had left three of our chip changes (97, 99 and 109) without a place to go in: their patches no longer fitted, so their tests could not begin. All fit again, and a test in `manual/` tries every one of them.
 
 **In the manual now** (architecture.md, section 7, and info.md): the shortest times, when MISO is right, the three speeds, mode 3 and the trap, and what happens to a transaction that breaks off, each with a test in `manual/`.
 

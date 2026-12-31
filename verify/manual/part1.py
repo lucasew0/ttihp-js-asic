@@ -120,12 +120,12 @@ def test_the_picture(width, words, bits, stores, store, sbits, tx, rx, crcs):
 
 @says(A, "| ui[{7}] / ui[{6}] / ui[{5}] | host SPI SCK / CS_n / MOSI (mode {0}, SCK <= clk/{8}) |", "| uo[{7}] / uo[{6}] | host SPI MISO / host IRQ (set by the byte-engine) |",
       "SPI mode {0}. `{0x02} addrH addrL dH dL ...` writes {16}-bit words with auto-increment; `{0x03} addrH addrL dummy` then reads.")
-@says(I, "From the RP2350, use SPI mode {0} on ui[{7}] (SCK), ui[{6}] (CS_n), ui[{5}] (MOSI) and uo[{7}] (MISO), with SCK at most clk/{8} (faster than clk/{10}, take MISO when SCK falls again, not when it rises). "
+@says(I, "From the RP2350, use SPI mode {0} on ui[{7}] (SCK), ui[{6}] (CS_n), ui[{5}] (MOSI) and uo[{7}] (MISO), with SCK at most clk/{8} (faster than clk/{12}, take MISO when SCK falls again, not when it rises). "
          "Write `{0x02} addrH addrL` followed by "
          "{16}-bit words; read with `{0x03} addrH addrL {0x00}`. Reading address {0x8081} returns the chip ID {0xC401}.")
 def test_host_port(sck, csn, mosi, mode, div, miso, irq, mode2, wcmd, bits, rcmd, mode3, sck3, csn3, mosi3, miso3, div3, rises, wcmd3, bits3, rcmd3, dummy, idreg, chip_id):
     assert (sck, csn, mosi, miso, mode, div, wcmd, rcmd, bits) == (sck3, csn3, mosi3, miso3, mode3, div3, wcmd3, rcmd3, bits3) and mode == mode2
-    assert str(rises) == find(read(A), "Taking it when SCK rises needs clk/{10} or slower")[1]         # tested there
+    assert str(rises) == find(read(A), "To take it when SCK rises, use clk/{12}")[1]         # tested there
     c = Chip()
     half = div // 2
     assert 2 * half == div

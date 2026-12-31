@@ -39,9 +39,9 @@ def boot(b):
             s.rst_n = 1
         s.uio_in = before & ~DO | DO * seen
         s.clock()
-        if s.uio_oe == 0xFB or not flash.reads:
+        if s.uio_oe == 0xEB or not flash.reads:
             seen = flash.clock(s.uio_out, s.uio_oe)
-        if flash.reads and s.uio_oe != 0xFB:                    # let go: the pins are the program's
+        if flash.reads and s.uio_oe != 0xEB:                    # let go: the pins are the program's
             break
     else:
         raise AssertionError("the chip read no image")

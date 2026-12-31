@@ -73,7 +73,7 @@ def test_without_an_image_nothing_is_written(what, data, level):
     r = random.Random(5)
     f = Flash(bytes(r.getrandbits(8) & 0xFD for _ in range(9999)) if data == 5 else data or b"")
     if data is None:
-        f.clock = lambda out, oe, f=f: (setattr(f, "cs", 1), f.reads.append(0) if oe == 0xFB and not out & 1 else 0) and level
+        f.clock = lambda out, oe, f=f: (setattr(f, "cs", 1), f.reads.append(0) if oe == 0xEB and not out & 1 else 0) and level
     b = Alone(f)
     wrote = []
     b.every_clock.append(lambda s: wrote.append(s.uo_out & 0x7F) if s.uo_out & 0x7F else 0)
@@ -90,6 +90,53 @@ def test_a_flash_that_wakes_up_late():
     b = Alone(Flash(flash_of({0: build(hello(5))}), asleep=60_000))
     b.boot()
     assert answer(b) == 5 and b.n > 60_000
+
+
+def test_a_flash_that_another_project_left_in_quad_reading():
+    """Nobody takes its power away when another project of the chip is chosen. The eight ones before the command wake it up: the first try is right,
+    also for a computer or a program that asks only once, and never do chip and flash drive the same wire"""
+    b = Alone(Flash(flash_of({0: build(hello(5))}), asleep_in_quad=True))
+    b.boot()
+    assert answer(b) == 5 and len(b.flash.reads) == 1 and not b.flash.wrong
+    b = Alone(Flash(flash_of({9: build(hello(6))}), asleep_in_quad=True), strap=CSN)
+    b.clock(100)
+    b.write(BOOT, 9)
+    b.clock(12_000)
+    assert b.read(MBOX) == 6 and b.read(BOOT) == 2 and not b.flash.wrong
+
+
+REGISTERS = [R.eng(e, a) for e in range(4) for a in range(32) if a != R.E_RXFIFO] + [G_CTRL] + [R.glob(R.G_PINSEL) + i for i in range(14)] + [R.glob(c) + i for c in (R.CRC0, R.CRC1) for i in range(6)]
+
+
+def registers(b):
+    b.clock(300)
+    b.spi = CSN
+    b.clock(8)
+    return [b.read(a) for a in REGISTERS]
+
+
+def test_a_damaged_try_leaves_nothing_in_the_registers():
+    """The bits that send a block to another address, and some others: after the second try every register is as after a clean start"""
+    image, clean = build(hello(0xABCD)), None
+    for bit in [None, *(BLOCK * 8 * k + i for k in range(len(image) // BLOCK - 1) for i in range(8, 24)), *random.Random(4).sample(bits_of(image), 30)]:
+        spoiled = bytearray(image)
+        if bit is not None:
+            spoiled[bit // 8] ^= 0x80 >> bit % 8
+        f = Flash(None)
+        f.data = lambda a, f=f, s=bytes(spoiled): (s if len(f.reads) == 1 else image)[a] if a < len(image) else 0xFF
+        b = Alone(f)
+        b.until(lambda s: s.uo_out >> 6 & 1, 60_000)
+        clean = clean or registers(b)
+        assert bit is None or registers(b) == clean, bit
+
+
+def test_nobody_drives_against_the_device():
+    """The unknown device hangs on uio4 and talks before the chip has started: the chip must not hold that pin while it reads the flash"""
+    b = Bench(Flash(flash_of({0: finder(LIBRARY)})), LIBRARY[0], "alone")
+    held = []
+    b.every_clock.append(lambda s: held.append(b.n) if s.uio_oe >> 4 & 1 else 0)
+    b.boot()
+    assert not held
 
 
 def bits_of(image):

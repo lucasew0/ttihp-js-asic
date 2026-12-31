@@ -261,7 +261,7 @@ def visit(library, p, seed, flash=None, limit=4_000_000, want=4):
         b.clock(1000)
     if len(b.flash.reads) < 2:
         return None, [], False
-    b.until(lambda s: b.flash.cs and s.uio_oe != 0xFB, 1_000_000, "the driver")
+    b.until(lambda s: b.flash.cs and s.uio_oe != 0xEB, 1_000_000, "the driver")
     n, b.up = b.n, b.ns
     while b.text().count(".") < want and b.n < n + limit:
         b.clock(5000)

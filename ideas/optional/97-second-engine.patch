@@ -1,10 +1,10 @@
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 5604d4c..9e7a963 100644
+index 12f307d..18fbfb8 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -168,6 +168,20 @@ clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
- | 14 | SHI rd, imm | shift by constant |
- | 15 | HALT / NOP | |
+@@ -187,6 +187,20 @@ is the borrow after SUB and CMPI. The other instructions leave the flags alone.
+ from 0 to 255. After a HALT or a stop, the next start (GCTRL bit 8) goes on behind the last instruction;
+ bit 10 goes back to address 0 and clears registers and flags.
  
 +### 6.1 A second byte-engine
 +

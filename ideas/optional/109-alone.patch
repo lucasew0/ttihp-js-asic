@@ -1,17 +1,21 @@
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 77e7aad..c9a2a2c 100644
+index b228e3b..50ae514 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -194,6 +194,20 @@ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment
- (FIFO pops); later words are prefetched, so FIFOs are read one word per transaction.
- Host accesses win arbitration; the byte-engine waits a cycle.
+@@ -206,6 +206,24 @@ the RP2350 does in mode 0, is not understood: use mode 3 or drive CS_n by progra
+ A transaction that breaks off has written its whole words and does not disturb the next one.
+ A read that breaks off after the address has taken its word out of the FIFO all the same.
  
 +### 7.1 Starting without a host
 +
-+If SCK (ui7) is high and CS_n (ui6) is low when the reset ends, which no host in mode 0 does, the chip reads its own
++If SCK (ui7) is high and CS_n (ui6) is low when the reset ends, which no host in mode 0 does (one in mode 3 has to
++hold CS_n high until then), the chip reads its own
 +program from an ordinary SPI flash and plays it into the host port, at clk/8. The pins are those of Tiny Tapeout's QSPI
-+Pmod: uio0 CS_n, uio1 data to the flash, uio2 data from it, uio3 SCK; uio4 to uio7 are held high meanwhile. ui0 to ui4
-+say which of the images 0 to 31 it is; image n lies at n * 4096. The chip tries until one arrives whole.
++Pmod: uio0 CS_n, uio1 data to the flash, uio2 data from it, uio3 SCK; uio5 to uio7 are held high meanwhile; uio4 is not
++driven, so a device may hang on it. ui0 to ui4 say which of the images 0 to 31 it is; image n lies at n * 4096. The chip
++tries until one arrives whole, and takes back what a damaged one wrote into registers by resetting itself (the
++byte-engine's memory and the program stores keep it). Eight ones before the command wake up a flash that another project
++of the same chip left in continuous quad reading.
 +A write to BOOT (0xBC) reads image 0 to 255, one try; reading BOOT gives busy (bit 0) and whole (bit 1).
 +
 +An image is made of blocks of 32 bytes: a byte with the number of words (1 to 14) in the upper half and 2 (write) or 3
@@ -38,7 +42,7 @@ index 560d0a6..41e1252 100644
  ## CRC unit: 0x8090 + 0x10 each, 2 of them
  
 diff --git a/src/braavos_host_spi.v b/src/braavos_host_spi.v
-index 73700b4..6c885b7 100644
+index 73700b4..7317fb6 100644
 --- a/src/braavos_host_spi.v
 +++ b/src/braavos_host_spi.v
 @@ -16,6 +16,7 @@ module braavos_host_spi (
@@ -57,7 +61,7 @@ index 73700b4..6c885b7 100644
    reg [7:0] hi_byte;
    reg [3:0] bidx;          // completed bytes, saturates at 15 (parity kept by the low bit)
    reg [15:0] addr;
-@@ -105,3 +105,102 @@ module braavos_host_spi (
+@@ -105,3 +105,107 @@ module braavos_host_spi (
      end
    end
  endmodule
@@ -65,7 +69,9 @@ index 73700b4..6c885b7 100644
 +/*
 + * The chip as its own host: reads a program image from an ordinary SPI flash (command 0x03, clk/8) on the pins of
 + * Tiny Tapeout's QSPI Pmod and plays it into the host port, as if a computer were sending it.
-+ *   uio0 CS_n, uio1 data to the flash, uio2 data from the flash, uio3 SCK, uio4 to uio7 high (WP, HOLD, the Pmod's RAMs)
++ *   uio0 CS_n, uio1 data to the flash, uio2 data from the flash, uio3 SCK, uio5 to uio7 high (HOLD, the Pmod's RAMs);
++ *   uio4 is left alone (WP doesn't matter for reading)
++ * First eight ones: a flash that another project of the same chip left in continuous quad reading wakes up from it.
 + * Image n lies at n * 4096. It is made of blocks of 32 bytes: 02 aH aL as for the host port, room for 14 words, CRC-8
 + * (polynomial 0x07) of the 31 bytes before. The upper half of the first byte says how many words count, the rest is
 + * filled with 0. A block can read, too (03), for what a read does. A first byte of 0xFF ends the image.
@@ -93,6 +99,7 @@ index 73700b4..6c885b7 100644
 +    output reg         busy,
 +    output reg         ok,            // the last one arrived whole
 +    output wire        away,          // the pin CS_n does not reach the host port
++    output reg         again,         // the try that the pins had asked for went wrong: what it wrote is taken back by a reset of the chip
 +    output reg         f_on,          // the flash's pins are ours
 +    output reg         f_csn,
 +    output reg         f_sck,
@@ -120,20 +127,22 @@ index 73700b4..6c885b7 100644
 +  assign port_csn = lead | (tick == 3'd3 && (slot == 8'd0 || (slot[3:0] == 4'd8 && slot[7:4] == words + 4'd1)));
 +  assign port_mosi = data & (slot >= 8'd4);
 +  assign away     = busy | hold;
++  wire       apart = lead & (slot < 8'd8 || slot[7:3] == 5'd2);   // CS_n high: before the ones, and between them and the command
 +
 +  always @(posedge clk) begin
 +    if (rst) begin
 +      busy <= 1'b0; ok <= 1'b0; ask <= 1'b1; hold <= 1'b0;
-+      lead <= 1'b0; cnt <= 11'd0; image <= 8'd0; crc <= 8'd0; words <= 4'd0;
++      again <= 1'b0; lead <= 1'b0; cnt <= 11'd0; image <= 8'd0; crc <= 8'd0; words <= 4'd0;
 +      what <= 5'd0; start <= 5'd0;
 +      f_on <= 1'b0; f_csn <= 1'b1; f_sck <= 1'b0; f_out <= 1'b0;
 +    end else begin
 +      start <= 5'd0;
 +      hold  <= busy | (hold & ~csn_pin);                          // a host that is in the middle of something waits for its next CS_n
 +      f_on  <= busy | (f_on & ~f_csn);                            // one clock longer, so that CS_n is let go high
-+      f_csn <= ~busy | (lead & (slot < 8'd8));
-+      f_sck <= busy & tick[2] & ~(lead & (slot < 8'd8));
-+      f_out <= lead & (slot == 8'd14 || slot == 8'd15 || (slot >= 8'd20 && slot < 8'd28 && image[3'd3 - slot[2:0]]));
++      again <= 1'b0;
++      f_csn <= ~busy | apart;
++      f_sck <= busy & tick[2] & ~apart;
++      f_out <= lead & (slot < 8'd16 || slot == 8'd30 || slot == 8'd31 || (slot >= 8'd36 && slot < 8'd44 && image[3'd3 - slot[2:0]]));
 +      if (!busy) begin
 +        ask <= ask & strap;
 +        if (go || (ask & strap)) begin
@@ -145,14 +154,14 @@ index 73700b4..6c885b7 100644
 +      end else begin
 +        cnt <= cnt + 11'd1;
 +        what <= (what & ~never) | (later ? later_what : 5'd0);
-+        if (lead && slot == 8'd39 && tick == 3'd7) begin lead <= 1'b0; cnt <= 11'd0; end
++        if (lead && slot == 8'd55 && tick == 3'd7) begin lead <= 1'b0; cnt <= 11'd0; end
 +        if (take) crc <= crc_next;
 +        if (take && slot < 8'd4) words <= {words[2:0], data};
 +        if (!lead) begin
-+          if (hurt) begin busy <= 1'b0; ok <= 1'b0; end
++          if (hurt) begin busy <= 1'b0; ok <= 1'b0; again <= ask; end
 +          else if (slot == 8'd255 && tick == 3'd7) ok <= 1'b1;
 +          if (over) begin
-+            busy <= 1'b0; ok <= whole; ask <= ask & ~whole;
++            busy <= 1'b0; ok <= whole; again <= ask & ~whole; ask <= ask & ~whole;
 +            if (whole) start <= what;
 +          end
 +        end
@@ -161,10 +170,25 @@ index 73700b4..6c885b7 100644
 +  end
 +endmodule
 diff --git a/src/project.v b/src/project.v
-index 75a5069..3f04dba 100644
+index 75a5069..1642190 100644
 --- a/src/project.v
 +++ b/src/project.v
-@@ -45,9 +45,14 @@ module tt_um_lucasew0_braavos (
+@@ -23,10 +23,12 @@ module tt_um_lucasew0_braavos (
+   // ------------------------------------------------------------------
+   // Reset and input synchronisers
+   // ------------------------------------------------------------------
+-  reg rst_a, rst;
++  reg rst_a, rst, rst_in;     // rst: the pin, or a start from the flash that went wrong
++  wire al_again;
+   always @(posedge clk) begin
+     rst_a <= ~rst_n;
+-    rst   <= rst_a;
++    rst   <= rst_a | al_again;
++    rst_in <= rst_a;
+   end
+ 
+   reg [7:0] ui_s1, ui_s2, uio_s1, uio_s2;
+@@ -45,9 +47,14 @@ module tt_um_lucasew0_braavos (
    wire [15:0] bus_rdata;
    reg         rd_by_be2;      // the read returning now was issued by the byte-engine
  
@@ -180,7 +204,7 @@ index 75a5069..3f04dba 100644
        .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
        .bus_rvalid(bus_rvalid & ~rd_by_be2), .bus_rdata(bus_rdata)
    );
-@@ -87,6 +92,17 @@ module tt_um_lucasew0_braavos (
+@@ -87,6 +94,17 @@ module tt_um_lucasew0_braavos (
    wire       csr_re = b_req & ~b_we & sel_csr & ~(h_req & h_spec);   // side-effecting reads
    wire [7:0] ca     = b_addr[7:0];
    wire [3:0] pidx   = ca[3:0] - 4'd2;    // output pin select, CSR 0x82 + pin
@@ -188,28 +212,28 @@ index 75a5069..3f04dba 100644
 +  assign      al_later = al_busy & ~(&b_wdata[15:14]);   // an image starts things only when it has arrived whole, or by saying so with two bits
 +
 +  braavos_alone u_alone (
-+      .clk(clk), .rst(rst), .strap(ui_s2[7] & ~ui_s2[6]), .csn_pin(ui_s2[6]), .pick(ui_s2[4:0]),
++      .clk(clk), .rst(rst_in), .strap(ui_s2[7] & ~ui_s2[6]), .csn_pin(ui_s2[6]), .pick(ui_s2[4:0]),
 +      .go(al_go), .go_image(b_wdata[7:0]), .data(uio_s2[2]), .cmd(h_cmd),
 +      .later(csr_we & (ca == 8'h80) & al_later), .later_what({b_wdata[8], b_wdata[3:0]}), .start(al_start),
 +      .never({b_wdata[9], b_wdata[7:4]} & {5{csr_we & (ca == 8'h80)}}),
-+      .port_sck(al_sck), .port_csn(al_csn), .port_mosi(al_mosi), .busy(al_busy), .ok(al_ok), .away(al_away),
++      .port_sck(al_sck), .port_csn(al_csn), .port_mosi(al_mosi), .busy(al_busy), .ok(al_ok), .away(al_away), .again(al_again),
 +      .f_on(f_on), .f_csn(f_csn), .f_sck(f_sck), .f_out(f_out)
 +  );
  
    // ------------------------------------------------------------------
    // SRAM (inputs registered, as the macro requires)
-@@ -203,8 +219,8 @@ module tt_um_lucasew0_braavos (
+@@ -203,8 +221,8 @@ module tt_um_lucasew0_braavos (
      end
    endgenerate
  
 -  assign uio_out  = p_out[7:0];
 -  assign uio_oe   = p_oe[7:0];
 +  assign uio_out  = f_on ? {4'hF, f_sck, 1'b0, f_out, f_csn} : p_out[7:0];
-+  assign uio_oe   = f_on ? 8'hFB : p_oe[7:0];
++  assign uio_oe   = f_on ? 8'hEB : p_oe[7:0];
    // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
    assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
                       pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
-@@ -245,7 +261,7 @@ module tt_um_lucasew0_braavos (
+@@ -245,7 +263,7 @@ module tt_um_lucasew0_braavos (
    reg [15:0] timer;
    integer    pi;
    always @(posedge clk) begin
@@ -218,7 +242,7 @@ index 75a5069..3f04dba 100644
      g_stop  <= 4'd0;
      be_rst_req <= 1'b0;
      if (rst) begin
-@@ -256,11 +272,12 @@ module tt_um_lucasew0_braavos (
+@@ -256,11 +274,12 @@ module tt_um_lucasew0_braavos (
      end else begin
        timer <= timer + 16'd1;
        if (be_halted) be_run <= 1'b0;
@@ -233,7 +257,7 @@ index 75a5069..3f04dba 100644
            if (b_wdata[9])  be_run <= 1'b0;
            be_rst_req <= b_wdata[10];
          end
-@@ -287,6 +304,7 @@ module tt_um_lucasew0_braavos (
+@@ -287,6 +306,7 @@ module tt_um_lucasew0_braavos (
      else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
      else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
      else if (ca == 8'hB8) csr_rd = timer;

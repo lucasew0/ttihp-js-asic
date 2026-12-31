@@ -198,8 +198,9 @@ Times the host keeps, in clocks of the chip: SCK low 1.25 and high 1.25 at least
 0.25 before SCK rises to 1.25 after; CS_n low 0.25 before the first rise and 1.25 after the last,
 and high 1.25 between transactions. MISO is right from 3 clocks after SCK fell, plus the way
 there and back through the pads (up to 20 ns), until 2 clocks after SCK fell again.
-So at clk/8 the host takes MISO when SCK falls again. Taking it when SCK rises needs clk/10
-or slower, and clk/12 with a PIO of the RP2350, which sees its inputs 2 of its clocks late.
+So at clk/8 the host takes MISO when SCK falls again. To take it when SCK rises, use clk/12, also
+with a PIO of the RP2350, which sees its inputs 2 of its clocks late. A host without such a
+delay reads right at clk/10, too, but only while the pads take no longer than 28 ns.
 Mode 3 works as well. An SPI block that raises CS_n by itself after every byte, as the one of
 the RP2350 does in mode 0, is not understood: use mode 3 or drive CS_n by program.
 A transaction that breaks off has written its whole words and does not disturb the next one.

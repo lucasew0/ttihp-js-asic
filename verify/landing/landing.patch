@@ -1,16 +1,16 @@
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 43b29de..72ad328 100644
+index 12f307d..1522f3f 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -162,7 +162,7 @@ instruction, 6 for ST and OUT, 8 for LD and IN, so up to 12 MIPS at 60 MHz). Cod
- | 8 | B cond, off8 | eq ne cs cc mi pl always |
- | 9 | JAL rd, addr9 | |
+@@ -176,7 +176,7 @@ instruction, 6 for ST and OUT, 8 for LD and IN, so up to 12 MIPS at 60 MHz). Cod
+ | 8 | B cond, off8 | [11:8] cond, from 0: always eq ne cs cc mi pl, 7 to 15 never; off8 is signed and counts from the next instruction |
+ | 9 | JAL rd, addr9 | rd = address of the next instruction |
  | 10 | JR rs | |
--| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer |
-+| 11 | WAITEV mask8 [, rd] [, jump] | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer. The lowest one that is there counts: with rd its word is read into it (the timer for an event without a word), with `jump` the program skips one word for each lower event of the mask |
+-| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space (any engine), mailbox, IRQ (any engine: a reflex or `irq`), timer. Bits 0 to 7 in this order |
++| 11 | WAITEV mask8 [, rd] [, jump] | sleep until an event: RX data (per engine), TX space (any engine), mailbox, IRQ (any engine: a reflex or `irq`), timer. Bits 0 to 7 in this order. The lowest one that is there counts: with rd its word is read into it (the timer for an event without a word), with `jump` the program skips one word for each lower event of the mask |
  | 12 | CMPI rd, imm8 | flags only |
  | 13 | ANDI rd, imm8 | |
- | 14 | SHI rd, imm | shift by constant |
+ | 14 | SHI rd, imm4 | shift by a constant: [3:0] how far, [4] to the right |
 diff --git a/docs/registers.md b/docs/registers.md
 index 560d0a6..b88f3d1 100644
 --- a/docs/registers.md
@@ -25,7 +25,7 @@ index 560d0a6..b88f3d1 100644
  | `1101dddxiiiiiiii` | `andi r{d}, {i}` |
  | `1110dddxxxxriiii` | `shli\|shri r{d}, {i}` |
 diff --git a/src/braavos_byte_engine.v b/src/braavos_byte_engine.v
-index ef88bce..8098445 100644
+index ef88bce..cbb77d3 100644
 --- a/src/braavos_byte_engine.v
 +++ b/src/braavos_byte_engine.v
 @@ -80,6 +80,16 @@ module braavos_byte_engine (

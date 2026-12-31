@@ -487,15 +487,16 @@ def test_times_that_the_host_keeps(low, high, setup, hold, lead, trail, rest):
 
 
 @says(A, "MISO is right from {3} clocks after SCK fell, plus the way there and back through the pads (up to {20} ns), until {2} clocks after SCK fell again.",
-      "So at clk/{8} the host takes MISO when SCK falls again. Taking it when SCK rises needs clk/{10} or slower, and clk/{12} with a PIO of the RP2350, "
-      "which sees its inputs {2} of its clocks late.")
-def test_when_the_host_takes_miso(late, pads, after, falls, rises, pio, sync):
+      "So at clk/{8} the host takes MISO when SCK falls again. To take it when SCK rises, use clk/{12}, also with a PIO of the RP2350, which sees its inputs {2} of its clocks late. "
+      "A host without such a delay reads right at clk/{10}, too, but only while the pads take no longer than {28} ns.")
+def test_when_the_host_takes_miso(late, pads, after, falls, pio, sync, rises, room):
     assert pads == talk.PADS
     period = 20 * talk.T
     right = lambda period, look, delay=pads: talk.table(period, look, delay=delay)[1] == 12     # reading, at 12 phases of the chip's clock
     first, last = late * talk.T + pads, period + after * talk.T
     assert right(period, first) and right(period, last, talk.APART) and right(period, last)     # slow pads keep it longer
     assert not right(period, first - talk.T / 4) and not right(period, last + talk.T / 2, talk.APART)
+    assert right(rises * talk.T, rises * talk.T / 2, room) and not right(rises * talk.T, rises * talk.T / 2, room + 8)
     assert right(falls * talk.T, falls * talk.T) and right(rises * talk.T, rises * talk.T / 2) and not right(falls * talk.T, falls * talk.T / 2)
     tick = talk.T / 2                                                                   # RP2350 at 120 MHz, the chip at 60
     assert right(pio * talk.T, pio * talk.T / 2 - sync * tick) and not right(rises * talk.T, rises * talk.T / 2 - sync * tick)

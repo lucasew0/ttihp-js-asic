@@ -358,7 +358,6 @@ module braavos_bit_engine (
   reg [4:0]  eff_cnt, new_cnt;
   reg [7:0]  ld_val;
   integer    k;
-  integer    ri;
 
   wire flags_w = csr_we && (csr_addr == 5'd14);
   // the edge that restarts the tick came in the first half of its clock
@@ -633,89 +632,110 @@ module braavos_bit_engine (
   wire do_start   = g_start || (csr_ctrl_w && (csr_wdata[1] || (csr_wdata[0] && !run)));
   wire do_stop    = g_stop  || (csr_ctrl_w && !csr_wdata[0]);
 
-  always @(posedge clk) begin
-    if (rst) begin
-      run <= 1'b0; halt_s <= 1'b1;
-      cfg_start <= 6'd0; cfg_wrap_top <= 6'd63; cfg_wrap_bot <= 6'd0;
-      cfg_div_int <= 16'd1; cfg_div_frac <= 8'd0; cfg_half <= 1'b0; cfg_late <= 4'd0; cfg_hin <= 1'b0;
-      cfg_shift <= 12'd0; cfg_code <= 14'd0; cfg_lane <= 16'd0;
-      cfg_in0 <= 5'd0; cfg_in1 <= 5'd0; cfg_in2 <= 5'd0; cfg_in3 <= 5'd0;
-      cfg_ss <= 4'd0;
-      for (ri = 0; ri < 4; ri = ri + 1) begin
-        rf_mask[ri] <= 8'd0; rf_match[ri] <= 8'd0; rf_ctl[ri] <= 8'd0;
+  // Clocks only where something changes. Every register below keeps its value unless its enable is 1, and is
+  // written with the reset inside the enable, so that synthesis can put a clock gate in front of the group.
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd1)) cfg_start <= rst ? 6'd0 : csr_wdata[5:0];
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd2)) begin
+    cfg_wrap_top <= rst ? 6'd63 : csr_wdata[5:0];
+    cfg_wrap_bot <= rst ? 6'd0  : csr_wdata[13:8];
+  end
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd3)) cfg_div_int  <= rst ? 16'd1 : csr_wdata;
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd4)) begin
+    cfg_div_frac <= rst ? 8'd0 : csr_wdata[7:0];
+    cfg_half     <= rst ? 1'b0 : csr_wdata[8];
+    cfg_late     <= rst ? 4'd0 : csr_wdata[12:9];
+    cfg_hin      <= rst ? 1'b0 : csr_wdata[13];
+  end
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd5)) cfg_shift    <= rst ? 12'd0 : csr_wdata[11:0];
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd6) || issue) begin
+    // the two stuffing bits change by program too
+    if (rst)                              cfg_code <= 14'd0;
+    else if (csr_we && csr_addr == 5'd6)  cfg_code <= csr_wdata[13:0];
+    else                                  cfg_code[9:8] <= {stuff_en_rx_n, stuff_en_tx_n};
+  end
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd7)) cfg_lane <= rst ? 16'd0 : csr_wdata;
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd8)) begin
+    cfg_in0 <= rst ? 5'd0 : csr_wdata[4:0];
+    cfg_in1 <= rst ? 5'd0 : csr_wdata[12:8];
+  end
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd9)) begin
+    cfg_in2 <= rst ? 5'd0 : csr_wdata[4:0];
+    cfg_in3 <= rst ? 5'd0 : csr_wdata[12:8];
+  end
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 5'd10)) cfg_ss <= rst ? 4'd0 : csr_wdata[3:0];
+  genvar gr;
+  generate
+    for (gr = 0; gr < 4; gr = gr + 1) begin : g_rf
+      wire w = csr_we && csr_addr[4:1] == {2'b10, gr[1:0]};
+      always @(posedge clk) if (rst || (w && !csr_addr[0])) begin
+        rf_mask[gr]  <= rst ? 8'd0 : csr_wdata[15:8];
+        rf_match[gr] <= rst ? 8'd0 : csr_wdata[7:0];
       end
+      always @(posedge clk) if (rst || (w && csr_addr[0])) rf_ctl[gr] <= rst ? 8'd0 : csr_wdata[7:0];
+    end
+  endgenerate
+
+  always @(posedge clk) begin
+    lane_d <= rst ? 4'd0 : lin;
+    halt_s <= rst ? 1'b1 : do_start ? 1'b0 : do_stop ? 1'b1 : ~run_n;     // every clock, so that it heals like run
+  end
+
+  // shift registers and counters X, Y: only an instruction changes them
+  always @(posedge clk) if (rst || issue) begin
+    x_reg <= rst ? 8'd0 : x_n;    y_reg <= rst ? 8'd0 : y_n;
+    tsr   <= rst ? 16'd0 : tsr_n; rsr   <= rst ? 16'd0 : rsr_n;
+  end
+
+  // the divider rests at 1 while the engine is stopped
+  always @(posedge clk) if (rst || run || do_start || div_cnt != 16'd1 || frac_acc != 8'd0) begin
+    if (rst || !run || do_start) begin
+      div_cnt <= 16'd1; frac_acc <= 8'd0;
+    end else if (cfg_hin && (resync || dpll_edge)) begin
+      {div_cnt, frac_acc} <= !hin_first ? edge2_f : (tick && !resync && frac_acc[7]) ? edge3_f : edge1_f;
+    end else if (resync || dpll_edge) begin
+      div_cnt <= (tick && !resync) ? late_i : half_i; frac_acc <= 8'd0;
+    end else if (tick) begin
+      div_cnt <= div_i + {15'd0, frac_sum[8]};
+      frac_acc <= frac_sum[7:0];
+    end else begin
+      div_cnt <= div_cnt - 16'd1;
+    end
+  end
+
+  // everything else: an instruction, a tick, the host or a start and stop
+  wire live = rst || tick || issue || g_start || g_stop
+              || (csr_we && (csr_addr == 5'd0 || csr_addr == 5'd14 || csr_addr == 5'd15));
+  always @(posedge clk) if (live) begin
+    if (rst) begin
+      run <= 1'b0;
       pc <= 6'd0; dly_cnt <= 5'd0; phase <= 1'b0; m_bit <= 1'b0; m_stuff <= 1'b0; man_s0 <= 1'b0;
-      x_reg <= 8'd0; y_reg <= 8'd0; tsr <= 16'd0; rsr <= 16'd0; tx_cnt <= 5'd0; rx_cnt <= 5'd0;
+      tx_cnt <= 5'd0; rx_cnt <= 5'd0;
       tx_gap <= 5'd0; rx_gap <= 5'd0; tx_wait <= 5'd0; rx_wait <= 5'd0;
       tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       lane_val <= 4'hF; tx_run <= 4'd0; rx_run <= 4'd0; tx_last <= 1'b0; rx_last <= 1'b0; rx_prev <= 1'b1;
       rflx_hit <= 1'b0; rflx_val <= 1'b1; coll <= 1'b0; err <= 1'b0; irq_f <= 1'b0; doorbell <= 1'b0;
       starved <= 1'b0; late <= 1'b0; sum_bad <= 1'b0;
-      div_cnt <= 16'd1; frac_acc <= 8'd0; lane_d <= 4'd0;
     end else begin
-      lane_d <= lin;
-
       // ---------------- execution state
       pc <= pc_n; dly_cnt <= dly_n; phase <= phase_n; m_bit <= m_bit_n; m_stuff <= m_stuff_n;
-      man_s0 <= man_s0_n; x_reg <= x_n; y_reg <= y_n; tsr <= tsr_n; rsr <= rsr_n;
+      man_s0 <= man_s0_n;
       tx_cnt <= tx_cnt_n; rx_cnt <= rx_cnt_n; lane_val <= lane_d_n;
       tx_run <= tx_run_n; rx_run <= rx_run_n; tx_last <= tx_last_n; rx_last <= rx_last_n;
       tx_gap <= tx_gap_n; rx_gap <= rx_gap_n; tx_wait <= tx_wait_n; rx_wait <= rx_wait_n;
       tx_seen <= tx_seen_n; rx_seen <= rx_seen_n; tx_timed <= tx_timed_n; rx_timed <= rx_timed_n;
       rx_prev <= rx_prev_n; rflx_hit <= rflx_hit_n; rflx_val <= rflx_val_n; coll <= coll_n;
-      err <= err_n; irq_f <= irq_n; run <= run_n; halt_s <= ~run_n; starved <= starved_n; late <= late_n; sum_bad <= sum_bad_n;
-      cfg_code[8] <= stuff_en_tx_n; cfg_code[9] <= stuff_en_rx_n;
-
-      // ---------------- divider
-      if (!run) begin
-        div_cnt <= 16'd1; frac_acc <= 8'd0;
-      end else if (cfg_hin && (resync || dpll_edge)) begin
-        {div_cnt, frac_acc} <= !hin_first ? edge2_f : (tick && !resync && frac_acc[7]) ? edge3_f : edge1_f;
-      end else if (resync || dpll_edge) begin
-        div_cnt <= (tick && !resync) ? late_i : half_i; frac_acc <= 8'd0;
-      end else if (tick) begin
-        div_cnt <= div_i + {15'd0, frac_sum[8]};
-        frac_acc <= frac_sum[7:0];
-      end else begin
-        div_cnt <= div_cnt - 16'd1;
-      end
+      err <= err_n; irq_f <= irq_n; run <= run_n; starved <= starved_n; late <= late_n; sum_bad <= sum_bad_n;
 
       // ---------------- start / stop (override execution)
       if (do_start) begin
-        run <= 1'b1; halt_s <= 1'b0; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
-        div_cnt <= 16'd1; frac_acc <= 8'd0;
+        run <= 1'b1; pc <= cfg_start; dly_cnt <= 5'd0; phase <= 1'b0; starved <= 1'b0;
         tx_cnt <= 5'd0; rx_cnt <= 5'd0; tx_run <= 4'd0; rx_run <= 4'd0;
         tx_seen <= 1'b0; rx_seen <= 1'b0; tx_timed <= 1'b0; rx_timed <= 1'b0;
       end else if (do_stop) begin
-        run <= 1'b0; halt_s <= 1'b1;
+        run <= 1'b0;
       end
 
-      // ---------------- CSR writes
-      if (csr_we) begin
-        case (csr_addr)
-          5'd1:  cfg_start <= csr_wdata[5:0];
-          5'd2:  begin cfg_wrap_top <= csr_wdata[5:0]; cfg_wrap_bot <= csr_wdata[13:8]; end
-          5'd3:  cfg_div_int <= csr_wdata;
-          5'd4:  begin cfg_div_frac <= csr_wdata[7:0]; cfg_half <= csr_wdata[8]; cfg_late <= csr_wdata[12:9]; cfg_hin <= csr_wdata[13]; end
-          5'd5:  cfg_shift <= csr_wdata[11:0];
-          5'd6:  cfg_code <= csr_wdata[13:0];
-          5'd7:  cfg_lane <= csr_wdata;
-          5'd8:  begin cfg_in0 <= csr_wdata[4:0]; cfg_in1 <= csr_wdata[12:8]; end
-          5'd9:  begin cfg_in2 <= csr_wdata[4:0]; cfg_in3 <= csr_wdata[12:8]; end
-          5'd10: cfg_ss <= csr_wdata[3:0];
-          5'd15: lane_val <= csr_wdata[3:0];
-          default: begin
-            if (csr_addr[4] && !csr_addr[3]) begin
-              if (!csr_addr[0]) begin
-                rf_mask[csr_addr[2:1]]  <= csr_wdata[15:8];
-                rf_match[csr_addr[2:1]] <= csr_wdata[7:0];
-              end else begin
-                rf_ctl[csr_addr[2:1]] <= csr_wdata[7:0];
-              end
-            end
-          end
-        endcase
-      end
+      if (csr_we && csr_addr == 5'd15) lane_val <= csr_wdata[3:0];
       if (flags_w) begin
         if (csr_wdata[8]) doorbell <= 1'b1;
         if (csr_wdata[9]) doorbell <= 1'b0;

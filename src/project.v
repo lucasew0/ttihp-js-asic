@@ -382,11 +382,23 @@ module tt_um_lucasew0_braavos (
       grd_on[gi] <= grd_n[gi];
       grd_go[gi] <= grd[gi][6] & grd[gi][8] & (src_vec_g[grd[gi][4:0]] == grd[gi][5]) & ~grd_on[gi] & e_running[gi];
       if (csr_we && ca == {6'b101101, gi[1:0]}) begin
-        grd[gi] <= b_wdata[8:0]; grd_l[gi] <= b_wdata[15:12]; grd_on[gi] <= 1'b0;
+        grd_on[gi] <= 1'b0;
       end
-      if (rst) begin grd[gi] <= 9'd0; grd_l[gi] <= 4'd0; grd_on[gi] <= 1'b0; end
+      if (rst) grd_on[gi] <= 1'b0;
     end
   end
+  // clocks only where something changes, see braavos_bit_engine.v
+  genvar gw;
+  generate
+    for (gw = 0; gw < 4; gw = gw + 1) begin : g_grd
+      always @(posedge clk) if (rst || (csr_we && ca == {6'b101101, gw[1:0]})) begin
+        grd[gw] <= rst ? 9'd0 : b_wdata[8:0]; grd_l[gw] <= rst ? 4'd0 : b_wdata[15:12];
+      end
+    end
+    for (gw = 0; gw < 14; gw = gw + 1) begin : g_sel
+      always @(posedge clk) if (rst || (csr_we && ca == 8'h82 + gw)) pinsel[gw] <= rst ? 5'd0 : b_wdata[4:0];
+    end
+  endgenerate
 
   // ------------------------------------------------------------------
   // Mailbox: host <-> byte-engine
@@ -409,13 +421,11 @@ module tt_um_lucasew0_braavos (
   // Global CSRs
   // ------------------------------------------------------------------
   reg [15:0] timer;
-  integer    pi;
   always @(posedge clk) begin
     g_start <= 4'd0;
     g_stop  <= 4'd0;
     be_rst_req <= 1'b0;
     if (rst) begin
-      for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
       be_run   <= 1'b0;
       be_fast  <= 1'b0;
       host_irq <= 1'b0;
@@ -433,7 +443,6 @@ module tt_um_lucasew0_braavos (
           if (b_wdata[11]) be_fast <= 1'b1;
           if (b_wdata[12]) be_fast <= 1'b0;
         end
-        if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
         if (ca == 8'hB2) host_irq <= b_wdata[0];
         if (ca == 8'hB8) timer <= b_wdata;
       end

@@ -82,10 +82,15 @@ module braavos_crc #(parameter SEARCH = 1) (
   wire       search   = (SEARCH != 0) & cfg[11] & (left != 14'd0) & (crc != init);
   wire [31:0] crc_next = step(crc, poly, mask, wm1, reflect, tap_v ? (tap_sum ? top : tap_bit) : feed_bit & ~search);
 
-  always @(posedge clk) begin
+  // clocks only where something changes, see braavos_bit_engine.v
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 3'd0)) cfg <= rst ? 13'd0 : {csr_wdata[12:11] & {1'b1, (SEARCH != 0)}, csr_wdata[10:0]};
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 3'd1)) poly[15:0]  <= rst ? 16'd0 : csr_wdata;
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 3'd2)) poly[31:16] <= rst ? 16'd0 : csr_wdata;
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 3'd3)) init[15:0]  <= rst ? 16'd0 : csr_wdata;
+  always @(posedge clk) if (rst || (csr_we && csr_addr == 3'd4)) init[31:16] <= rst ? 16'd0 : csr_wdata;
+  always @(posedge clk) if (rst || tap_ini || tap_v || feed_go || search || csr_we) begin
     if (rst) begin
-      cfg <= 13'd0; left <= 14'd0; poly <= 32'd0; init <= 32'd0; crc <= 32'd0;
-      feed_sr <= 8'd0; feed_cnt <= 4'd0;
+      left <= 14'd0; crc <= 32'd0; feed_sr <= 8'd0; feed_cnt <= 4'd0;
     end else begin
       if (tap_ini)                crc <= init & mask;
       else if (tap_v || feed_go || search) crc <= crc_next;
@@ -96,15 +101,11 @@ module braavos_crc #(parameter SEARCH = 1) (
       end
       if (csr_we) begin
         case (csr_addr)
-          3'd0: cfg <= {csr_wdata[12:11] & {1'b1, (SEARCH != 0)}, csr_wdata[10:0]};
-          3'd1: poly[15:0]  <= csr_wdata;
-          3'd2: poly[31:16] <= csr_wdata;
-          3'd3: init[15:0]  <= csr_wdata;
-          3'd4: init[31:16] <= csr_wdata;
           3'd5: begin crc[15:0] <= csr_wdata; left <= 14'd0; end      // ends an old search
           3'd6: crc[31:16]  <= csr_wdata;
-          default: if ((SEARCH != 0) & cfg[11]) left <= csr_wdata[13:0];
-                   else begin feed_sr <= csr_wdata[7:0]; feed_cnt <= 4'd8; end
+          3'd7: if ((SEARCH != 0) & cfg[11]) left <= csr_wdata[13:0];
+                else begin feed_sr <= csr_wdata[7:0]; feed_cnt <= 4'd8; end
+          default: ;
         endcase
       end
     end

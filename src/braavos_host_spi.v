@@ -42,16 +42,18 @@ module braavos_host_spi (
 
   assign miso = sr_out[7];
 
-  always @(posedge clk) begin
+  // Clocks only where something changes, see braavos_bit_engine.v
+  always @(posedge clk) sck_d <= rst ? 1'b0 : sck;
+  always @(posedge clk) if (rst || bus_rvalid) rbuf <= rst ? 16'd0 : bus_rdata;
+  wire live = rst || bus_req || (csn ? (bit_cnt != 3'd0 || bidx != 4'd0 || sr_out != 8'd0) : (rise || fall));
+  always @(posedge clk) if (live) begin
     if (rst) begin
-      sck_d <= 1'b0; bit_cnt <= 3'd0; sr_in <= 8'd0; sr_out <= 8'd0; cmd <= 8'd0;
-      hi_byte <= 8'd0; bidx <= 4'd0; addr <= 16'd0; rbuf <= 16'd0; cur <= 16'd0;
+      bit_cnt <= 3'd0; sr_in <= 8'd0; sr_out <= 8'd0; cmd <= 8'd0;
+      hi_byte <= 8'd0; bidx <= 4'd0; addr <= 16'd0; cur <= 16'd0;
       bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
       bus_spec <= 1'b0;
     end else begin
-      sck_d   <= sck;
       bus_req <= 1'b0;
-      if (bus_rvalid) rbuf <= bus_rdata;
 
       if (csn) begin
         bit_cnt <= 3'd0;

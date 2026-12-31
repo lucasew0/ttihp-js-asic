@@ -132,73 +132,80 @@ module braavos_feeder #(parameter CH = 4) (
   wire       moved = (state == S_WRITE) & move;
   wire       ours  = ({1'b0, csr_addr[3:2]} < CH);
 
-  integer i;
+  wire       csr_c = csr_we && ours && csr_addr[1:0] == 2'd0;      // a write to CTRL
+  wire       csr_g = csr_c && csr_wdata[7];                        // that starts: a stop leaves the rest alone, a word may still be on its way
+
   always @(posedge clk) begin
     if (rst) begin
-      state <= S_PICK; ch <= 2'd0; hold <= 16'd0;
-      run <= {CH{1'b0}}; fin <= {CH{1'b0}}; endless <= {CH{1'b0}}; dir <= {CH{1'b0}}; look <= {CH{1'b0}}; keeps <= 2'd0; kept0 <= 9'd0; kept1 <= 9'd0;
+      state <= S_PICK; ch <= 2'd0;
+      run <= {CH{1'b0}}; fin <= {CH{1'b0}};
       tkeep <= 4'd0; rkeep <= 4'd0; tundo <= 4'd0; rundo <= 4'd0;
       ask1 <= 1'b0; ask2 <= 1'b0; to1 <= 2'd0; to2 <= 2'd0; step1 <= 1'b0; rest1 <= 2'd0;
-      for (i = 0; i < CH; i = i + 1) begin
-        eng[i] <= 2'd0; ring[i] <= 3'd0; addr[i] <= 9'd0; left[i] <= 9'd0; to[i] <= 2'd0;
-      end
     end else begin
       case (state)
         S_PICK:  if (want[pick]) begin ch <= pick; state <= S_READ; end
         S_READ:  if (move) state <= S_DATA; else if (queue & ~ready) state <= S_PICK;
-        S_DATA:  if (bus_rvalid & ~ask2) begin hold <= bus_rdata; state <= S_WRITE; end
+        S_DATA:  if (bus_rvalid & ~ask2) state <= S_WRITE;
         default: if (move | (queue & ~ready)) state <= S_PICK;   // someone else filled the queue: read the word again later
       endcase
-      if (moved) begin
-        addr[ch] <= after(addr[ch], ring[ch]);
-        if (!endless[ch]) begin
-          left[ch] <= left[ch] - 9'd1;
-          if (left[ch] == 9'd1) begin run[ch] <= 1'b0; fin[ch] <= ~(run[ch ^ 2'd1] & look[ch ^ 2'd1]); end
-        end
-      end
+      if (moved && !endless[ch] && left[ch] == 9'd1) begin run[ch] <= 1'b0; fin[ch] <= ~(run[ch ^ 2'd1] & look[ch ^ 2'd1]); end
       tkeep <= tx_keep; rkeep <= rx_keep; tundo <= tx_undo; rundo <= rx_undo;
       if (dropped) state <= S_PICK;
       ask1 <= ask; to1 <= to[q];
       ask2 <= ask1; to2 <= to1;
       step1 <= ask & more; rest1 <= rest;
-      if (step1) addr[rest1] <= after(addr[rest1], ring[rest1]);     // a clock later, to keep the path from the RX queue short
-      if (on0 & tkeep[eng[0]]) kept0 <= (addr[0] & ~rim0) | (mark0 & rim0);
-      if (on1 & rkeep[eng[1]]) kept1 <= (addr[1] & ~rim1) | (mark1 & rim1);
-      if (undo[0]) begin
-        addr[0] <= kept0; run[0] <= 1'b1; fin[0] <= 1'b0;
-        if (!endless[0]) left[0] <= left[0] + again;
-      end
-      if (undo[1]) addr[1] <= kept1;
+      if (undo[0]) begin run[0] <= 1'b1; fin[0] <= 1'b0; end
       if (ask) begin                             // the old answer ends here, wherever it is
         if (((state == S_PICK) ? pick : ch) == rest) state <= S_PICK;
         run[rest] <= more;
-        if (more) begin
-          eng[rest] <= to[q]; dir[rest] <= 1'b0; endless[rest] <= endless[q]; ring[rest] <= ring[q];
-          addr[rest] <= place; left[rest] <= left[q] - 9'd1;
-        end
       end
-      if (csr_we && ours) begin
-        case (csr_addr[1:0])
-          2'd0: begin
-            run[csr_addr[3:2]] <= csr_wdata[7];
-            fin[csr_addr[3:2]] <= 1'b0;
-            if (csr_wdata[7]) begin              // a stop leaves the rest alone: a word may still be on its way
-              eng[csr_addr[3:2]]     <= csr_wdata[1:0];
-              dir[csr_addr[3:2]]     <= csr_wdata[2];
-              endless[csr_addr[3:2]] <= csr_wdata[3];
-              ring[csr_addr[3:2]]    <= csr_wdata[6:4];
-              look[csr_addr[3:2]]    <= csr_wdata[10];
-              to[csr_addr[3:2]]      <= csr_wdata[12:11];
-              if (!csr_addr[3]) keeps[csr_addr[2]] <= csr_wdata[13];
-            end
-          end
-          2'd1: begin addr[csr_addr[3:2]] <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd0) kept0 <= csr_wdata[8:0]; if (csr_addr[3:2] == 2'd1) kept1 <= csr_wdata[8:0]; end
-          2'd2: left[csr_addr[3:2]] <= csr_wdata[8:0];
-          default: ;
-        endcase
-      end
+      if (csr_c) begin run[csr_addr[3:2]] <= csr_wdata[7]; fin[csr_addr[3:2]] <= 1'b0; end
     end
   end
+
+  // Clocks only where something changes, see braavos_bit_engine.v
+  always @(posedge clk) if (rst || (state == S_DATA && bus_rvalid && !ask2)) hold <= rst ? 16'd0 : bus_rdata;
+  wire k0 = csr_we && ours && csr_addr == 4'b0001, k1 = csr_we && ours && csr_addr == 4'b0101;
+  wire keep0 = on0 & tkeep[eng[0]], keep1 = on1 & rkeep[eng[1]];
+  always @(posedge clk) if (rst || k0 || keep0) kept0 <= rst ? 9'd0 : k0 ? csr_wdata[8:0] : (addr[0] & ~rim0) | (mark0 & rim0);
+  always @(posedge clk) if (rst || k1 || keep1) kept1 <= rst ? 9'd0 : k1 ? csr_wdata[8:0] : (addr[1] & ~rim1) | (mark1 & rim1);
+  always @(posedge clk) if (rst || (csr_g && !csr_addr[3])) begin
+    if (rst) keeps <= 2'd0; else keeps[csr_addr[2]] <= csr_wdata[13];
+  end
+  genvar gc;
+  generate
+    for (gc = 0; gc < CH; gc = gc + 1) begin : g_ch
+      wire me    = csr_addr[3:2] == gc[1:0];
+      wire mine  = csr_we && ours && me;
+      wire past  = moved && ch == gc[1:0];
+      wire step  = step1 && rest1 == gc[1:0];     // a clock later, to keep the path from the RX queue short
+      wire next  = ask && more && rest == gc[1:0];
+      wire back  = gc < 2 && undo[gc % 2];
+      always @(posedge clk) if (rst || past || step || back || next || (mine && csr_addr[1:0] == 2'd1))
+        if (rst)                                    addr[gc] <= 9'd0;
+        else if (mine && csr_addr[1:0] == 2'd1)     addr[gc] <= csr_wdata[8:0];
+        else if (next)                              addr[gc] <= place;
+        else if (back)                              addr[gc] <= gc == 0 ? kept0 : kept1;
+        else                                        addr[gc] <= after(addr[gc], ring[gc]);
+      wire more_left = gc == 0 && undo[0] && !endless[0];
+      always @(posedge clk) if (rst || (past && !endless[gc]) || more_left || next || (mine && csr_addr[1:0] == 2'd2))
+        if (rst)                                    left[gc] <= 9'd0;
+        else if (mine && csr_addr[1:0] == 2'd2)     left[gc] <= csr_wdata[8:0];
+        else if (next)                              left[gc] <= left[q] - 9'd1;
+        else if (more_left)                         left[gc] <= left[gc] + again;
+        else                                        left[gc] <= left[gc] - 9'd1;
+      always @(posedge clk) if (rst || next || (csr_g && me)) begin
+        eng[gc]     <= rst ? 2'd0 : csr_g && me ? csr_wdata[1:0] : to[q];
+        dir[gc]     <= rst ? 1'b0 : csr_g && me & csr_wdata[2];
+        endless[gc] <= rst ? 1'b0 : csr_g && me ? csr_wdata[3]   : endless[q];
+        ring[gc]    <= rst ? 3'd0 : csr_g && me ? csr_wdata[6:4] : ring[q];
+      end
+      always @(posedge clk) if (rst || (csr_g && me)) begin
+        look[gc] <= rst ? 1'b0 : csr_wdata[10];
+        to[gc]   <= rst ? 2'd0 : csr_wdata[12:11];
+      end
+    end
+  endgenerate
 
   wire [1:0] cr = csr_addr[3:2];
   always @* begin

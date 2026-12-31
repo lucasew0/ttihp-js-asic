@@ -136,45 +136,53 @@ module braavos_byte_engine #(
   // slow: nothing in the queue, on its way or on the bus, so the last instruction is over and done with
   wire       quiet   = (have == 2'd0) & ~f1 & ~f2 & ~loading & ~(bus_req & bus_gnt) & ~(bus_req & data);
 
-  integer i;
+  // Clocks only where something changes, see braavos_bit_engine.v
+  always @(posedge clk) if (rst || go) pc <= rst ? 9'd0 : pc_n;
+  always @(posedge clk) if (rst || (go && mem_op)) begin
+    bus_wdata <= rst ? 16'd0 : vd; ld_rd <= rst ? 3'd0 : rd;
+  end
+  always @(posedge clk) if (rst || (go && mem_op) || !(bus_req && data && !bus_gnt))
+    bus_addr <= rst ? 16'd0 : !(go && mem_op) ? {7'd0, pc_n + {6'd0, ahead}} : op[1] ? {8'h80, i8} : vs + s6;
+  genvar gq, gx;
+  generate
+    for (gq = 0; gq < DEPTH; gq = gq + 1) begin : g_q
+      wire here = f2 && slot == gq[1:0];
+      always @(posedge clk) if (rst || here || (go && gq < DEPTH - 1)) q[gq] <= rst ? 16'd0 : here ? bus_rdata : q[(gq + 1) % DEPTH];
+    end
+    for (gx = 1; gx < 8; gx = gx + 1) begin : g_r
+      wire back = d2 && ld_rd == gx[2:0];
+      always @(posedge clk) if (rst || back || (go && wr_en && rd == gx[2:0])) r[gx] <= rst ? 16'd0 : back ? bus_rdata : wr_val;
+    end
+  endgenerate
   always @(posedge clk) begin
     if (rst) begin
-      pc <= 9'd0; have <= 2'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
-      fz <= 1'b0; fc <= 1'b0; fn <= 1'b0; ld_rd <= 3'd0;
-      bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
+      have <= 2'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
+      fz <= 1'b0; fc <= 1'b0; fn <= 1'b0;
+      bus_req <= 1'b0; bus_we <= 1'b0;
       halted <= 1'b0; slept <= 1'b0;
-      for (i = 0; i < DEPTH; i = i + 1) q[i] <= 16'd0;
-      for (i = 1; i < 8; i = i + 1) r[i] <= 16'd0;
     end else begin
       halted <= 1'b0;
 
       slept <= (have != 2'd0) & (op == 4'd11) & ~go;
 
       // queue
-      pc   <= pc_n;
       have <= have_n;
       f1   <= fetched & ~flush;
       f2   <= f1 & ~flush;
       d1   <= granted & data & ~bus_we;
       d2   <= d1;
-      for (i = 0; i < DEPTH; i = i + 1)
-        if (f2 && slot == i[1:0]) q[i] <= bus_rdata;
-        else if (go && i < DEPTH - 1) q[i] <= q[(i + 1) % DEPTH];
 
       // bus: the program's own access first, then the next fetch
       if (go && mem_op) begin
         bus_req <= 1'b1; bus_we <= op[0]; data <= 1'b1;
-        bus_addr <= op[1] ? {8'h80, i8} : vs + s6;
-        bus_wdata <= vd; ld_rd <= rd; loading <= ~op[0];
+        loading <= ~op[0];
       end else if (!(bus_req && data && !bus_gnt)) begin
         bus_req <= on & (fast ? ahead < DEPTH : quiet);
         bus_we <= 1'b0; data <= 1'b0;
-        bus_addr <= {7'd0, pc_n + {6'd0, ahead}};
       end
 
       // run one instruction
       if (go) begin
-        if (wr_en && rd != 3'd0) r[rd] <= wr_val;
         if (set_flags) begin
           fz <= (alu[15:0] == 16'd0);
           fn <= alu[15];
@@ -183,7 +191,6 @@ module braavos_byte_engine #(
         if (op == 4'd15 && ir[0]) halted <= 1'b1;
       end
       if (d2) begin
-        if (ld_rd != 3'd0) r[ld_rd] <= bus_rdata;
         fz <= (bus_rdata == 16'd0);
         fn <= bus_rdata[15];
         loading <= 1'b0;

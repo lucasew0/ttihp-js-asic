@@ -12,7 +12,7 @@ import sys
 
 import z3
 
-from lib.prove import Counterexample, run_jobs, valid
+from lib.prove import Counterexample, Undecided, run_jobs, valid
 from prove.top import MEMORIES, load
 
 p = argparse.ArgumentParser()
@@ -92,7 +92,7 @@ def controls(src, e, channel):
         isolated(src, e, without=channel)
     except Counterexample:
         return 0
-    raise Counterexample(f"still 'isolated' with {channel} allowed: the proof is too weak")
+    raise Undecided(f"still 'isolated' with {channel} allowed: the proof is too weak")
 
 
 if __name__ == "__main__":

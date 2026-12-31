@@ -52,5 +52,5 @@ only."braavos_fifo.v" = ["FIFO"]
 only."braavos_byte_engine.v" = ["byte-engine"]
 only."braavos_crc.v" = ["CRC"]
 only."braavos_host_spi.v" = ["'host port'"]
-failed = '^FAILED|^AssertionError'
+failed = '^FAILED'
 limit = 1500

@@ -204,7 +204,7 @@ def summary(log):
             names = sorted({n for r in rows for n in r["layers"]})
             print(f"{group[:-1]:14} {len(rows)} bugs;", ", ".join(
                 f"{n}: {sum(r['layers'].get(n, [''])[0] == 'killed' for r in rows)}/{sum(n in r['layers'] for r in rows)}" for n in names))
-            slow = sum(r["layers"].get(n, [""])[0] in ("crashed", "time limit") for r in rows for n in names)
+            slow = sum(r["layers"].get(n, [""])[0] in ("crashed", "undecided", "time limit") for r in rows for n in names)
             print(f"               {slow} checks crashed or did not end in time, which does not count as noticing a bug")
 
 

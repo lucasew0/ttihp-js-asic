@@ -56,7 +56,9 @@ assignment) and runs every check on the broken chip. All 1,316 possible breaks o
 | Random tests against the golden model | 934 | 1 |
 | Proofs | 1,235 | 30 |
 
-A break counts as caught only when a check says what is wrong. A check that crashes or does not end in time proves nothing, so
+A break counts as caught only when a check says what is wrong. A proof that fails prints FAILED with values that show a
+difference, or UNDECIDED when the solver gave up or the proof itself is not sound there; only FAILED counts, and all 1,235 have such values.
+A check that crashes or does not end in time proves nothing, so
 those are listed apart. Before each series the unchanged chip goes through exactly the same steps and has to pass.
 
 41 breaks were caught by nothing. Each was looked at by hand, and none makes a difference on the real chip (a default that is always

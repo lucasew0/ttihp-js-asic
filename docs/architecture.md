@@ -169,16 +169,17 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N (LD and IN set Z and N too), multi-cycle: 5 clocks for a
 plain instruction. With fetch ahead on (GCTRL bit 11) a plain instruction takes about 1.3 clocks, a read 4 to 5, a write 2
-and a taken branch about 5. Two writes to a CRC unit's FEED can then come closer together than the 8 clocks that a byte
-needs, so wait or read its busy bit. An instruction that the host or the feeder overwrites while it
+and a taken branch 4 to 5. A CRC unit needs 8 clocks for a byte. Two writes to its FEED must not come closer together, or the
+checksum is wrong: put at least one plain instruction between them, with fetch ahead on at least five, or read its busy bit. An instruction that the host or the feeder overwrites while it
 waits to run is read again. Code and data share one
 `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
 
 The feeder (`src/braavos_feeder.v`, CSR 0xC0) moves words between the SRAM and the engines' queues on its own: four channels, each
 with an engine, a direction, an address and a count, or an endless ring. A word takes 5 clocks. It uses the bus only when neither the host nor the
-byte-engine wants it, so it never delays them. With fetch ahead on, a long row of writes to memory takes nearly every
-clock of the bus (98 % measured) and the feeder then moves one word in 100 clocks instead of one in 5 or 6. Any other mix of instructions leaves it a word in
-14 clocks or better, enough for one lane at a bit a clock. So put something else, or a `waitev`, between long rows of writes while the feeder has to keep up. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
+byte-engine wants it, so it never delays them. With fetch ahead on, a long row of writes (ST or OUT) takes every
+clock of the bus, and the feeder stands still until the row ends. The same happens with a single plain instruction after each write. With two
+plain instructions, a read or a taken branch for each write the feeder gets a word through in 15 clocks or better, enough for one lane at a bit a clock.
+So put something else, or a `waitev`, between the writes while the feeder has to keep up. A finished channel raises the byte-engine's IRQ event. All channels are off after reset.
 
 A channel can also **look things up**: a word that its engine receives is an address, and the word of memory at that place is in a TX queue
 3 clocks later, without the byte-engine. That is enough for a device with registers whose answer begins half a clock after the address, for a

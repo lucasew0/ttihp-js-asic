@@ -18,7 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { chip: margin, run: 52809931057 }    # 26efc2d, combined-undo-twins-margin-calm
+          - { chip: clock-gates, run: 52981182823 }    # ac12c63, combined-trials-clock-gates
+          - { chip: asleep, run: 52981172816 }         # 6810235, combined-trials-asleep
+          - { chip: alone, run: 52982505236 }          # d7f0b2f, combined-trials-alone
+    name: timing ${{ matrix.chip }}
     steps:
       - uses: actions/checkout@v7
       - uses: TinyTapeout/ciel-action@v1
@@ -56,17 +59,19 @@ jobs:
         run: cd test && python delays.py ../final ../delays && ls -la ../delays
       - uses: actions/upload-artifact@v7
         with:
-          name: delays
+          name: delays-${{ matrix.chip }}
           path: delays
           retention-days: 7
 
   gates:
     needs: timing
+    name: gates ${{ matrix.chip }} ${{ matrix.clock.corner }} ${{ matrix.clock.high }} ${{ matrix.tests }}
     runs-on: ubuntu-26.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
+        chip: [clock-gates, asleep, alone]
         clock: [{ corner: slow, high: 55 }, { corner: slow, high: 45 }, { corner: fast, high: 55 }]
         tests: [test, test_half, test_half_in, test_parts]
     steps:
@@ -76,7 +81,7 @@ jobs:
           python-version: '3.11'
       - uses: actions/download-artifact@v8
         with:
-          name: delays
+          name: delays-${{ matrix.chip }}
           path: delays
       - name: Install Icarus 13 and cocotb
         run: |
@@ -91,3 +96,95 @@ jobs:
           echo "SDF messages: $(grep -c 'SDF ERROR\|SDF WARNING' run.log || true)"; grep -m 20 'SDF ERROR' run.log || true
           grep -v 'SDF WARNING' run.log | tail -n 150
           python -m cocotb_tools.check_results results.xml
+
+  # What the finished chip draws while it runs one test, wires as extracted, 1.2 V and 25 degrees
+  power:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: margin, run: 52809931057 }
+          - { chip: clock-gates, run: 52981182823 }
+          - { chip: asleep, run: 52981172816 }
+    name: power ${{ matrix.chip }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: logs
+      - name: Keep only what is needed
+        run: |
+          F=$(dirname "$(find logs -type d -path '*wokwi/final/sdf')")
+          mkdir -p final && cp -r "$F"/nl "$F"/sdc "$F"/spef final/ && rm -rf logs
+      - name: Install Icarus 13 and cocotb
+        run: |
+          pip install -r test/requirements.txt
+          wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -y && sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+      - name: Power
+        run: |
+          python - <<'P'
+          s = open("test/tb.v").read(); a = '$dumpfile("tb.fst");\n    $dumpvars(0, tb);'
+          assert s.count(a) == 1
+          open("test/tb.v", "w").write(s.replace(a, '$dumpfile("tb.vcd");\n    $dumpvars(2, tb.user_project);'))
+          P
+          cp final/nl/*.nl.v test/gate_level_netlist.v
+          P=$(realpath "$PDK_ROOT/$PDK")
+          for t in test_uart_loopback test_dual_plane_echo; do
+            (cd test && rm -f tb.vcd && make GATES=yes FST= COCOTB_TEST_MODULES=test COCOTB_TEST_FILTER=$t > run.log 2>&1 || true; grep -E "TESTS=.*PASS" run.log || tail -n 40 run.log; ls -la tb.vcd)
+            echo "== $t"
+            docker run --rm -v "$PWD:/w" -v "$P:/pdk:ro" -w /w -e FINAL=/w/final -e PDK_DIR=/pdk ghcr.io/librelane/librelane:3.1.0 sta -exit -no_splash test/power.tcl
+          done
+
+  # Is the finished netlist still the chip of the unchanged source? (verify/samechip of the branch below)
+  same:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: clock-gates, run: 52981182823, commit: dd13eb5 }
+          - { chip: asleep, run: 52981172816, commit: dd13eb5 }
+          - { chip: alone, run: 52982505236, commit: d7f0b2f }
+          - { chip: control, run: 52981172816, commit: '1773146' }    # another source: differences must show, so this one is to fail
+    name: same ${{ matrix.chip }}
+    continue-on-error: ${{ matrix.chip == 'control' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install yowasp-yosys python-sat z3-solver
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: logs
+      - name: Compare
+        run: |
+          mkdir chip tool && git archive ${{ matrix.commit }} src | tar x -C chip
+          git archive ed9be00 verify | tar x -C tool
+          N=$(realpath "$(find logs -path '*wokwi/final/nl/*.nl.v')"); C=$PWD/chip/src
+          cd tool/verify && python samechip/chip.py "$C" "$N"

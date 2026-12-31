@@ -23,8 +23,6 @@ jobs:
           - { name: d55-coef20, set: '{"PL_TARGET_DENSITY_PCT": 55, "PL_WIRE_LENGTH_COEF": 0.2}' }
           - { name: d65-coef25, set: '{"PL_TARGET_DENSITY_PCT": 65, "PL_WIRE_LENGTH_COEF": 0.25}' }
           - { name: d60-coef25, set: '{"PL_TARGET_DENSITY_PCT": 60, "PL_WIRE_LENGTH_COEF": 0.25}' }
-          # the Verilog as it was, only the two settings that ask for clock gates
-          - { name: setting-only-d65-coef20, old: true, set: '{"PL_TARGET_DENSITY_PCT": 65, "PL_WIRE_LENGTH_COEF": 0.2}' }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7

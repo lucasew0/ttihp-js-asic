@@ -1,0 +1,253 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 43ae14e..2060c12 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -190,9 +190,23 @@ Host accesses win arbitration; the byte-engine waits a cycle.
+ CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
+ LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
+ Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
+-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
++select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, fence and watchdog at 0xB6, timer at 0xB8.
+ Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
+ 
++### 7.1 Fence and watchdog
++
++The byte-engine's program and its variables share one memory, so a mistake in a program, a message that
++nobody thought of or a flipped bit can write over the program. A host that has loaded a program can close
++that way: `GUARD` (0xB6) and `GUARD_HIGH` (0xB7) shut the lowest and the highest words of the memory to the
++byte-engine's writes, and with BANK the bit-engines' programs. A refused write does nothing but set
++REFUSED. Reading, fetching and the host are not affected, and the byte-engine can't move the fence.
++
++With DOG the byte-engine starts again at word 0 with cleared registers, as if by the host, when it halts or
++when the timer turns over twice (1.1 to 2.2 ms) without a sign of life: being asleep in a `waitev`, or
++`out r0, 0xB6`. With WAKE only waking up counts, not sleeping. A write to the timer counts as a turn,
++so a program that sets it also has to give signs of life. The bit-engines, the queues and the memory stay as they are:
++a program that is to live through this sets them up itself when it begins.
++
+ ## 8. Area estimate
+ 
+ First Yosys + ABC mapping to the sg13cmos5l typical library (Dec 18): about 441K um2
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..44947cf 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -97,6 +97,13 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | 0x32 | HOST_IRQ | 0x0 | 0 | LEVEL | rw | level of uo[6] |
+ | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
+ |  |  |  | 9 | RUN | ro |  |
++| 0x36 | GUARD | 0x0 | 8:0 | LOW | rw | so many words at the lower end of the memory can't be written by the byte-engine; only the host changes this register |
++|  |  |  | 9 | BANK | rw | nor can the bit-engines' programs |
++|  |  |  | 10 | DOG | rw | watchdog: a byte-engine that halts, or lets the timer turn over twice without a sign of life (asleep in a waitev, or a write to this register), starts again |
++|  |  |  | 11 | WAKE | rw | sleeping is no sign of life, only waking up is |
++|  |  |  | 14 | BARKED | ro | the watchdog has started it again; a write by the host clears it |
++|  |  |  | 15 | REFUSED | ro | a write of the byte-engine was refused; a write by the host clears it |
++| 0x37 | GUARD_HIGH | 0x0 | 8:0 | HIGH | rw | so many words at the upper end of the memory can't be written by the byte-engine; only the host changes it |
+ | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
+ 
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+diff --git a/src/braavos_byte_engine.v b/src/braavos_byte_engine.v
+index ef88bce..648f059 100644
+--- a/src/braavos_byte_engine.v
++++ b/src/braavos_byte_engine.v
+@@ -22,6 +22,8 @@ module braavos_byte_engine (
+ 
+     input  wire [7:0]  events,
+     output reg         halted,      // one-cycle pulse when HALT executes
++    output wire        asleep,      // in a WAITEV
++    output wire        woken,       // and on its way out of it
+     output wire [8:0]  pc_o
+ );
+   localparam S_FETCH = 3'd0, S_FWAIT = 3'd1, S_EXEC = 3'd2, S_MEM = 3'd3, S_MWAIT = 3'd4, S_WAITEV = 3'd5;
+@@ -34,7 +36,9 @@ module braavos_byte_engine (
+   reg [2:0]  ld_rd;
+   reg        hlt;           // set by HALT, cleared once run drops
+ 
+-  assign pc_o = pc;
++  assign pc_o   = pc;
++  assign asleep = (state == S_WAITEV);
++  assign woken  = asleep & ((events & ir[7:0]) != 8'd0);
+ 
+   wire [3:0] op  = ir[15:12];
+   wire [2:0] rd  = ir[11:9];
+diff --git a/src/project.v b/src/project.v
+index 75a5069..0cd5c8f 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -60,14 +60,14 @@ module tt_um_lucasew0_braavos (
+   wire        be_gnt = be_req & ~h_req;           // host wins
+   wire [7:0]  be_events;
+   reg         be_run, be_rst_req;
+-  wire        be_halted;
++  wire        be_halted, be_asleep, be_woken;
+   wire [8:0]  be_pc;
+ 
+   braavos_byte_engine u_be (
+       .clk(clk), .rst(rst | be_rst_req), .run(be_run),
+       .bus_req(be_req), .bus_we(be_we), .bus_addr(be_addr), .bus_wdata(be_wdata),
+       .bus_gnt(be_gnt), .bus_rvalid(bus_rvalid & rd_by_be2), .bus_rdata(bus_rdata),
+-      .events(be_events), .halted(be_halted), .pc_o(be_pc)
++      .events(be_events), .halted(be_halted), .asleep(be_asleep), .woken(be_woken), .pc_o(be_pc)
+   );
+ 
+   // ------------------------------------------------------------------
+@@ -83,6 +83,12 @@ module tt_um_lucasew0_braavos (
+   wire sel_bank = (b_addr[15:14] == 2'b01);
+   wire sel_csr  = (b_addr[15:14] == 2'b10);
+ 
++  // The fence: the byte-engine can't write the lowest `low` and the highest `high` words of the memory,
++  // and with bank_shut not the bit-engines' programs. Only the host moves it (CSRs 0xB6 and 0xB7).
++  reg  [8:0]  low, high;
++  reg         bank_shut, dog, dog_sleep;
++  wire        shut   = ~h_req & ((sel_sram & ((be_addr[8:0] < low) | (~be_addr[8:0] < high))) | (sel_bank & bank_shut));
++
+   wire       csr_we = b_req & b_we  & sel_csr;
+   wire       csr_re = b_req & ~b_we & sel_csr & ~(h_req & h_spec);   // side-effecting reads
+   wire [7:0] ca     = b_addr[7:0];
+@@ -100,8 +106,8 @@ module tt_um_lucasew0_braavos (
+     if (rst) begin
+       sram_men <= 1'b0; sram_wen <= 1'b0; sram_addr <= 9'd0; sram_din <= 16'd0;
+     end else begin
+-      sram_men  <= b_req & sel_sram;
+-      sram_wen  <= b_req & sel_sram & b_we;
++      sram_men  <= b_req & sel_sram & ~(b_we & shut);
++      sram_wen  <= b_req & sel_sram & b_we & ~shut;
+       sram_addr <= b_addr[8:0];
+       sram_din  <= b_wdata;
+     end
+@@ -145,7 +151,7 @@ module tt_um_lucasew0_braavos (
+   generate
+     for (gs = 0; gs < 4; gs = gs + 1) begin : g_store
+       braavos_store u_store (
+-          .clk(clk), .we(b_req & b_we & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
++          .clk(clk), .we(b_req & b_we & ~shut & sel_bank & (b_addr[13:7] == 7'd0) & (b_addr[6:5] == gs)),
+           .waddr(b_addr[4:0]), .wdata(b_wdata),
+           .raddr(e_running[gs] ? e_pc[gs][4:0] : bank_raddr[4:0]), .rdata(e_instr[gs])
+       );
+@@ -243,6 +249,15 @@ module tt_um_lucasew0_braavos (
+   // Global CSRs
+   // ------------------------------------------------------------------
+   reg [15:0] timer;
++  reg        lost, barked, refused;    // one turn of the timer since the last sign of life; what has happened, for the host
++  wire       at_guard = csr_we & (ca == 8'hB6);
++  // The watchdog: a program is alive when it sleeps in a WAITEV (with dog_sleep: when it wakes up), or writes to 0xB6.
++  // If the timer wraps twice without that, or the program halts, the byte-engine starts again from a reset.
++  // A write to the timer counts as a wrap, so no program can hold the watchdog off with it.
++  wire       alive    = (be_asleep & ~dog_sleep) | be_woken | at_guard;
++  wire       wrap     = (timer == 16'hFFFF);
++  wire       turn     = wrap | (csr_we & (ca == 8'hB8));
++  wire       bark     = dog & be_run & (be_halted | (turn & lost & ~alive));
+   integer    pi;
+   always @(posedge clk) begin
+     g_start <= 4'd0;
+@@ -253,16 +268,27 @@ module tt_um_lucasew0_braavos (
+       be_run   <= 1'b0;
+       host_irq <= 1'b0;
+       timer    <= 16'd0;
++      low <= 9'd0; high <= 9'd0; bank_shut <= 1'b0; dog <= 1'b0; dog_sleep <= 1'b0;
++      lost <= 1'b0; barked <= 1'b0; refused <= 1'b0;
+     end else begin
+       timer <= timer + 16'd1;
+-      if (be_halted) be_run <= 1'b0;
++      if (be_halted & ~dog) be_run <= 1'b0;
++      if (alive | bark | ~be_run) lost <= 1'b0;
++      else if (turn)              lost <= 1'b1;
++      if (bark) begin be_rst_req <= 1'b1; barked <= 1'b1; end
++      if (be_gnt & b_we & shut) refused <= 1'b1;
++      if (at_guard & h_req) begin
++        {dog_sleep, dog, bank_shut, low} <= b_wdata[11:0];
++        barked <= 1'b0; refused <= 1'b0;
++      end
++      if (csr_we & h_req & (ca == 8'hB7)) high <= b_wdata[8:0];
+       if (csr_we) begin
+         if (ca == 8'h80) begin
+           g_start    <= b_wdata[3:0];
+           g_stop     <= b_wdata[7:4];
+           if (b_wdata[8])  be_run <= 1'b1;
+-          if (b_wdata[9])  be_run <= 1'b0;
+-          be_rst_req <= b_wdata[10];
++          if (b_wdata[9] & ~(dog & ~h_req)) be_run <= 1'b0;     // guarded, it can't stop itself
++          if (b_wdata[10]) be_rst_req <= 1'b1;
+         end
+         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
+         if (ca == 8'hB2) host_irq <= b_wdata[0];
+@@ -286,6 +312,8 @@ module tt_um_lucasew0_braavos (
+     else if (ca == 8'hB1) csr_rd = {8'd0, ~b2h_empty, ~h2b_empty, b2h_lvl, h2b_lvl};
+     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
+     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
++    else if (ca == 8'hB6) csr_rd = {refused, barked, 2'd0, dog_sleep, dog, bank_shut, low};
++    else if (ca == 8'hB7) csr_rd = {7'd0, high};
+     else if (ca == 8'hB8) csr_rd = timer;
+   end
+ 
+@@ -311,7 +339,7 @@ module tt_um_lucasew0_braavos (
+   // Byte-engine events: [3:0] RX data available per engine, [4] any TX space,
+   // [5] mailbox from host, [6] any bit-engine IRQ, [7] timer wrap
+   // ------------------------------------------------------------------
+-  assign be_events = {timer == 16'hFFFF, |e_irq, ~h2b_empty, |e_txs, e_rxa};
++  assign be_events = {wrap, |e_irq, ~h2b_empty, |e_txs, e_rxa};
+ 
+   // ------------------------------------------------------------------
+   // Outputs
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..b11d1d5 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -20,6 +20,8 @@ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks m
+ G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
+ CRC0, CRC1 = 0x90, 0xA0
+ MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++GUARD, GUARD_HIGH = 0xB6, 0xB7
++GUARD_BANK, GUARD_DOG, GUARD_WAKE, GUARD_BARKED, GUARD_REFUSED = (1 << k for k in (9, 10, 11, 14, 15))
+ CHIP_ID = 0xC401
+ 
+ # Pin numbers for the crossbar
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..5d931d0 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -207,6 +207,18 @@ at = 0x33
+ reset = 0
+ fields = [["PC", 8, 0, "ro", ""], ["RUN", 9, 9, "ro", ""]]
+ 
++[[blocks.global.regs]]
++name = "GUARD"
++at = 0x36
++reset = 0
++fields = [["LOW", 8, 0, "rw", "so many words at the lower end of the memory can't be written by the byte-engine; only the host changes this register"], ["BANK", 9, 9, "rw", "nor can the bit-engines' programs"], ["DOG", 10, 10, "rw", "watchdog: a byte-engine that halts, or lets the timer turn over twice without a sign of life (asleep in a waitev, or a write to this register), starts again"], ["WAKE", 11, 11, "rw", "sleeping is no sign of life, only waking up is"], ["BARKED", 14, 14, "ro", "the watchdog has started it again; a write by the host clears it"], ["REFUSED", 15, 15, "ro", "a write of the byte-engine was refused; a write by the host clears it"]]
++
++[[blocks.global.regs]]
++name = "GUARD_HIGH"
++at = 0x37
++reset = 0
++fields = [["HIGH", 8, 0, "rw", "so many words at the upper end of the memory can't be written by the byte-engine; only the host changes it"]]
++
+ [[blocks.global.regs]]
+ name = "TIMER"
+ at = 0x38
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index bb23063..1681c01 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -197,6 +197,22 @@
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_PC_MASK 0x01ffu
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_RUN_SHIFT 9u
+ #define BRAAVOS_GLOBAL_BYTE_STATUS_RUN_MASK 0x0200u
++#define BRAAVOS_GLOBAL_GUARD (0x80b6u)
++#define BRAAVOS_GLOBAL_GUARD_LOW_SHIFT 0u
++#define BRAAVOS_GLOBAL_GUARD_LOW_MASK 0x01ffu
++#define BRAAVOS_GLOBAL_GUARD_BANK_SHIFT 9u
++#define BRAAVOS_GLOBAL_GUARD_BANK_MASK 0x0200u
++#define BRAAVOS_GLOBAL_GUARD_DOG_SHIFT 10u
++#define BRAAVOS_GLOBAL_GUARD_DOG_MASK 0x0400u
++#define BRAAVOS_GLOBAL_GUARD_WAKE_SHIFT 11u
++#define BRAAVOS_GLOBAL_GUARD_WAKE_MASK 0x0800u
++#define BRAAVOS_GLOBAL_GUARD_BARKED_SHIFT 14u
++#define BRAAVOS_GLOBAL_GUARD_BARKED_MASK 0x4000u
++#define BRAAVOS_GLOBAL_GUARD_REFUSED_SHIFT 15u
++#define BRAAVOS_GLOBAL_GUARD_REFUSED_MASK 0x8000u
++#define BRAAVOS_GLOBAL_GUARD_HIGH (0x80b7u)
++#define BRAAVOS_GLOBAL_GUARD_HIGH_HIGH_SHIFT 0u
++#define BRAAVOS_GLOBAL_GUARD_HIGH_HIGH_MASK 0x01ffu
+ #define BRAAVOS_GLOBAL_TIMER (0x80b8u)
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_SHIFT 0u
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_MASK 0xffffu

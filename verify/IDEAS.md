@@ -2666,3 +2666,38 @@ All engines look at the timer that the chip has already. A moment may be 32,767 
 **For the combined chip too** (added the same day). Another session of this project tried the second combined chip: two more flags there, "too late" and "a checksum bit was wrong", survived the washing, and 2 of 60 newcomers noticed. With one more word in the program and one more bit in the last write it is 60 of 60, and the proof holds as long as the feeder leaves that engine alone. The washing here is that version; on our own chip it does the same as before.
 
 **Limits.** An instruction must not be written over while it is half done, so stop the engine first, as the washing does. The byte-engine is shared: if its program serves the others too, it has to know by itself that one of its engines is new. The memory and the program stores keep their words, and since idea 102 no program of ours rests on those. A checksum unit belongs to no engine: the new program's host sets it up again. The earlier lives were tried on 11 groups of tests (recorded) and 8 (random), not on all 60.
+
+## A fence and a watchdog (Dec 31 2026), a chip change, 105-guard.patch
+
+**The gap.** The byte-engine's program and its variables share one memory. A mistake in a program, a message that nobody thought of or a bit that turns over can write over the program, and then the chip is gone until a computer loads it again. Idea 59 proved for a few programs, one by one, that no message can do that. Idea 60 noted that only a watchdog in the chip would help a program that has stopped or goes in circles.
+
+**Known since long ago, nothing here is new.** Memory protection (the MPU of small ARM chips, RISC-V's PMP) and watchdog timers are in nearly every microcontroller. The question was what the smallest useful form costs in a chip like this one, and what can be proved about it. No code was taken.
+
+**What it is.** Two registers that only the host can change.
+
+- The fence: the lowest LOW and the highest HIGH words of the memory can't be written by the byte-engine, nor, with one more bit, the bit-engines' programs. A refused write does nothing but set a flag for the host. Two ends, because our programs keep their variables sometimes below their code and sometimes above it.
+- The watchdog: if the byte-engine halts, or the chip's timer turns over twice (1.1 to 2.2 ms) without a sign of life, it starts again at word 0. Sleeping in a `waitev` is a sign of life, or, if the host says so, only waking up; so is `out r0, 0xB6`. It uses the timer that the chip has already. A write to the timer counts as a turn, or a lost program that keeps setting the timer could hold the watchdog off.
+
+**Proved, for every program and every message, from every state** (`verify/guard/proofs.py`, z3, no bound on time; each promise fails in a control where its condition is missing):
+
+- nothing that the byte-engine does writes a word behind the fence, and it can't move the fence or switch the watchdog off;
+- after at most 131,072 clocks it has given a sign of life or starts again;
+- if the host never touches the two registers, the chip does exactly what our chip does, on every clock and pin;
+- the Verilog of the top level is the golden model.
+
+**What it does** (`accidents.py`, `spiked.py`; no computer beside the chip helps):
+
+| | our chip | with fence and watchdog |
+|---|---|---|
+| a clock spike and a message for a device that isn't there, the program of 48 as it was before 59 repaired it, 116 addresses: program overwritten | 46 | 0 |
+| ... no device answers any more | 10 | 0 |
+| one bit of the byte-engine turns over while it plays 12 I2C devices (48), 200 times: dead for ever | 5 | 0 |
+| ... while it talks over four wires in any order (54), 200 times: dead for ever | 10 | 3 |
+
+So one general fence does for a program with an unknown mistake what the proof and the repair of 59 did for a known one.
+
+**What it doesn't do.** A program that has lost its way and still gives signs of life is not started again. In at least two of the three that stayed dead, a constant that lies between the variables was overwritten: the fence can't stand there, and that program doesn't write the constant again when it starts. The rule for programs that want to live through this: constants behind the fence, everything else set up again at the start, and the sign of life where work gets done, not at the top of the loop. In the first bus, 2 of 200 accidents left a wrong value in a device's register, with the guard and without: the memory of a device is allowed to be written, nobody can tell a wrong value from a right one there. Bits of the memory itself that turn over are 57's and 60's subject, not this one's.
+
+**Cost.** 0.9 % more logic. In a rough local layout the slow corner has 2.82 ns to spare at 60 MHz (3.72 without the change); the slowest path is one inside a bit-engine, the fence isn't on it. Random programs beside the golden model agree on every clock, three wrong models are noticed.
+
+**Limits.** Simulation, not in our submitted chip. The registers are at 0xB6 and 0xB7, so that it can go together with the second byte-engine of 97 (0xB4); that mix was not built.

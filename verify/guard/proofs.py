@@ -23,7 +23,7 @@ from lib.sym import Sym  # noqa: E402
 from prove.top import MEMORIES, load  # noqa: E402
 
 SRC, OLD = os.environ["VERIFY_SRC"], os.path.join(HERE, "../../src")
-NEW = dict(low=0, high=0, bank_shut=0, dog=0, dog_sleep=0, lost=None, barked=0, refused=0)  # after a reset (lost comes and goes unseen)
+NEW = dict(low=0, high=0, bank_shut=0, dog=0, dog_sleep=0, lost=None, barked=0, refused=0, even=0, even_high=0)  # after a reset (lost comes and goes unseen)
 RUNS = 131_072
 
 
@@ -57,10 +57,38 @@ class Now:
         return z3.And(self.csr, z3.Extract(7, 0, self.addr) == reg)
 
 
+def sound(s):
+    """No bit of the two registers has turned over"""
+    ones = lambda x: z3.simplify(sum((z3.ZeroExt(3, z3.Extract(k, k, x)) for k in range(x.size())), z3.BitVecVal(0, 4))) & 1
+    return z3.And(ones(z3.Concat(s["dog_sleep"], s["dog"], s["bank_shut"], s["low"], s["even"])) == 0, ones(z3.Concat(s["high"], s["even_high"])) == 0)
+
+
+def stays_sound():
+    """Whatever host and program write, the parities fit; and when one bit turns over they don't"""
+    r = load(SRC, MEMORIES)
+    s, n = r.state, r.next
+    valid(sound(n), [sound(s)])
+    valid(sound({x: z3.BitVecVal(0, s[x].size()) for x in s}))
+    for x in ("low", "high", "bank_shut", "dog", "dog_sleep", "even", "even_high"):
+        for b in range(s[x].size()):
+            valid(z3.Not(sound({**{k: s[k] for k in NEW}, x: s[x] ^ (1 << b)})), [sound(s)])
+    return 0
+
+
+def open_when_hurt():
+    """With a bit turned over the byte-engine is as free as without a fence, and nothing starts it again"""
+    r = load(SRC, MEMORIES)
+    s, n, now = r.state, r.next, Now(r)
+    hurt = [s["rst"] == 0, z3.Not(sound(s))]
+    valid(z3.Implies(z3.And(now.byte, now.we, z3.Extract(15, 14, now.addr) == 0), n["sram_wen"] == 1), hurt)
+    valid(n["barked"] == 0, hurt + [s["barked"] == 0])
+    return 0
+
+
 def fence(less=0, stores=True):
     r = load(SRC, MEMORIES)
     s, n, now = r.state, r.next, Now(r)
-    known = [z3.Not(now.host), s["rst"] == 0]
+    known = [z3.Not(now.host), s["rst"] == 0, sound(s)]
     writes = n["sram_wen"] == 1                                     # what the memory will be told in the next clock; outputs: what it is told then
     wide = lambda x: z3.ZeroExt(3, x)
     valid(z3.Implies(writes, z3.And(z3.UGE(n["sram_addr"], s["low"]), z3.ULT(wide(n["sram_addr"]) + wide(s["high"]), 512 - less))), known)
@@ -77,7 +105,7 @@ def watchdog(quiet=True):
     r = load(SRC, MEMORIES)
     s, n, now = r.state, r.next, Now(r)
     left = lambda at: z3.If(at["lost"] == 1, z3.BitVecVal(0, 18), z3.BitVecVal(65536, 18)) + z3.ZeroExt(2, ~at["timer"])
-    on = [s["rst"] == 0, s["dog"] == 1, s["be_run"] == 1]
+    on = [s["rst"] == 0, sound(s), s["dog"] == 1, s["be_run"] == 1]
     host_acts = z3.And(now.host, now.we, z3.Or(now.at(0x80), now.at(0xB6)))
     valid(n["be_run"] == 1, on + [z3.Not(host_acts)])               # nothing but the host switches it off, a HALT neither
     asleep = s["u_be.state"] == 5
@@ -122,7 +150,7 @@ def control(proof, *a, **k):
 
 def jobs():
     return [(f"model, registers {lo:#x} to {hi:#x}", model, (lo, hi)) for lo, hi in ((0, 0x7F), (0x80, 0x8F), (0x90, 0xAF), (0xB0, 0xB7), (0xB8, 0xFF))] + [
-        ("reset", resets, ()), ("fence", fence, ()), ("watchdog", watchdog, ()), ("old programs", same, ()),
+        ("reset", resets, ()), ("the parity bits", stays_sound, ()), ("a bit of the fence turns over", open_when_hurt, ()), ("fence", fence, ()), ("watchdog", watchdog, ()), ("old programs", same, ()),
         ("control: one word less", control, (fence, 1)), ("control: programs of the bit-engines not shut", control, (fence, 0, False)),
         ("control: not started again", control, (watchdog, False)), ("control: the new registers in use", control, (same, False))]
 

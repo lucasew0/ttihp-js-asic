@@ -6,13 +6,14 @@ import subprocess
 import sys
 
 import accidents
+import fence_bits
 import proofs
 import pytest
 import spiked
 import tumble
 from braavos.byteasm import assemble
 from design import CHIP, TOP
-from guard import BANK, BARKED, DOG, DOG_SLEEP, FENCE, HIGH, REFUSED, Guard, GuardChip
+from guard import BANK, BARKED, DOG, DOG_SLEEP, FENCE, HIGH, REFUSED, UNSOUND, Guard, GuardChip
 from lib.board import Board, R
 from lib.prove import run_jobs
 from prove import top
@@ -133,9 +134,18 @@ def test_accidents_that_killed_it():
     assert [guarded.trial(*k)[0] for k in KILLS] == ["healed"] * len(KILLS)
 
 
+def test_a_bit_of_the_fence_itself():
+    """Found by another thread of ours: without the parity bits these three locked the program out of its own variables"""
+    b = accidents.bench("crowd", True)
+    accidents.here = b
+    for job in (("low", 8, 6178), ("low", 6, 2559), ("high", 8, 12232)):
+        _, result, guard = fence_bits.one(job)
+        assert result[0] == "right" and int(guard, 16) & UNSOUND, (job, result, guard)
+
+
 def test_specification():
     r = subprocess.run([sys.executable, "-m", "braavos.spec", "--check"], cwd=os.path.join(os.environ["VERIFY_SRC"], "../sw"), capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    r = subprocess.run([sys.executable, "-c", "from braavos import regs as R; print(R.GUARD, R.GUARD_HIGH, R.GUARD_BANK | R.GUARD_DOG | R.GUARD_WAKE, R.GUARD_BARKED | R.GUARD_REFUSED)"],
+    r = subprocess.run([sys.executable, "-c", "from braavos import regs as R; print(R.GUARD, R.GUARD_HIGH, R.GUARD_BANK | R.GUARD_DOG | R.GUARD_WAKE, R.GUARD_UNSOUND | R.GUARD_BARKED | R.GUARD_REFUSED)"],
                        cwd=os.path.join(os.environ["VERIFY_SRC"], "../sw"), capture_output=True, text=True)
-    assert r.stdout.split() == [str(x) for x in (FENCE, HIGH, BANK | DOG | DOG_SLEEP, BARKED | REFUSED)], r.stdout + r.stderr
+    assert r.stdout.split() == [str(x) for x in (FENCE, HIGH, BANK | DOG | DOG_SLEEP, UNSOUND | BARKED | REFUSED)], r.stdout + r.stderr

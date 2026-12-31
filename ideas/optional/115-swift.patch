@@ -1,0 +1,225 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index b228e3b..ac49a46 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -194,6 +194,27 @@ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment
+ (FIFO pops); later words are prefetched, so FIFOs are read one word per transaction.
+ Host accesses win arbitration; the byte-engine waits a cycle.
+ 
++`0x12` and `0x13` do the same with every word at the same address. They are for queues: `0x13` empties
++one in one message, `0x12` fills one. With `0x13` a word leaves the queue when the host takes its first bit, not before.
++
++The first four bytes of every message, whatever it is, tell on MISO how full the queues are, each byte as it is when it begins:
++
++| Byte | 7:6 | 5:3 | 2:0 |
++|---|---|---|---|
++| 0 | room in the mailbox to the byte-engine: 3 = 3 or 4 words, 2 = 1 or 2, 0 = none | words waiting in TXFIFO 1 | in TXFIFO 0 |
++| 1 | 7: IRQ of any engine, 6: the byte-engine runs | words waiting in TXFIFO 3 | in TXFIFO 2 |
++| 2 | words in the mailbox from the byte-engine, 3 = 3 or 4 | words to fetch from RXFIFO 1 | from RXFIFO 0 |
++| 3 | 7: 0, 6: HOST_IRQ | words to fetch from RXFIFO 3 | from RXFIFO 2 |
++
++So a host needs no message to ask. It reads bytes 0 and 1 before its first word is due, and all four before the first word comes.
++As long as nobody else serves the same queue, there is never less to fetch, and never less room, than it was told.
++After a write to a queue the next fall of CS_n must come 3 clocks after the last rise of SCK or later; before, byte 0 may not count the new word yet.
++Who fetches more words than there are gets something that nobody has said, and the queue stays in order.
++
++`0x0A`, `0x0B`, `0x1A` and `0x1B` do what `0x02`, `0x03`, `0x12` and `0x13` do, but from the last bit of the command on
++every bit of MISO is there half a period of SCK earlier, for a fast host that takes it when SCK rises. Such a host can't read
++byte 0, which goes out before the chip knows the command, so with `0x0A` and `0x1A` byte 2 says again what byte 0 says, newer.
++
+ Times the host keeps, in clocks of the chip: SCK low 1.25 and high 1.25 at least; MOSI steady from
+ 0.25 before SCK rises to 1.25 after; CS_n low 0.25 before the first rise and 1.25 after the last,
+ and high 1.25 between transactions. MISO is right from 3 clocks after SCK fell, plus the way
+@@ -201,6 +222,8 @@ there and back through the pads (up to 20 ns), until 2 clocks after SCK fell aga
+ So at clk/8 the host takes MISO when SCK falls again. To take it when SCK rises, use clk/12, also
+ with a PIO of the RP2350, which sees its inputs 2 of its clocks late. A host without such a
+ delay reads right at clk/10, too, but only while the pads take no longer than 28 ns.
++With `0x0A`, `0x0B`, `0x1A` and `0x1B` MISO moves 2 to 3 clocks after SCK rose, so taking it when SCK rises is right from clk/5
++on, with a PIO of the RP2350 from clk/6. Taking it when SCK falls again is wrong then.
+ Mode 3 works as well. An SPI block that raises CS_n by itself after every byte, as the one of
+ the RP2350 does in mode 0, is not understood: use mode 3 or drive CS_n by program.
+ A transaction that breaks off has written its whole words and does not disturb the next one.
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..d750e90 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -43,7 +43,9 @@ module braavos_bit_engine (
+     // Events for the byte-engine
+     output wire        irq,
+     output wire        rx_avail,
+-    output wire        tx_space
++    output wire        tx_space,
++    output wire [2:0]  tx_words,      // in each queue
++    output wire [2:0]  rx_words
+ );
+ 
+   // ------------------------------------------------------------------
+@@ -152,6 +154,8 @@ module braavos_bit_engine (
+ 
+   assign rx_avail = ~rxf_empty;
+   assign tx_space = ~txf_full;
++  assign tx_words = txf_level;
++  assign rx_words = rxf_level;
+   assign irq      = irq_f;
+ 
+   // ------------------------------------------------------------------
+diff --git a/src/braavos_host_spi.v b/src/braavos_host_spi.v
+index 73700b4..9704771 100644
+--- a/src/braavos_host_spi.v
++++ b/src/braavos_host_spi.v
+@@ -3,6 +3,11 @@
+  * BRAAVOS host port: SPI target (mode 0), oversampled by clk (SCK <= clk/4).
+  *   0x02 aH aL  dH dL  dH dL ...   write 16-bit words, address auto-increments
+  *   0x03 aH aL  xx     dH dL ...   read 16-bit words after one dummy byte
++ *   0x12, 0x13                     the same, but every word at the same address: fills or empties a queue. A word
++ *                                  leaves the queue when the host takes its first bit, not before
++ *   0x0A, 0x0B, 0x1A, 0x1B         the same as 0x02, 0x03, 0x12, 0x13, but MISO moves after SCK's rise, not after its fall:
++ *                                  every bit is there half a period earlier, for a fast host that takes it at the next rise
++ * While the host sends the command, the address and the dummy byte, MISO tells how full the queues are (greet).
+  * Only the first word of a read burst has side effects (FIFO pops); later words are
+  * prefetched speculatively, so read FIFOs one word per transaction.
+  * Inputs must already be synchronised to clk.
+@@ -16,6 +21,7 @@ module braavos_host_spi (
+     input  wire        csn,
+     input  wire        mosi,
+     output wire        miso,
++    input  wire [31:0] greet,         // four bytes, the first one on top; each byte is taken at one moment
+ 
+     output reg         bus_req,
+     output reg         bus_we,
+@@ -38,6 +44,17 @@ module braavos_host_spi (
+   wire rise = sck & ~sck_d;
+   wire fall = ~sck & sck_d;
+   wire [7:0] byte_in = {sr_in[6:0], mosi};
++  // 0 0 0 stay early 0 1 read
++  wire known = cmd[7:5] == 3'd0 && cmd[2:1] == 2'b01;
++  wire is_read = known && cmd[0];
++  wire is_write = known && !cmd[0];
++  wire stay = cmd[4];
++  // An early command counts from its own last bit on
++  wire begins = bit_cnt == 3'd7 && byte_in[7:5] == 3'd0 && byte_in[2:1] == 2'b01 && byte_in[3];
++  wire early = (bidx == 4'd0) ? begins : known && cmd[3];
++  wire next_bit = early ? rise : fall;
++  wire next_byte = early ? bit_cnt == 3'd7 : bit_cnt == 3'd0;
++  wire [4:0] byte_no = {1'b0, bidx} + {4'd0, early};              // of the byte that begins now
+   wire _unused = &{sr_in[7], cur[15:8], 1'b0};
+ 
+   assign miso = sr_out[7];
+@@ -56,7 +73,7 @@ module braavos_host_spi (
+       if (csn) begin
+         bit_cnt <= 3'd0;
+         bidx    <= 4'd0;
+-        sr_out  <= 8'd0;
++        sr_out  <= greet[31:24];
+       end else begin
+         if (rise) begin
+           sr_in   <= byte_in;
+@@ -68,32 +85,49 @@ module braavos_host_spi (
+               4'd1: addr[15:8] <= byte_in;
+               4'd2: begin
+                 addr[7:0] <= byte_in;
+-                if (cmd == 8'h03) begin
+-                  bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
+-                  addr <= {addr[15:8], byte_in} + 16'd1;
++                if (is_read) begin
++                  // a queue is looked at when byte 3 has said how full it is, not before: a word may come in between
++                  bus_req <= !stay; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
++                  addr <= {addr[15:8], byte_in} + {15'd0, ~stay};
+                 end
+               end
+               default: begin
+-                if (cmd == 8'h02) begin
++                if (is_write) begin
+                   if (bidx[0]) hi_byte <= byte_in;           // 3, 5, 7 ...: high byte
+                   else begin                                  // 4, 6, 8 ...: low byte, write
+                     bus_req <= 1'b1; bus_we <= 1'b1; bus_addr <= addr;
+                     bus_wdata <= {hi_byte, byte_in};
+-                    addr <= addr + 16'd1;
++                    addr <= addr + {15'd0, ~stay};
+                   end
+                 end
+               end
+             endcase
+           end
++          // A queue: the word on its way is taken with its first bit, the next one is looked at with its ninth
++          if (is_read && stay && bidx >= 4'd4 && bit_cnt == 3'd0) begin
++            bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= bidx[0];
++          end
+         end
+-        if (fall) begin
+-          if (bit_cnt == 3'd0 && cmd == 8'h03 && bidx >= 4'd4) begin
+-            if (!bidx[0]) begin
++        if (next_bit) begin
++          if (next_byte && byte_no < 5'd4) begin
++            case (byte_no[1:0])
++              2'd0:    sr_out <= greet[31:24];
++              2'd1:    sr_out <= greet[23:16];
++              2'd2:    sr_out <= early && is_write ? greet[31:24] : greet[15:8];   // byte 0 came before the command, too late for a fast host
++              default: sr_out <= greet[7:0];
++            endcase
++            if (byte_no[1:0] == 2'd3 && is_read && stay) begin
++              bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= early ? {addr[15:8], byte_in} : addr; bus_spec <= 1'b1;
++            end
++          end else if (next_byte && is_read) begin
++            if (!byte_no[0]) begin
+               // next byte is a high byte: take the prefetched word, fetch the following one
+               cur    <= rbuf;
+               sr_out <= rbuf[15:8];
+-              bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= 1'b1;
+-              addr   <= addr + 16'd1;
++              if (!stay) begin
++                bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= 1'b1;
++                addr   <= addr + 16'd1;
++              end
+             end else begin
+               sr_out <= cur[7:0];
+             end
+diff --git a/src/project.v b/src/project.v
+index 75a5069..7bc05aa 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -45,9 +45,11 @@ module tt_um_lucasew0_braavos (
+   wire [15:0] bus_rdata;
+   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
+ 
++  wire [31:0] greet;          // see the mailbox
++
+   braavos_host_spi u_host (
+       .clk(clk), .rst(rst),
+-      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
++      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso), .greet(greet),
+       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
+       .bus_rvalid(bus_rvalid & ~rd_by_be2), .bus_rdata(bus_rdata)
+   );
+@@ -158,6 +160,8 @@ module tt_um_lucasew0_braavos (
+   wire [15:0] e_rdata [0:3];
+   wire [3:0]  e_out   [0:3];
+   wire [3:0]  e_oe    [0:3];
++  wire [2:0]  e_txl   [0:3];
++  wire [2:0]  e_rxl   [0:3];
+   wire [19:0] e_isel  [0:3];
+   wire [3:0]  e_lin   [0:3];
+   wire [3:0]  tx_v, tx_b, rx_v, rx_b, ini_tx, ini_rx, e_irq, e_rxa, e_txs;
+@@ -182,7 +186,8 @@ module tt_um_lucasew0_braavos (
+           .lane_in(e_lin[ge]), .lane_out(e_out[ge]), .lane_oe(e_oe[ge]), .lane_in_sel(e_isel[ge]),
+           .tx_crc_v(tx_v[ge]), .tx_crc_bit(tx_b[ge]), .rx_crc_v(rx_v[ge]), .rx_crc_bit(rx_b[ge]),
+           .crc_init_tx(ini_tx[ge]), .crc_init_rx(ini_rx[ge]),
+-          .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge])
++          .irq(e_irq[ge]), .rx_avail(e_rxa[ge]), .tx_space(e_txs[ge]),
++          .tx_words(e_txl[ge]), .rx_words(e_rxl[ge])
+       );
+     end
+   endgenerate
+@@ -239,6 +244,12 @@ module tt_um_lucasew0_braavos (
+                       .rdata(b2h_head), .empty(b2h_empty), .full(b2h_full), .level(b2h_lvl));
+   reg host_irq;
+ 
++  // What the host hears before its data: two bits and two levels (0 to 4 words) in each byte
++  assign greet = {~h2b_full, ~|h2b_lvl[2:1], e_txl[1], e_txl[0],    // 11: 3 words or more fit into the mailbox, 10: one or two, 00: none
++                       |e_irq, be_run, e_txl[3], e_txl[2],
++                       b2h_lvl[2] | b2h_lvl[1], b2h_lvl[2] | b2h_lvl[0], e_rxl[1], e_rxl[0],   // words from the byte-engine, 3 means 3 or 4
++                       1'b0, host_irq, e_rxl[3], e_rxl[2]};
++
+   // ------------------------------------------------------------------
+   // Global CSRs
+   // ------------------------------------------------------------------

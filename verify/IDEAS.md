@@ -3015,3 +3015,32 @@ and if they find a fault that these questions don't, trust no part. A program th
 
 `python -m pytest hurt` (2 min), `python hurt/ask.py FILE` writes the questions with their answers for any host, `python hurt/breaks.py NETLIST CELLS WORK` and `python hurt/programs.py NETLIST CELLS WORK TAPES` make the table (AVX-512, half an hour),
 `TAPES=folder PYTHONPATH=. python -m pytest -p hurt.tape kind` makes the tapes, `PLACE=2310 PYTHONPATH=. python -m pytest -p hurt.move heldout` moves the programs.
+
+### Both together: a fast computer empties the queues (Dec 31 2026) keep, 115-swift.patch, CHIP CHANGE
+
+**Idea.** Ideas 111 and 113 change the same file and help in different ways: with 111 every bit of the answer is there half a period of SCK earlier, with 113 one message says how full the queues are and empties them. Each was made against our chip alone. Joined, they
+should give what neither gives: an ordinary SPI host on a real board, which takes MISO when SCK rises, fetching several Mbit/s without a lost word.
+
+**What joining took.** Commands 0x0A, 0x0B, 0x1A and 0x1B are 0x02, 0x03, 0x12 and 0x13 with bit 3 set: early. The chip knows the command only when its last bit has come, and by then byte 0 of the greeting has gone out at the usual times, too late for a fast host. So for early writes
+byte 2, which speaks of the other direction, repeats byte 0. This was also where a fault in 113 showed (113c).
+
+| 100 words, none lost; MISO taken at SCK's rise, 20 ns in the pads, 200 ns between messages and to think | SCK | fetches |
+|---|---|---|
+| An SPI block, usual commands (STATUS, then each word) | 6 MHz, wrong at 10 | 1.54 Mbit/s |
+| the same with 113 | 6 MHz, wrong at 10 | 3.75 Mbit/s |
+| **with 115** | 10 MHz | **6.00 Mbit/s** |
+| | 12 MHz | **6.67 Mbit/s** |
+| The usual PIO program of a Raspberry Pi Pico 2, usual commands | 5 MHz, wrong at 6 | 1.28 Mbit/s |
+| the same with 113 | 5 MHz, wrong at 6 | 3.00 Mbit/s |
+| **with 115** | 10 MHz, wrong at 12 | **5.45 Mbit/s** |
+
+**Proved** (`verify/swift/proofs.py`), for any state and messages of any length. As long as no early command comes, every register and pin does what it does with 113. 0x0A and 0x1A do the same on the bus, clock for clock, as 0x02 and 0x12. 0x0B asks for the same words as 0x03, and the host finds the same bits.
+With 0x1B the words come in the order of the queue, none missing, none twice, a word leaves with its first bit, and what the greeting has promised is there. A message leaves nothing behind. Each promise fails when its condition is left out, and four mistakes planted in the port are all found.
+
+**Also tried.** The chip's own 78 tests with every message in its early form; the 78 of crowd, scope, teach and touch (`-p swift.along`, SCK at clk/6). 50 fresh made-up jobs, merged v0.1 against the same chip with the patch and these commands: 35 right on both, the same verdict and the same reason in all 50.
+
+**Costs** 0.25 % more logic (425,968 against 424,903 µm²; less than 113 alone, which is the synthesis tool's mood). Rough layout, slow corner: 674,879 µm² against 670,524 (+0.65 %), 3.31 ns to spare instead of 3.72.
+
+**Limits.** Simulation; no real board. Who takes MISO when SCK falls must not use the early commands. With 0x0B the first word is taken out of a queue at the end of the address, as with 0x03. The Raspberry Pi's program runs in an emulator, and what its processor does between messages is only the 200 ns. Not tried in the combined chip, nor with 109.
+
+`python -m pytest swift` (15 s), `python swift/rate.py` (10 min), `python swift/proofs.py` (3 s).

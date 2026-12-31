@@ -30,11 +30,11 @@ VERIFY = os.path.dirname(HERE)
 
 
 def watch(cmd, cwd, env, failed, limit):
-    """Run a command until it ends or prints a line that matches `failed`. Returns "killed" or "passed", or "crashed" or
-    "time limit" when no check has spoken: neither counts as noticing the change."""
+    """Run a command until it ends or prints a line that matches `failed`. Returns "killed" or "passed", or "crashed",
+    "undecided" or "time limit" when no check has spoken: none of them counts as noticing the change."""
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     timer = time.time() + limit
-    result, tail, said = None, [], []                               # said: the line that gave the change away
+    result, tail, seen, said = None, [], [], []          # said: the line that gave the change away
     os.set_blocking(p.stdout.fileno(), False)
     rest = ""
     while result is None:
@@ -43,10 +43,11 @@ def watch(cmd, cwd, env, failed, limit):
             rest += part.decode(errors="replace")
             *lines, rest = rest.split("\n")
             tail = (tail + lines)[-5:]
+            seen += [x for x in lines if x.startswith("UNDECIDED")]
             if said := [x for x in lines if re.search(failed, x)]:
                 result = "killed"
         elif p.poll() is not None:
-            result = "passed" if p.returncode == 0 else "crashed"
+            result = "passed" if p.returncode == 0 else "undecided" if seen else "crashed"
             if said := [x for x in rest.split("\n") if re.search(failed, x)]:
                 result = "killed"
         elif time.time() > timer:
@@ -124,8 +125,8 @@ def report(rows, total, design):
         seen = [r for r in real if r["layers"].get(n, ["not covered"])[0] != "not covered"]
         k = sum(r["layers"][n][0] == "killed" for r in seen)
         if seen:
-            slow = sum(r["layers"][n][0] in ("crashed", "time limit") for r in seen)
-            print(f"| {design.layers[n]['title']} | {k}" + f" ({slow} more crashed or did not end in time)" * bool(slow) + f" | {len(seen)} | {100 * k / len(seen):.0f} % |")
+            slow = sum(r["layers"][n][0] in ("crashed", "undecided", "time limit") for r in seen)
+            print(f"| {design.layers[n]['title']} | {k}" + f" ({slow} more crashed, were left undecided or did not end in time)" * bool(slow) + f" | {len(seen)} | {100 * k / len(seen):.0f} % |")
     for title, bad in (("Accepted by the proofs, refused by a test: a hole in the proofs", [
             r for r in real if r["layers"].get(design.oracle, [""])[0] == "passed"]),
             ("Caught by nothing", [r for r in real if not any(v[0] == "killed" for v in r["layers"].values())]),

@@ -11,7 +11,7 @@ import sys
 
 import z3
 
-from lib.prove import Counterexample, run_jobs, valid
+from lib.prove import Counterexample, Undecided, run_jobs, valid
 from lib.rtl import Rtl
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src")
@@ -51,7 +51,7 @@ def control(src, old):
         same(src, old, meet=True)
     except Counterexample:
         return 0
-    raise Counterexample("they do not part")
+    raise Undecided("they do not part")
 
 
 def dead(old):

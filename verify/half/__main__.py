@@ -11,7 +11,7 @@ import tempfile
 
 import z3
 
-from lib.prove import Counterexample, run_jobs, valid
+from lib.prove import Counterexample, Undecided, run_jobs, valid
 from lib.rtl import Rtl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,8 +27,10 @@ def pin(src, broken, cells=False):
                        + [os.path.join(src, "braavos_halfedge.v"), os.path.join(HERE, "pin.v")], check=True)
         out = subprocess.run(["vvp", "-n", exe], capture_output=True, text=True, check=True).stdout
     errors, late = map(int, re.search(r"errors (\d+), late changes (\d+)", out).groups())
-    if not late or bool(errors) != broken:
+    if errors and not broken:
         raise Counterexample(out)
+    if not late or bool(errors) != broken:
+        raise Undecided("this check would not see a wrong pin: " + out)
     return 0
 
 
@@ -44,7 +46,7 @@ def same_when_off(old, loose=False):
         ref = Rtl(files(old), "braavos_bit_engine", prefix="x")
     extra = set(new.state) - set(ref.state)
     if extra != {"cfg_half", "cfg_late", "cfg_hin"}:
-        raise Counterexample(f"unexpected registers {extra}")
+        raise Undecided(f"unexpected registers {extra}")
     i = new.inputs
     off = [] if loose else [new.state[n] == 0 for n in extra]
     quiet = z3.Or(i["csr_we"] == 0, i["csr_addr"] != 4, z3.Extract(13, 8, i["csr_wdata"]) == 0)
@@ -64,7 +66,7 @@ def loose(old):
         same_when_off(old, True)
     except Counterexample:
         return 0
-    raise Counterexample("equal with the settings on: the comparison sees nothing")
+    raise Undecided("equal with the settings on: the comparison sees nothing")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import os
 import z3
 
 from lib import pins
-from lib.prove import Counterexample, check_paths, valid
+from lib.prove import Counterexample, Undecided, check_paths, valid
 from lib.sym import Sym, pick
 from model import chip as C
 from model.engine import bit
@@ -292,7 +292,7 @@ def halves_control(src, control):
         halves(src, control)
     except Counterexample:
         return 0
-    raise Counterexample(f"still equal without '{control}': the proof is too weak")
+    raise Undecided(f"still equal without '{control}': the proof is too weak")
 
 
 def jobs(src):

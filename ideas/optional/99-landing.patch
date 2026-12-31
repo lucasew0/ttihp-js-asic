@@ -50,7 +50,7 @@ index ef88bce..8098445 100644
          end
          default: begin // S_WAITEV
 -          if ((events & i8) != 8'd0) state <= S_FETCH;
-+          if (hit != 8'd0) begin
++          if (hit != 8'd0 && (run || rd == 3'd0)) begin          // stopped by the host, it leaves the word in the queue
 +            state <= S_FETCH;
 +            if (ir[8]) pc <= pc + {6'd0, slot};
 +            if (rd != 3'd0) begin bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {8'h80, came}; ld_rd <= rd; state <= S_MEM; end

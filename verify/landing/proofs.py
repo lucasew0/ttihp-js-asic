@@ -46,6 +46,14 @@ def same(assume=True):
     return 0
 
 
+def stopped(src=SRC):
+    """Asleep and stopped by the host, it begins nothing: no word is taken out of a queue"""
+    m = parts.load(src, "braavos_byte_engine")
+    asleep = z3.And(m.state["state"] == ASLEEP, m.inputs["run"] == 0, m.state["bus_req"] == 0)
+    valid(z3.Implies(asleep, m.next["bus_req"] == 0))
+    return 0
+
+
 def control():
     try:
         same(False)
@@ -57,7 +65,7 @@ def control():
 def jobs():
     out = [(f"byte-engine: {n}", as_written, (2, k)) for k, n in enumerate(parts.OPS)]
     out += [(f"byte-engine: {n}", as_written, (k, None)) for k, n in ((0, "fetch"), (1, "fetch wait"), (3, "bus"), (4, "bus wait"), (5, "sleep"))]
-    return out + [("old programs", same, ()), ("control: with the new bits", control, ())]
+    return out + [("old programs", same, ()), ("stopped, it takes no word", stopped, ()), ("control: with the new bits", control, ())]
 
 
 if __name__ == "__main__":

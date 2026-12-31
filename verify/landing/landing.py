@@ -12,7 +12,7 @@ mailbox; for other events the timer), and the flags are set as by `in`. With `ju
 
 from model.byte_engine import SLEEP, ByteEngine
 from model.chip import Chip
-from model.engine import bit, field_
+from model.engine import bit, field_, pick
 
 PORT = [0x0D, 0x2D, 0x4D, 0x6D, 0xB8, 0xB0, 0xB8, 0xB8]             # what is read for each event
 
@@ -20,6 +20,8 @@ PORT = [0x0D, 0x2D, 0x4D, 0x6D, 0xB8, 0xB0, 0xB8, 0xB8]             # what is re
 class Landing(ByteEngine):
     def step(self, run, grant, valid, data, events):
         slept = self.phase == SLEEP
+        if slept:                                                   # stopped by the host, it leaves the word in the queue
+            events = pick(run | (field_(self.ir, 9, 3) == 0), events, 0)
         super().step(run, grant, valid, data, events)
         if not slept:
             return

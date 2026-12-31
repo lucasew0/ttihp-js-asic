@@ -2456,7 +2456,7 @@ The oscilloscope's picture (91) is still never late: 957 clocks of the 1,408 it 
 
 The instruction had four unused bits. Three name the register, one says "jump": the program skips one word for each lower event in its mask, so there are no gaps for events that nobody waits for. If two things are there at once, the lower one goes first.
 
-**What it costs.** 0.14 % more logic (425,498 instead of 424,903 µm²), not one flip-flop more. In a rough layout, before routing, the slow corner has 3.64 ns to spare instead of 3.72.
+**What it costs.** 0.26 % more logic (425,989 instead of 424,903 µm²), not one flip-flop more. A rough layout before routing, of the version before the correction below (0.14 %), had 3.64 ns to spare in the slow corner instead of 3.72.
 
 **What it brings.**
 
@@ -2470,15 +2470,17 @@ In the last line one device asks and has to be answered from a table before its 
 
 **Finished programs, shortened by a machine.** `shorter.py` looks for a `waitev` with the read of that same word right behind it and makes one instruction of the two. 20 programs of `crowd`, `mend`, `touch`, `real` and `openocd` got 47 instructions shorter, and all their tests pass on the changed chip. In `sensor`, `typist`, `teach` and `adapter` there is no such place: they do something else between the event and its word.
 
+**Corrected the same day: stopped, it still took a word.** Another session of this project looked at a case that we had not: the host stops the byte-engine (`G_CTRL` 0x200) while it sleeps in a wait that brings the word along. The next word was taken out of the queue all the same, and a host that reads the queue itself then missed it, 20 of 20 times. Our proof could not see it, because the golden model did the same: it was the wish that was wrong, not the wiring. Now a stopped engine stays asleep and leaves the word where it is. A rule of its own says so in `proofs.py`, a test has the host stop it, and both refuse the first version.
+
 **A mistake on the way, in our test.** At one speed all three programs failed at once, and only there. The test had rounded 9.999 clocks down to 9. A failure that hits the right and the wrong program alike points at the test.
 
 **Checks** (`verify/landing/`).
 
 - *Old programs notice nothing* (`proofs.py`, 10 s): from every state of the whole chip, whatever comes in, the changed chip does the same clock as ours, as long as the program holds no `waitev` with the new bits. Without that assumption the proof fails, as it must.
 - *The new wait does what is written*: the golden model got the new instruction, and the Verilog is proved to do the same in every state of the byte-engine.
-- *Random programs* full of new waits, with random bit-engine programs and a host that talks at random: Verilog and model side by side, 24 of 24 the same; the model without the change is noticed.
+- *Random programs* full of new waits, with random bit-engine programs and a host that talks at random: Verilog and model side by side, 24 of 24 the same; the model without the change is noticed. Such a run holds between 0 and 21 new waits that really woke up, so a few of the 24 say nothing about them.
 - *Controls* for the two devices: a program that takes the word but doesn't jump gets the first word wrong.
 
-**Limits.** Simulation. The order is fixed: if the lower event never stops, the higher one waits for ever; put the urgent one on the lower engine. It shortens the wait, not the work behind it. On a chip that fetches ahead (idea 14) an instruction costs less, so there is less to win; not tried yet. The layout was only a rough one, without routing.
+**Limits.** Simulation. The order is fixed: if the lower event never stops, the higher one waits for ever; put the urgent one on the lower engine. It shortens the wait, not the work behind it. On a chip that fetches ahead (idea 14) an instruction costs less, so there is less to win; not tried yet; there a jump would also have to throw away the words that were fetched too early. The layout was only a rough one, without routing.
 
 **Not new:** XMOS has had events with a place to go to for each since 2008, and interrupt tables are older than microprocessors. The word that comes along is our addition; we make no claim to be first with it.

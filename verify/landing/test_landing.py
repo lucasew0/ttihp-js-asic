@@ -10,7 +10,9 @@ import tumble
 import two
 from braavos.byteasm import AsmError, assemble
 from braavos.spec import disassemble_byte
+from design import CHIP, TOP
 from landing import Landing
+from lib.board import Board, R
 from lib.prove import run_jobs
 from model.byte_engine import EXECUTE, SLEEP
 from prove.top import MEMORIES, load
@@ -39,6 +41,28 @@ def test_two_devices_at_once(i):
     old, new = max(t.speed("A first"), t.speed("B first")), t.speed("new")
     assert new > 1.35 * old, (str(t), old, new)
     assert "wrong" in t.run("no jump", 60)
+
+
+@pytest.mark.parametrize("stop, kept", [(0x200, 2), (0x600, 2), (None, 0)])
+def test_the_host_stops_it_while_it_waits(stop, kept):
+    """Then both words that come afterwards are the host's. Control: not stopped, the program takes them"""
+    for wait in ("waitev 1, r1", "waitev 1\nin r1, 0x0D"):
+        b = Board(CHIP, TOP, uio_in=0xFF, ena=1)
+        b.write(0, assemble(f"l: {wait}\nb l")[0])
+        b.setup_engine(0, two.bits(two.HEARS.format(7)), 10, R.shift_cfg(tx_bits=8, rx_bits=8, autopull=False, autopush=True), 0, R.lane_cfg({}), 0, 0, 0, 0)
+        b.write(R.glob(R.G_CTRL), 0x501)
+        b.clock(300)
+        if stop:
+            b.write(R.glob(R.G_CTRL), stop)
+        for v in (0x5A, 0xC3):
+            for x in (0, *(v >> i & 1 for i in range(8)), 1, 1):
+                b.sim.uio_in = 0xFE | x
+                b.clock(20)
+        b.clock(200)
+        got = []
+        while b.read(R.eng(0, R.E_STATUS)) & 0x20:
+            got.append(b.read(R.eng(0, R.E_RXFIFO)))
+        assert got == [0x5A, 0xC3][:kept], (wait, [hex(x) for x in got])
 
 
 def test_by_hand():

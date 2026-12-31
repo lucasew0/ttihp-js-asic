@@ -49,6 +49,11 @@
   "//": "stretched the wiring until Metal3 overflowed. AREA 0 leaves buffering to the placer.",
   "SYNTH_STRATEGY": "AREA 0",
 
+  "//": "Every group of four or more registers with a common enable gets a clock gate, the same cell the program",
+  "//": "stores already use, instead of a multiplexer for each register. Format: cell/enable/clock/gated clock.",
+  "SYNTH_CLOCKGATE_MIN_WIDTH": 4,
+  "SYNTH_CLOCKGATE_POSEDGE_ICG": "sg13cmos5l_lgcp_1/GATE/CLK/GCLK",
+
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.3,

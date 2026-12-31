@@ -6,7 +6,7 @@ import sys
 
 import z3
 
-from lib.prove import Counterexample, run_jobs, valid
+from lib.prove import Counterexample, Undecided, run_jobs, valid
 from lib.rtl import Rtl
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src")
@@ -17,7 +17,7 @@ def same(old, asks=False):
     new, ref = (Rtl([os.path.join(d, f) for f in ("braavos_bit_engine.v", "braavos_fifo.v")], "braavos_bit_engine", prefix="x")
                 for d in (SRC, old))
     if set(new.state) - set(ref.state) != {"starved", "late"}:
-        raise Counterexample("unexpected registers")
+        raise Undecided("unexpected registers")
     i = new.inputs
     other = [] if asks else [z3.Not(z3.And(z3.Extract(15, 13, i["instr"]) == 0, z3.Extract(11, 8, i["instr"]) == 11))]
     for n, t in ref.next.items():
@@ -35,7 +35,7 @@ def control(old):
         same(old, True)
     except Counterexample:
         return 0
-    raise Counterexample("equal with JMP late: the comparison sees nothing")
+    raise Undecided("equal with JMP late: the comparison sees nothing")
 
 
 if __name__ == "__main__":

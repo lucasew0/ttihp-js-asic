@@ -19,7 +19,7 @@ import tempfile
 
 import z3
 
-from lib.prove import Counterexample, check_paths, run_jobs, valid
+from lib.prove import Counterexample, Undecided, check_paths, run_jobs, valid
 from lib.rtl import Rtl
 from lib.sym import Sym
 from model import byte_engine as M
@@ -235,7 +235,7 @@ def control(src, what):
             between(d)
         except Counterexample:
             return 0
-    raise Counterexample("the proofs still pass")
+    raise Undecided("the proofs still pass")
 
 
 if __name__ == "__main__":

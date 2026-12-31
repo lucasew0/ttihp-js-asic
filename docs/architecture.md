@@ -160,8 +160,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle: 5 clocks for a
 plain instruction. With fetch ahead on (GCTRL bit 11) a plain instruction takes about 1.3 clocks, a read 4 to 5, a write 2
-and a taken branch about 5. Two writes to a CRC unit's FEED can then come closer together than the 8 clocks that a byte
-needs, so wait or read its busy bit. Code and data share one
+and a taken branch 4 to 5. A CRC unit needs 8 clocks for a byte. Two writes to its FEED must not come closer together, or the
+checksum is wrong: put at least one plain instruction between them, with fetch ahead on at least five, or read its busy bit. Code and data share one
 `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
 
 **Learner** (`src/braavos_learn.v`, CSR 0xA8 to 0xAD). It writes the words that the engines receive into the SRAM as one

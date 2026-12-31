@@ -2536,23 +2536,25 @@ So the tests alone find 181, both together 194. (For the USB mouse only one of i
 **Idea.** On CAN, I2C and SMBus several devices may begin to speak at once. Everybody sends the number of its message and listens: who sends a 1 and hears a 0 has lost and must be silent before the next bit. Our bit-engine needs three instructions for each such bit (send, read back, jump if they differ), and the round trip through the pins has to fit into the bit as well. That is why our chip needs about 6 clocks for a bit. In CAN controllers the hardware does this by itself. Our `out` had spare bits, so it can too:
 
 ```
-    out l0 tsr look yield       ; each bit of the number, and the bit behind it
+    out l0 tsr yield            ; each bit of the number ...
+    in  l0                      ; ... and a look at the wire, at a moment that the program chooses
     out l0 tsr yield            ; the rest of the message
     jmp coll lost               ; at the end: how did it go?
 ```
 
-`look`: did somebody pull the line low while the bit before was a 1? Then this engine has lost. `yield`: who has lost leaves the line alone, from this very bit on, and goes through the rest of its word in silence. The look at a bit falls together with the next one going out, so nothing has to happen in between. The two words are separate because a damaged bit in the rest of a message is no lost race.
+`yield`: who has lost leaves the line alone and goes through the rest of its word in silence. That somebody has lost is noticed by the ordinary `in`, as before; what is new is that no jump has to follow in time. A second word, `look`, saves the `in` as well: `out l0 tsr look yield` looks at the bit before while the next one goes out. That is the shortest way, but it looks at the very end of the bit, so it is only right if no other sender is early (see the correction below). The rest of the message gets only `yield`, because a damaged bit there is no lost race.
 
 **What it costs.** 0.21 % more logic (425,801 instead of 424,903 µm²), no new flip-flop, no new register. In a rough layout, before routing, the slow corner has 3.74 ns to spare; it was 3.72.
 
 **What it brings.** `race.py`: up to three engines of the chip and a perfect sender begin at once on one wire, with random numbers and values, some of the values damaged by force. A strict judge looks at every clock in the middle of each bit, and at who thinks to have lost.
 
-| shortest bit at which 40 rounds are right, 12 made-up formats | without | with |
-|---|---|---|
-| no delay on the cable | 5 clocks | 3 |
-| one clock of cable | 6 | 4 |
+| shortest bit at which 40 rounds are right | without | `yield` and `in` | `look yield` |
+|---|---|---|---|
+| no delay on the cable | 5 clocks | 4 | 3 |
+| one clock of cable | 6 | 5 | 4 |
+| the perfect sender begins two clocks before our engines | 10 | 10 | never right |
 
-One instruction for each bit of the number instead of three also saves room in the engine's 32 words.
+A bit of the number takes two instructions, or one, instead of three. That also saves room in the engine's 32 words.
 
 **Checks** (`verify/yielding/`).
 
@@ -2562,8 +2564,8 @@ One instruction for each bit of the number instead of three also saves room in t
 - *Controls* for the race: without `look`, without `yield`, or with `look` on the whole message, the race goes wrong at once.
 - *Stopped by the host after a loss* and started again, the engine still knows that it lost and stays silent. So a program begins with `clr coll`, or the host clears the flag; both ways are tested.
 
-**A mistake on the way, in our own program.** At 11 and 13 clocks a bit an engine gave up a race that it had won. The look comes at the very end of the bit, and with a long bit another sender, a little faster, has already begun the next one. For bits longer than about 9 clocks the old way is the right one, for there it can look in the middle.
+**Correction (Dec 31), found by another thread of this project.** The first version of this text recommended `look yield` for every bit under 9 clocks. That is wrong. `look` sees the line at the very end of the bit. If another sender is two clocks ahead, it has already begun the next bit: our engine then gives up a race that it had won, or misses that it has lost and breaks the winner's message, at every length of bit. My own bench could not show it, because there everybody began on the same clock. With an `in` in the middle of the bit all is well. In that thread's test in the manner of CAN (bus driver, stuffed bits, two words) `yield` and `in` had 3,600 of 3,600 races right with delays up to a quarter of a bit; `look yield` lost some. So: `look` only among senders that share a clock, for example engines of one chip; otherwise `yield` and `in`.
 
-**Limits.** Simulation. Only for bits without a line code (not NRZI, not Manchester). The loser's checksum goes on with its own bits, so it is of no use to hear the winner's message with; a second engine listens. A real CAN bus is far slower than this; the change is for faster made-up buses and for shorter programs.
+**Limits.** Simulation. Only for bits without a line code (not NRZI, not Manchester). The loser's checksum goes on with its own bits, so it is of no use to hear the winner's message with; a second engine listens. `yield` holds back only this lane and only in `out ... tsr`: a side-set or a `set` in another instruction still pulls the line, and with a differential pair the second wire stays low after a loss. A real CAN bus is far slower than this; the change is for faster made-up buses and for shorter programs.
 
 **Not new:** every CAN controller does this. New for us is only that it costs two bits of an instruction in a small programmable engine.

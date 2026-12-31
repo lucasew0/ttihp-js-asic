@@ -62,11 +62,20 @@ def test_control_wrong_models(kind):
     assert any(tumble.trial(f"ty/{i}", model=Wrong)[0] for i in (4, 0, 3, 1))
 
 
-@pytest.mark.parametrize("i", range(6))
+@pytest.mark.parametrize("i", range(4))
 def test_races(i):
+    """Shortest bit: 5 clocks, 6 with a clock of cable; a clock less with `yield`, two less with `look yield`"""
     t = race.Race(f"test/{i}")
-    old, new = t.shortest("old"), t.shortest("new")
-    assert new <= 3 + t.delay and old - new == 2, (str(t), old, new)
+    old, by_in, look = (t.lengths(k) for k in ("old", "in", "look"))
+    assert (min(old), min(by_in), min(look)) == (5 + t.delay, 4 + t.delay, 3 + t.delay), (str(t), old, by_in, look)
+    assert by_in == list(range(4 + t.delay, 13)) and look == list(range(3 + t.delay, 13))
+
+
+@pytest.mark.parametrize("i", range(2))
+def test_another_sender_is_early(i):
+    """By two clocks: then `look` comes too late at every length, and an `in` in the middle of the bit is right"""
+    t = race.Race(f"test/{i}")
+    assert t.lengths("in", 2) == [10, 11, 12] and t.lengths("look", 2) == []
 
 
 @pytest.mark.parametrize("kind", ("no look", "no yield", "look at all"))

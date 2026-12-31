@@ -1,5 +1,5 @@
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 43b29de..b492357 100644
+index 43b29de..d45c740 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -78,7 +78,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
@@ -11,25 +11,27 @@ index 43b29de..b492357 100644
  | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
  | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
  | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
-@@ -112,7 +112,15 @@ samples a lane that is driven or released high but reads 0, the collision flag i
+@@ -112,6 +112,18 @@ samples a lane that is driven or released high but reads 0, the collision flag i
  that same cycle, at the sample point the program chose. This gives CAN/I2C arbitration loss and I2C clock stretching (WAIT on the SCL lane).
  Formal property: an OD lane never has `oe & out`.
  
--### 4.4 Reflex table (4 slots)
-+### 4.Who loses against another sender has to be silent before the next bit (CAN, I2C, SMBus). `out l0 tsr look yield`
-+does that without a look and a jump of the program's own. `look`: if the bit before was sent high and the lane reads low when
-+this one goes out, the collision flag is set. `yield`: while the flag is set, from this very bit on, the lane stays released and
-+the engine goes through the rest of its word in silence. The bits that decide who may speak and the one behind them get both words, the rest
-+only `yield`, because a damaged bit there is no lost race. `jmp coll` at the end tells how it went, `ctl clr_coll` (or the host)
-+clears the flag; a restart does not. The first bit after a `wait`, a start or a time without data looks at nothing. CRC and stuffing go on with the engine's own bits,
-+so a loser's CRC is of no use. With no more than a clock of cable a bit may be as short as 4 clocks; it was 6.
++Who loses against another sender has to be silent before the next bit (CAN, I2C, SMBus). `out l0 tsr yield` leaves the lane
++released while the collision flag is set, and the engine goes through the rest of its word in silence. So `out l0 tsr yield` and an ordinary
++`in l0` later in the bit, at the moment the program chooses, are all that a bit of the number needs, without a jump: the `in` sets the flag. `jmp coll` at the end tells
++how it went, `clr coll` (or the host) clears the flag; a restart does not. After the number no `in` follows, because a damaged bit there is no lost race.
 +
-+4 Reflex table (4 slots)
++`look` saves the `in` as well: if the bit before was sent high and the lane reads low when this one goes out, the flag is set, one clock before the new bit is on the wire.
++That is the very end of the bit before, so it is only right if no other sender is ahead of this one by more than about a clock, for example engines of
++one chip. If another sender may be earlier, use `in`. With `look` the bit behind the number gets it too. The first bit after a `wait`, a start or a time without data looks at nothing.
++
++Only for bits without a line code. CRC and stuffing go on with the engine's own bits, so a loser's CRC is of no use. `yield` holds back this one lane and
++only in `out ... tsr`: a side-set or a `set` in another instruction still pulls the line, and with a differential pair (SSCFG DIFF) the second wire stays low after a loss.
++
+ ### 4.4 Reflex table (4 slots)
  
  Slot: `en, count[4:0], mask[7:0], match[7:0], value, irq`. After every IN, a slot fires if
- `rx_count == count && (rx_data[7:0] & mask) == match`; the lowest firing slot latches
 diff --git a/docs/registers.md b/docs/registers.md
-index 560d0a6..e48e38a 100644
+index 560d0a6..e92c243 100644
 --- a/docs/registers.md
 +++ b/docs/registers.md
 @@ -123,7 +123,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
@@ -37,7 +39,7 @@ index 560d0a6..e48e38a 100644
  | `001ssdddprll000q` | `wait high\|low\|rise\|fall l{l} [resync]` | until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock |
  | `001ssdddpxxxeeee` | `wait [!]txavail\|doorbell\|reflex` | until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4) |
 -| `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
-+| `010ssdddlleecqrx` | `out l{l} tsr\|0\|1\|reflex [crc] [look] [yield]` | drive one bit; tsr goes through the coder. Raw tsr only: look (q) sets COLLISION if the line was low although the bit before had released it, yield (r) leaves the line released while COLLISION is set |
++| `010ssdddlleecqrx` | `out l{l} tsr\|0\|1\|reflex [crc] [look] [yield]` | drive one bit; tsr goes through the coder. Raw tsr only: yield (r) leaves the line released while COLLISION is set, look (q) sets COLLISION if the line is low at the very end of a bit that had released it |
  | `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
  | `100ssdddmmmmvvvv` | `set l0={v} l1={v} ...` | set several lanes at once |
  | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
@@ -114,7 +116,7 @@ index eb15115..30e626d 100644
              s = f"in l{f['l']}" + " dec" * f["e"] + " crc" * f["c"]
          elif n == "set":
 diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
-index d289821..739524a 100644
+index d289821..9cce127 100644
 --- a/sw/braavos/spec.toml
 +++ b/sw/braavos/spec.toml
 @@ -286,9 +286,9 @@ doc = "until TX data is available (2), the doorbell rings (3) or a reflex slot h
@@ -126,7 +128,7 @@ index d289821..739524a 100644
 -doc = "drive one bit; tsr goes through the coder"
 +bits = "010ssdddlleecqrx"
 +text = "out l{l} tsr|0|1|reflex [crc] [look] [yield]"
-+doc = "drive one bit; tsr goes through the coder. Raw tsr only: look (q) sets COLLISION if the line was low although the bit before had released it, yield (r) leaves the line released while COLLISION is set"
++doc = "drive one bit; tsr goes through the coder. Raw tsr only: yield (r) leaves the line released while COLLISION is set, look (q) sets COLLISION if the line is low at the very end of a bit that had released it"
  
  [[bit_engine.ops]]
  name = "in"

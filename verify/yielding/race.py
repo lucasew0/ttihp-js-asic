@@ -5,7 +5,8 @@ a 0 where it sent a 1 has to be silent before the next bit. In the end only the 
 judge looks at the wire on every clock in the middle of each bit, and at the collision flags: they are set in the losers and in nobody else. In some races one bit of the value is
 damaged (pulled low by force): that is no lost race, and the sender goes on.
 
-`old`: the program for the chip that we have (send, read back, jump). `new`: `look yield` in the number bits and the bit behind them, `yield` in the rest."""
+`old`: the program for the chip that we have (send, read back, jump). `in`: `yield` in every bit and an `in` in the middle of each bit of the number. `look`: `look yield` in the number
+bits and the bit behind them, `yield` in the rest. `early`: the perfect sender begins so many clocks before the engines. (`in` and `early` are from another thread's check.)"""
 
 import os
 import random
@@ -34,15 +35,22 @@ def program(kind, x, a, d):
         see = max(3, min(x - 2, 4 + (x - 6) // 2))                              # (from the output to the look at it)
         for _ in range(a):
             p += pause("out l0 tsr", see) + ["in l0"] + ["jmp coll e"] + (pause("nop", x - see - 2) if x > see + 2 else [])
+    elif kind == "in":
+        see = max(3, min(x - 1, 4 + (x - 5) // 2))
+        for _ in range(a):
+            p += pause("out l0 tsr yield", see) + ["in l0"] + (pause("nop", x - see - 1) if x > see + 1 else [])
+        p += pause("out l0 tsr yield", x)
     else:
         for j in range(a + 1):
-            p += pause("out l0 tsr " + {"new": "look yield", "no look": "yield", "no yield": "look"}.get(kind, "look yield"), x)
+            p += pause("out l0 tsr " + {"no look": "yield", "no yield": "look"}.get(kind, "look yield"), x)
     rest = "out l0 tsr" + {"old": "", "no yield": ""}.get(kind, " look yield" if kind == "look at all" else " yield")
     p += [("b: " * (k == 0)) + q for k, q in enumerate(pause(rest, x - 1))] + ["jmp x-- b"]
     return p + (["set l0=1", "jmp w", "e: jmp w"] if kind == "old" else ["set l0=1", ".wrap"])
 
 
 class Race:
+    early = 0
+
     def __init__(self, seed):
         self.seed, r = seed, random.Random(seed)
         self.a, self.d, self.delay = r.randint(3, 6), r.randint(3, 8), r.randint(0, 1)
@@ -94,10 +102,11 @@ class Race:
             for j in range(-1, n + 2):
                 bit = 0 if j < 0 else word[3][j] if alive and j < n else 1
                 self.mine = bit & (j != hurt)
-                b.clock(x)
+                b.clock(x - self.early * (j == -1))
                 if alive and 0 <= j < self.a and bit and not seen[-1]:
                     alive = False
             self.mine = 1
+            b.clock(5)
             for j, v in enumerate([0] + want + [1, 1]):
                 middle = seen[begin + j * x + -(-2 * x // 5):begin + j * x + -(-4 * x // 5)]
                 if set(middle) != {v}:
@@ -107,19 +116,14 @@ class Race:
                     return f"round {i}: engine {e} {'does not know that it lost' if e != wins else 'thinks that it lost'}"
         return None
 
-    def shortest(self, kind):
-        """The shortest bit in clocks at which everything is still right, coming from long ones"""
-        best = None
-        for x in range(12, 2, -1):
-            wrong = self.run(kind, x)
-            if wrong and best:
-                break
-            best = best if wrong else x
-        return best
+    def lengths(self, kind, early=0):
+        """The bits, 3 to 12 clocks, at which everything is right"""
+        self.early = early
+        return [x for x in range(3, 13) if not self.run(kind, x)]
 
 
 if __name__ == "__main__":
     seed, a, b = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     for i in range(a, b):
         t = Race(f"{seed}/{i}")
-        print(i, t, {k: t.shortest(k) for k in ("old", "new")}, flush=True)
+        print(i, t, *(f"\n   sender {e:+d}: " + str({k: t.lengths(k, e) for k in ("old", "in", "look")}) for e in (0, 1, 2)), flush=True)

@@ -13,7 +13,7 @@ import sys
 import z3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "../computer")]
+sys.path[:0] = [HERE, os.path.join(HERE, ".."), os.path.join(HERE, "../computer")]
 
 import conftest  # noqa: E402,F401  (makes the changed chip)
 import forgets  # noqa: E402

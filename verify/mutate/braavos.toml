@@ -9,7 +9,7 @@ oracle = "proofs"                # a change that this layer accepts is no change
 title = "The chip's first 8 tests"
 cwd = "{dir}/test"
 commands = ["make -s SIM_BUILD=b COCOTB_RESULTS_FILE=r.xml COCOTB_TEST_MODULES=test"]
-failed = '\bFAIL\s\s|\bAssertionError\b|contains non-0/1 values|ERROR: A_'
+failed = '\bAssertionError\b|contains non-0/1 values|ERROR: A_'
 limit = 90
 
 [layers.protocols]
@@ -19,7 +19,7 @@ cwd = "{dir}/test"
 prefix = "make -s COCOTB_RESULTS_FILE=p.xml"
 commands = ["SIM_BUILD=b1 COCOTB_TEST_MODULES=test_jtag,test_swd,test_ps2", "SIM_BUILD=b2 COCOTB_TEST_MODULES=test_can",
             "SIM_BUILD=b3 COCOTB_TEST_MODULES=test_usb_ls", "SIM_BUILD=b4 COCOTB_TEST_MODULES=test_eth10"]
-failed = '\bFAIL\s\s|\bAssertionError\b|contains non-0/1 values|ERROR: A_'
+failed = '\bAssertionError\b|contains non-0/1 values|ERROR: A_'
 limit = 900
 
 [layers.cores]

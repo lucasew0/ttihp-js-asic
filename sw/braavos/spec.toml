@@ -234,6 +234,11 @@ fields = [["PIN", 4, 0, "rw", "input to watch, numbered as in LANEIN0; one regis
   ["STAY", 7, 7, "rw", "stay let go until this register is written"], ["RESTART", 8, 8, "rw", "start the engine again when it happens, if it runs"],
   ["ACTIVE", 9, 9, "ro", "the lanes are let go now"], ["LANES", 15, 12, "rw", "lanes of this engine that let go, 1.5 to 2.5 clocks from pin to pin"]]
 
+[[blocks.global.regs]]
+name = "BOOT"
+at = 0x3C
+fields = [["IMAGE", 7, 0, "wo", "a write reads image n from the flash at n * 4096 and plays it into the host port"], ["BUSY", 0, 0, "ro", "being read; the host port is deaf"], ["OK", 1, 1, "ro", "the last one arrived whole"]]
+
 [blocks.feeder]
 base = 0xC0
 count = 4

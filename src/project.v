@@ -23,10 +23,12 @@ module tt_um_lucasew0_braavos (
   // ------------------------------------------------------------------
   // Reset and input synchronisers
   // ------------------------------------------------------------------
-  reg rst_a, rst;
+  reg rst_a, rst, rst_in;     // rst: the pin, or a start from the flash that went wrong
+  wire al_again;
   always @(posedge clk) begin
     rst_a <= ~rst_n;
-    rst   <= rst_a;
+    rst   <= rst_a | al_again;
+    rst_in <= rst_a;
   end
 
   reg [7:0] ui_s1, ui_s2, uio_s1, uio_s2;
@@ -46,9 +48,14 @@ module tt_um_lucasew0_braavos (
   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
   reg         rd_by_f1, rd_by_f2;     // the same for the feeder
 
+  // The host port listens to the host, or to the flash when the chip is its own host
+  wire       al_busy, al_ok, al_away, al_sck, al_csn, al_mosi, f_on, f_csn, f_sck, f_out, al_go, al_later;
+  wire [4:0] al_start;
+  wire [7:0] h_cmd;
   braavos_host_spi u_host (
       .clk(clk), .rst(rst),
-      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
+      .sck(al_busy ? al_sck : ui_s2[7]), .csn(al_busy ? al_csn : ui_s2[6] | al_away),
+      .mosi(al_busy ? al_mosi : ui_s2[5]), .miso(h_miso), .cmd(h_cmd),
       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
       .bus_rvalid(bus_rvalid & ~rd_by_be2 & ~rd_by_f2), .bus_rdata(bus_rdata)
   );
@@ -99,6 +106,17 @@ module tt_um_lucasew0_braavos (
   wire       csr_re = b_req & ~b_we & sel_csr & ~(h_req & h_spec);   // side-effecting reads
   wire [7:0] ca     = b_addr[7:0];
   wire [3:0] pidx   = ca[3:0] - 4'd2;    // output pin select, CSR 0x82 + pin
+  assign      al_go  = csr_we & (ca == 8'hBC);
+  assign      al_later = al_busy & ~(&b_wdata[15:14]);   // an image starts things only when it has arrived whole, or by saying so with two bits
+
+  braavos_alone u_alone (
+      .clk(clk), .rst(rst_in), .strap(ui_s2[7] & ~ui_s2[6]), .csn_pin(ui_s2[6]), .pick(ui_s2[4:0]),
+      .go(al_go), .go_image(b_wdata[7:0]), .data(uio_s2[2]), .cmd(h_cmd),
+      .later(csr_we & (ca == 8'h80) & al_later), .later_what({b_wdata[8], b_wdata[3:0]}), .start(al_start),
+      .never({b_wdata[9], b_wdata[7:4]} & {5{csr_we & (ca == 8'h80)}}),
+      .port_sck(al_sck), .port_csn(al_csn), .port_mosi(al_mosi), .busy(al_busy), .ok(al_ok), .away(al_away), .again(al_again),
+      .f_on(f_on), .f_csn(f_csn), .f_sck(f_sck), .f_out(f_out)
+  );
 
   // ------------------------------------------------------------------
   // SRAM (inputs registered, as the macro requires)
@@ -300,6 +318,7 @@ module tt_um_lucasew0_braavos (
   wire [15:0] all_pp    = {e_pp[3],    e_pp[2],    e_pp[1],    e_pp[0]};       // always driven
   wire [15:0] all_held  = {grd_m1[3],  grd_m1[2],  grd_m1[1],  grd_m1[0]};     // lanes that a guard has taken off, after the next clock edge
   wire [3:0]  e_quiet   = {{2{tw_rst[1]}}, {2{tw_rst[0]}}};                    // an engine in reset lets go
+  wire [7:0]  p_uio, p_uoe;
   genvar gp;
   generate
     for (gp = 0; gp < 14; gp = gp + 1) begin : g_pin
@@ -312,9 +331,9 @@ module tt_um_lucasew0_braavos (
       wire       fall  = e_stay[sel[3:2]] ? all_val[sel] : all_next[sel];
       wire       rise  = all_late[sel] ? all_val[sel] : fall;
       if (gp < 8) begin : g_io
-        braavos_halfedge u_out (.clk(clk), .rise(rise), .fall(fall), .low(on & (quiet | ~od & inv)), .high(on & (quiet | ~od & ~inv)), .pin(uio_out[gp]));
+        braavos_halfedge u_out (.clk(clk), .rise(rise), .fall(fall), .low(on & (quiet | ~od & inv)), .high(on & (quiet | ~od & ~inv)), .pin(p_uio[gp]));
         wire drive = on & ~quiet & ~all_held[sel];
-        braavos_halfedge u_oe  (.clk(clk), .rise(rise), .fall(fall), .low(drive & (pp | od)), .high(drive & pp), .pin(uio_oe[gp]));
+        braavos_halfedge u_oe  (.clk(clk), .rise(rise), .fall(fall), .low(drive & (pp | od)), .high(drive & pp), .pin(p_uoe[gp]));
       end else begin : g_o
         // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
         wire idle  = quiet | all_held[sel] | ~od & ~pp;
@@ -329,6 +348,8 @@ module tt_um_lucasew0_braavos (
       assign uo_loop[gp-8] = pinsel[gp][4] & (~e_loe[pinsel[gp][3:2]][pinsel[gp][1:0]] | e_out[pinsel[gp][3:2]][pinsel[gp][1:0]]);
     end
   endgenerate
+  assign uio_out  = f_on ? {4'hF, f_sck, 1'b0, f_out, f_csn} : p_uio;       // the flash's pins, when the chip is its own host
+  assign uio_oe   = f_on ? 8'hEB : p_uoe;
 
   // ------------------------------------------------------------------
   // CRC units
@@ -411,7 +432,7 @@ module tt_um_lucasew0_braavos (
   reg [15:0] timer;
   integer    pi;
   always @(posedge clk) begin
-    g_start <= 4'd0;
+    g_start <= al_start[3:0];
     g_stop  <= 4'd0;
     be_rst_req <= 1'b0;
     if (rst) begin
@@ -423,11 +444,12 @@ module tt_um_lucasew0_braavos (
     end else begin
       timer <= timer + 16'd1;
       if (be_halted && !be_rst_req) be_run <= 1'b0;   // not if it was told to begin anew just as it halted
+      if (al_start[4]) be_run <= 1'b1;
       if (csr_we) begin
         if (ca == 8'h80) begin
-          g_start    <= b_wdata[3:0];
+          if (!al_later) g_start <= b_wdata[3:0] | al_start[3:0];
           g_stop     <= b_wdata[7:4];
-          if (b_wdata[8])  be_run <= 1'b1;
+          if (b_wdata[8] && !al_later) be_run <= 1'b1;
           if (b_wdata[9])  be_run <= 1'b0;
           be_rst_req <= b_wdata[10];
           if (b_wdata[11]) be_fast <= 1'b1;
@@ -459,6 +481,7 @@ module tt_um_lucasew0_braavos (
     else if (ca == 8'hB8) csr_rd = timer;
     else if (ca == 8'hBA) csr_rd = {tw_why[1], tw_why[0], tw_bad, 2'd0, tw_hold, 2'd0, tw_on};
     else if (ca[7:4] == 4'hC) csr_rd = f_rdata;
+    else if (ca == 8'hBC) csr_rd = {14'd0, al_ok, al_busy};
   end
 
   // Read pipeline: data returns two cycles after the request

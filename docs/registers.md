@@ -117,6 +117,9 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 |  |  |  | 8 | RESTART | rw | start the engine again when it happens, if it runs |
 |  |  |  | 9 | ACTIVE | ro | the lanes are let go now |
 |  |  |  | 15:12 | LANES | rw | lanes of this engine that let go, 1.5 to 2.5 clocks from pin to pin |
+| 0x3c | BOOT |  | 7:0 | IMAGE | wo | a write reads image n from the flash at n * 4096 and plays it into the host port |
+|  |  |  | 0 | BUSY | ro | being read; the host port is deaf |
+|  |  |  | 1 | OK | ro | the last one arrived whole |
 
 ## Feeder channel: 0x80c0 + 0x4 each, 4 of them
 

@@ -24,11 +24,11 @@ def inputs(cell):
 
 
 def port(net):
-    """The pin at the end of a net, behind any buffers"""
+    """The pin at the end of a net, behind any gates: the multiplexer of the flash's pins, and buffers"""
     for b in net.getBTerms():
         return b
     for i in net.getITerms():
-        if i.isInputSignal() and "_buf_" in i.getInst().getMaster().getName():
+        if i.isInputSignal() and "_df" not in i.getInst().getMaster().getName():
             for o in i.getInst().getITerms():
                 if o.isOutputSignal() and o.getNet() and port(o.getNet()):
                     return port(o.getNet())

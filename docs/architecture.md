@@ -237,6 +237,22 @@ the RP2350 does in mode 0, is not understood: use mode 3 or drive CS_n by progra
 A transaction that breaks off has written its whole words and does not disturb the next one.
 A read that breaks off after the address has taken its word out of the FIFO all the same.
 
+### 7.1 Starting without a host
+
+If SCK (ui7) is high and CS_n (ui6) is low when the reset ends, which no host in mode 0 does, the chip reads its own
+program from an ordinary SPI flash and plays it into the host port, at clk/8. The pins are those of Tiny Tapeout's QSPI
+Pmod: uio0 CS_n, uio1 data to the flash, uio2 data from it, uio3 SCK; uio5 to uio7 are held high meanwhile; uio4 is not driven, so a
+device may hang on it. ui0 to ui4
+say which of the images 0 to 31 it is; image n lies at n * 4096. The chip tries until one arrives whole, and takes back what a damaged one wrote into
+registers by resetting itself (the byte-engine's memory and the program stores keep it).
+A write to BOOT (0xBC) reads image 0 to 255, one try; reading BOOT gives busy (bit 0) and whole (bit 1).
+
+An image is made of blocks of 32 bytes: a byte with the number of words (1 to 14) in the upper half and 2 (write) or 3
+(read one word) in the lower, two bytes of address, 28 bytes of words filled up with 0, and a CRC-8 (0x07) of the 31
+bytes before. A byte 0xFF in place of the first ends it. The first wrong block ends the reading. What an image starts
+through GCTRL waits until the whole image was right and the pins are free again, unless bits 15 and 14 are both set.
+The host port is deaf while the flash is read, and then until CS_n has been high. `verify/alone/image.py` on branch `claude/project-thread-b0jedm` makes images.
+
 | Address | Contents |
 |---|---|
 | 0x0000-0x01FF | byte-engine SRAM |

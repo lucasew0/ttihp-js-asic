@@ -29,7 +29,7 @@ class Side:
         self.ports = {f'{n}[{i}]': (p['direction'], b) for n, p in m['ports'].items() for i, b in enumerate(p['bits'])}
 
 
-def copies(h, left, named, width=256):
+def copies(h, left, named, width=8192):
     """For each register without a partner: the named one that takes the same value whenever it changes."""
     full = (1 << width) - 1; rnd = random.Random(1); v = {'0': 0, '1': full}
     def val(b):
@@ -50,7 +50,7 @@ def copies(h, left, named, width=256):
     for q in left:
         change = val(h.reg[q]) ^ val(q)
         fits = [p for p in named if not (val(h.reg[p]) ^ val(h.reg[q])) & change]
-        if change and len(fits) == 1: out[q] = fits[0]
+        if change and fits: out[q] = fits[0]        # only a guess, the solver decides
     return out
 
 
@@ -113,9 +113,9 @@ def compare(d, quiet=False, only=''):
     pairs += [(n, b, h.ports[n][1]) for n, (way, b) in g.ports.items() if way == 'output']
     ask = [p for p in pairs if re.search(only, p[0])]; bad = []; easy = 0
     # two copies begin alike only if a reset gives them a fixed value
-    rst = next(val[0][b] for b in g.reg if 'u.rst' in g.names[b])
+    rst = [next(val[0][b] for b in g.reg if 'u.rst' in g.names[b]), val[0][g.ports['clk[0]'][1]]]
     for n, a, b in (pairs[i] for i in twice):
-        if sat.solve(assumptions=[rst, value(0, a)]) and sat.solve(assumptions=[rst, -value(0, a)]): bad.append(n + ' after reset')
+        if sat.solve(assumptions=[*rst, value(0, a)]) and sat.solve(assumptions=[*rst, -value(0, a)]): bad.append(n + ' after reset')
     for n, a, b in ask:
         x, y = value(0, a), value(1, b)
         if x == y: easy += 1; continue

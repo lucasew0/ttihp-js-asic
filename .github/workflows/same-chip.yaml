@@ -1,0 +1,54 @@
+# Is the chip that GitHub laid out the chip we wrote? Takes the netlist of finished builds and compares it with the
+# source of the same commit: every register and every pin, whatever the registers hold (verify/samechip/chip.py).
+# For another build: its run id and its commit in the list below.
+name: same chip
+on:
+  push:
+    branches: [claude/project-thread-b0jedm]
+    paths: ['.github/workflows/same-chip.yaml', 'verify/samechip/*.py', 'verify/samechip/*.v']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: v0.1-baseline, run: 51709753568, commit: a4772636 }
+          - { chip: v0.1-merged, run: 52278066900, commit: f67400c }
+          - { chip: v0.1-half-clock, run: 52298195812, commit: 0bc2113 }
+          - { chip: combined-undo-twins, run: 52465921585, commit: '1773146' }
+          - { chip: combined-undo-twins-margin, run: 52809931057, commit: 26efc2d }
+    env:
+      PDK_ROOT: /home/runner/pdk
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install yowasp-yosys python-sat
+      - name: The source of that commit
+        run: |
+          mkdir chip && git archive ${{ matrix.commit }} src | tar x -C chip
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: logs
+      - name: Compare
+        run: |
+          N=$(find logs -path '*wokwi/final/nl/*.nl.v'); ls -la "$N"
+          cd verify && python samechip/chip.py ../chip/src "../$N"

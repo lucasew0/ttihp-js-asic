@@ -2751,11 +2751,11 @@ So one general fence does for a program with an unknown mistake what the proof a
 | loading programs; UART; SPI; I2C | 15.3 mW each | | 3.8; 4.0; 3.9; 3.9 mW |
 | 10 Mbit/s Ethernet, received | 15.4 mW | | 4.1 mW |
 
-**Is it still our chip?** One forgotten reason to wake up is a fault that shows once in a million clocks. So no test decides this but a proof (`asleep/chip.py`): the netlist of the finished rough layout, clock tree, gates, repairs and all, against our **unchanged** source. The clock is treated as a value, 1 on a clock with an edge: buffers pass it on, a gate is an AND, a register behind a sleeping gate keeps its value. Registers are paired by name, and a solver then compares what each register and each pin will be next, for every possible content of all registers and every input. **5,050 next values, none differs**, 40 to 110 s. Six registers that synthesis had kept twice were found and proved to be copies.
+**Is it still our chip?** One forgotten reason to wake up is a fault that shows once in a million clocks. So no test decides this but a proof (`samechip/chip.py`): the netlist of the finished rough layout, clock tree, gates, repairs and all, against our **unchanged** source. The clock is treated as a value, 1 on a clock with an edge: buffers pass it on, a gate is an AND, a register behind a sleeping gate keeps its value. Registers are paired by name, and a solver then compares what each register and each pin will be next, for every possible content of all registers and every input. **5,050 next values, none differs**, 40 to 110 s. Six registers that synthesis had kept twice were found and proved to be copies.
 
 **Would it notice?** 30 mistakes planted in the netlist of the layout (a gate of another kind, a register on the clock of another group, a group that never sleeps although its enable was needed): 30 of 30. Seven reasons to wake up left out of the source, one at a time: 7 of 7.
 
-**The same tool works for any layout of this chip**, also without this change: `python asleep/chip.py src NETLIST.nl.v`. Such comparisons are routine in companies (Formality, Conformal); this one is 200 lines and needs only Yosys and a SAT solver.
+**The same tool works for any layout of this chip**, also without this change: `python samechip/chip.py ../src NETLIST.nl.v`. Such comparisons are routine in companies (Formality, Conformal); this one is 200 lines and needs only Yosys and a SAT solver.
 
 **Made-up protocols.** A chip that is proved the same on every clock can't answer differently; 50 fresh jobs of ten kinds were run on both anyway: every line of the 50 reports is the same.
 

@@ -11,7 +11,7 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.environ.get("VERIFY_SRC") or os.path.join(HERE, "../../src")
-sys.path[:0] = [HERE, os.path.join(HERE, "..")]
+sys.path[:0] = [HERE, os.path.join(HERE, "../samechip"), os.path.join(HERE, "..")]
 
 
 @pytest.fixture(scope="session")

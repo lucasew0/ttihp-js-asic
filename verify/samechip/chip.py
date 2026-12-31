@@ -1,7 +1,7 @@
 """Is a netlist our chip? Brings the source and a netlist (or a second source) into one form and compares them with same.py.
 
-python asleep/chip.py SRC NETLIST.nl.v     the netlist of a layout, needs PDK_ROOT for the function of each cell
-python asleep/chip.py SRC OTHER_SRC        two sources; the second one is synthesised with clock gates first
+python samechip/chip.py SRC NETLIST.nl.v     the netlist of a layout, needs PDK_ROOT for the function of each cell
+python samechip/chip.py SRC OTHER_SRC        two sources; the second one is synthesised with clock gates first
 """
 
 import json
@@ -16,10 +16,14 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 from lib.rtl import _run_yosys  # noqa: E402
 import same  # noqa: E402
 
-FILES = ["project.v", "braavos_bit_engine.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_fifo.v", "braavos_host_spi.v"]
+OTHER = {"braavos_store.v": "store.v", "sram_bb.v": "sram.v"}         # these two are described anew, see there
 STATES = "S_FETCH = 3'd0, S_FWAIT = 3'd1, S_EXEC = 3'd2, S_MEM = 3'd3, S_MWAIT = 3'd4, S_WAITEV = 3'd5;"
 ONE_EACH = "S_FETCH = 6'd1, S_FWAIT = 6'd8, S_EXEC = 6'd4, S_MEM = 6'd32, S_MWAIT = 6'd2, S_WAITEV = 6'd16;"
 TOP = "tt_um_lucasew0_braavos"
+
+
+def verilog(src):
+    return sorted(f for f in os.listdir(src) if f.endswith(".v"))
 
 
 def edit(text, old, new):
@@ -28,12 +32,15 @@ def edit(text, old, new):
 
 
 def source(src, to, prefix, one_each):
-    """The source with one clock for everything and its latches as registers, see store.v."""
+    """The source with its edges written as steps (clk is 1 in a step with a rising edge, 0 in one with a falling edge) and
+    its latches as registers, see store.v."""
     out = []
-    for f in FILES + ["store.v", "sram.v", "top.v"]:
-        text = open(os.path.join(src if f in FILES else HERE, f)).read()
-        text = text.replace("always @(posedge clk)", "always @($global_clock)")
-        assert "posedge" not in text and "negedge" not in text, f
+    ours = verilog(src)
+    assert set(OTHER) <= set(ours)
+    for f in [f for f in ours if f not in OTHER] + ["store.v", "sram.v", "top.v"]:
+        text = open(os.path.join(src if f in ours else HERE, f)).read()
+        text = text.replace("always @(posedge clk)", "always @($global_clock) if (clk)").replace("always @(negedge clk)", "always @($global_clock) if (!clk)")
+        assert "@(posedge" not in text and "@(negedge" not in text, f
         if f == "braavos_byte_engine.v" and one_each:
             # Synthesis gives the six states one register each (its log lists them): same names, other numbers.
             # Only these six are ever written, so nothing else can be there after a reset.
@@ -41,7 +48,7 @@ def source(src, to, prefix, one_each):
             text = edit(text, STATES, ONE_EACH)
             names = re.findall(r"S_\w+(?= =)", ONE_EACH)
             text = edit(text, "reg [2:0]  state;", "reg [5:0]  state;\n  always @* assume (%s);" % " || ".join("state == " + n for n in names))
-        if f == "braavos_crc.v":            # the unit without the search never sets this bit
+        if f == "braavos_crc.v" and "SEARCH" in text:           # the unit without the search never sets this bit
             text = edit(text, "  wire [31:0] crc_next", "  always @* assume (SEARCH != 0 || !cfg[11]);\n  wire [31:0] crc_next")
         out.append(prefix + f)
         open(os.path.join(to, prefix + f), "w").write(text)
@@ -55,9 +62,9 @@ def gates(src, tmp, width=4):
     """A quick synthesis with a clock gate for every group of at least `width` registers. Returns how many and what sleeps."""
     d = os.path.join(tmp, "gated")
     os.makedirs(d)
-    for f in FILES + ["braavos_store.v", "sram_bb.v"]:
+    for f in verilog(src):
         shutil.copy(os.path.join(src, f), d)
-    names = " ".join(FILES + ["braavos_store.v", "sram_bb.v"])
+    names = " ".join(verilog(src))
     open(os.path.join(d, "bb.v"), "w").write("(* blackbox *) module sg13cmos5l_lgcp_1 (input CLK, GATE, output GCLK); endmodule\n")
     # dfflegalize and the map at the end leave the cells of the library that cells.v describes
     open(os.path.join(d, "map.v"), "w").write(

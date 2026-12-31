@@ -52,9 +52,3 @@ def test_the_settings_ask_for_the_gate_we_already_use(asleep):
     s = json.load(open(os.path.join(asleep, "config.json")))
     assert s["SYNTH_CLOCKGATE_MIN_WIDTH"] == 4 and s["SYNTH_CLOCKGATE_POSEDGE_ICG"] == "sg13cmos5l_lgcp_1/GATE/CLK/GCLK"
     assert "sg13cmos5l_lgcp_1 cg (.CLK(clk), .GATE(en), .GCLK(gclk));" in open(os.path.join(asleep, "braavos_store.v")).read()
-
-
-@pytest.mark.skipif("LAYOUT" not in os.environ or "PDK_ROOT" not in os.environ, reason="needs LAYOUT=netlist of a layout and PDK_ROOT")
-def test_a_layout_is_our_chip(tmp_path):
-    r = chip.compare(OURS, os.path.abspath(os.environ["LAYOUT"]), str(tmp_path))
-    assert r["differ"] == [] and r["compared"] > 5000

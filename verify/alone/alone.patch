@@ -1,0 +1,290 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 77e7aad..c9a2a2c 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -194,6 +194,20 @@ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment
+ (FIFO pops); later words are prefetched, so FIFOs are read one word per transaction.
+ Host accesses win arbitration; the byte-engine waits a cycle.
+ 
++### 7.1 Starting without a host
++
++If SCK (ui7) is high and CS_n (ui6) is low when the reset ends, which no host in mode 0 does, the chip reads its own
++program from an ordinary SPI flash and plays it into the host port, at clk/8. The pins are those of Tiny Tapeout's QSPI
++Pmod: uio0 CS_n, uio1 data to the flash, uio2 data from it, uio3 SCK; uio4 to uio7 are held high meanwhile. ui0 to ui4
++say which of the images 0 to 31 it is; image n lies at n * 4096. The chip tries until one arrives whole.
++A write to BOOT (0xBC) reads image 0 to 255, one try; reading BOOT gives busy (bit 0) and whole (bit 1).
++
++An image is made of blocks of 32 bytes: a byte with the number of words (1 to 14) in the upper half and 2 (write) or 3
++(read one word) in the lower, two bytes of address, 28 bytes of words filled up with 0, and a CRC-8 (0x07) of the 31
++bytes before. A byte 0xFF in place of the first ends it. The first wrong block ends the reading. What an image starts
++through GCTRL waits until the whole image was right and the pins are free again, unless bits 15 and 14 are both set.
++The host port is deaf while the flash is read, and then until CS_n has been high. `verify/alone/image.py` makes images.
++
+ | Address | Contents |
+ |---|---|
+ | 0x0000-0x01FF | byte-engine SRAM |
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..41e1252 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -98,6 +98,9 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
+ |  |  |  | 9 | RUN | ro |  |
+ | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
++| 0x3c | BOOT |  | 7:0 | IMAGE | wo | a write reads image n from the flash at n * 4096 and plays it into the host port |
++|  |  |  | 0 | BUSY | ro | being read; the host port is deaf |
++|  |  |  | 1 | OK | ro | the last one arrived whole |
+ 
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+ 
+diff --git a/src/braavos_host_spi.v b/src/braavos_host_spi.v
+index 73700b4..6c885b7 100644
+--- a/src/braavos_host_spi.v
++++ b/src/braavos_host_spi.v
+@@ -16,6 +16,7 @@ module braavos_host_spi (
+     input  wire        csn,
+     input  wire        mosi,
+     output wire        miso,
++    output reg  [7:0]  cmd,           // the first byte of the transaction
+ 
+     output reg         bus_req,
+     output reg         bus_we,
+@@ -29,7 +30,6 @@ module braavos_host_spi (
+   reg [2:0] bit_cnt;
+   reg [7:0] sr_in;
+   reg [7:0] sr_out;
+-  reg [7:0] cmd;
+   reg [7:0] hi_byte;
+   reg [3:0] bidx;          // completed bytes, saturates at 15 (parity kept by the low bit)
+   reg [15:0] addr;
+@@ -105,3 +105,102 @@ module braavos_host_spi (
+     end
+   end
+ endmodule
++
++/*
++ * The chip as its own host: reads a program image from an ordinary SPI flash (command 0x03, clk/8) on the pins of
++ * Tiny Tapeout's QSPI Pmod and plays it into the host port, as if a computer were sending it.
++ *   uio0 CS_n, uio1 data to the flash, uio2 data from the flash, uio3 SCK, uio4 to uio7 high (WP, HOLD, the Pmod's RAMs)
++ * Image n lies at n * 4096. It is made of blocks of 32 bytes: 02 aH aL as for the host port, room for 14 words, CRC-8
++ * (polynomial 0x07) of the 31 bytes before. The upper half of the first byte says how many words count, the rest is
++ * filled with 0. A block can read, too (03), for what a read does. A first byte of 0xFF ends the image.
++ * What it is to start, it starts at the end (G_CTRL without bits 15 and 14), when the pins are free again, and only if every block was right.
++ * Begins when CS_n is low and SCK is high at the host port as the reset ends, which no host in mode 0 does (image
++ * ui[4:0], again and again until one arrives whole), or by a write to CSR BOOT (image 0 to 255, one try).
++ */
++module braavos_alone (
++    input  wire        clk,
++    input  wire        rst,
++    input  wire        strap,         // the host port's pins ask for it
++    input  wire        csn_pin,
++    input  wire [4:0]  pick,
++    input  wire        go,            // CSR write
++    input  wire [7:0]  go_image,
++    input  wire        later,         // a write of G_CTRL that waits for the end: these five
++    input  wire [4:0]  later_what,
++    input  wire [4:0]  never,         // a stop takes back what was put off
++    output reg  [4:0]  start,
++    input  wire        data,          // from the flash, synchronised
++    input  wire [7:0]  cmd,           // first byte of the block, as the host port got it
++    output wire        port_sck,      // to the host port
++    output wire        port_csn,
++    output wire        port_mosi,
++    output reg         busy,
++    output reg         ok,            // the last one arrived whole
++    output wire        away,          // the pin CS_n does not reach the host port
++    output reg         f_on,          // the flash's pins are ours
++    output reg         f_csn,
++    output reg         f_sck,
++    output reg         f_out
++);
++  reg        ask;                     // begin when the pins say so: after a reset, and after a failure
++  reg        lead;                    // sending the command
++  reg [10:0] cnt;                     // 8 clocks a bit
++  reg [7:0]  image;
++  reg [7:0]  crc;
++  reg [3:0]  words;                   // of this block
++  reg [4:0]  what;                    // to be started at the end: byte-engine, bit-engines
++  reg        hold;
++
++  wire [7:0] slot = cnt[10:3];
++  wire [2:0] tick = cnt[2:0];
++  wire       take = busy & ~lead & (tick == 3'd6);
++  wire [7:0] crc_next = {crc[6:0], 1'b0} ^ ((crc[7] ^ data) ? 8'h07 : 8'h00);
++  wire       hurt = (slot == 8'd255) & (tick == 3'd7) & (crc != 8'd0);
++  wire       over = (slot == 8'd8) & (tick == 3'd0) & (cmd[7:1] != 7'd1);
++  wire       whole = ok & (cmd == 8'h0F);
++
++  assign port_sck = ~(cnt[2] ^ cnt[1]) & ~lead;                  // rises at tick 6
++  // The port sees one transaction a block, cut off after its last word; the flash sees one long read
++  assign port_csn = lead | (tick == 3'd3 && (slot == 8'd0 || (slot[3:0] == 4'd8 && slot[7:4] == words + 4'd1)));
++  assign port_mosi = data & (slot >= 8'd4);
++  assign away     = busy | hold;
++
++  always @(posedge clk) begin
++    if (rst) begin
++      busy <= 1'b0; ok <= 1'b0; ask <= 1'b1; hold <= 1'b0;
++      lead <= 1'b0; cnt <= 11'd0; image <= 8'd0; crc <= 8'd0; words <= 4'd0;
++      what <= 5'd0; start <= 5'd0;
++      f_on <= 1'b0; f_csn <= 1'b1; f_sck <= 1'b0; f_out <= 1'b0;
++    end else begin
++      start <= 5'd0;
++      hold  <= busy | (hold & ~csn_pin);                          // a host that is in the middle of something waits for its next CS_n
++      f_on  <= busy | (f_on & ~f_csn);                            // one clock longer, so that CS_n is let go high
++      f_csn <= ~busy | (lead & (slot < 8'd8));
++      f_sck <= busy & tick[2] & ~(lead & (slot < 8'd8));
++      f_out <= lead & (slot == 8'd14 || slot == 8'd15 || (slot >= 8'd20 && slot < 8'd28 && image[3'd3 - slot[2:0]]));
++      if (!busy) begin
++        ask <= ask & strap;
++        if (go || (ask & strap)) begin
++          busy <= 1'b1; lead <= 1'b1; cnt <= 11'd0; ok <= 1'b0; crc <= 8'd0;
++          image <= go ? go_image : {3'd0, pick};
++          ask <= ~go;
++          what <= 5'd0;
++        end
++      end else begin
++        cnt <= cnt + 11'd1;
++        what <= (what & ~never) | (later ? later_what : 5'd0);
++        if (lead && slot == 8'd39 && tick == 3'd7) begin lead <= 1'b0; cnt <= 11'd0; end
++        if (take) crc <= crc_next;
++        if (take && slot < 8'd4) words <= {words[2:0], data};
++        if (!lead) begin
++          if (hurt) begin busy <= 1'b0; ok <= 1'b0; end
++          else if (slot == 8'd255 && tick == 3'd7) ok <= 1'b1;
++          if (over) begin
++            busy <= 1'b0; ok <= whole; ask <= ask & ~whole;
++            if (whole) start <= what;
++          end
++        end
++      end
++    end
++  end
++endmodule
+diff --git a/src/project.v b/src/project.v
+index 75a5069..3f04dba 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -45,9 +45,14 @@ module tt_um_lucasew0_braavos (
+   wire [15:0] bus_rdata;
+   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
+ 
++  // The host port listens to the host, or to the flash when the chip is its own host
++  wire       al_busy, al_ok, al_away, al_sck, al_csn, al_mosi, f_on, f_csn, f_sck, f_out, al_go, al_later;
++  wire [4:0] al_start;
++  wire [7:0] h_cmd;
+   braavos_host_spi u_host (
+       .clk(clk), .rst(rst),
+-      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
++      .sck(al_busy ? al_sck : ui_s2[7]), .csn(al_busy ? al_csn : ui_s2[6] | al_away),
++      .mosi(al_busy ? al_mosi : ui_s2[5]), .miso(h_miso), .cmd(h_cmd),
+       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
+       .bus_rvalid(bus_rvalid & ~rd_by_be2), .bus_rdata(bus_rdata)
+   );
+@@ -87,6 +92,17 @@ module tt_um_lucasew0_braavos (
+   wire       csr_re = b_req & ~b_we & sel_csr & ~(h_req & h_spec);   // side-effecting reads
+   wire [7:0] ca     = b_addr[7:0];
+   wire [3:0] pidx   = ca[3:0] - 4'd2;    // output pin select, CSR 0x82 + pin
++  assign      al_go  = csr_we & (ca == 8'hBC);
++  assign      al_later = al_busy & ~(&b_wdata[15:14]);   // an image starts things only when it has arrived whole, or by saying so with two bits
++
++  braavos_alone u_alone (
++      .clk(clk), .rst(rst), .strap(ui_s2[7] & ~ui_s2[6]), .csn_pin(ui_s2[6]), .pick(ui_s2[4:0]),
++      .go(al_go), .go_image(b_wdata[7:0]), .data(uio_s2[2]), .cmd(h_cmd),
++      .later(csr_we & (ca == 8'h80) & al_later), .later_what({b_wdata[8], b_wdata[3:0]}), .start(al_start),
++      .never({b_wdata[9], b_wdata[7:4]} & {5{csr_we & (ca == 8'h80)}}),
++      .port_sck(al_sck), .port_csn(al_csn), .port_mosi(al_mosi), .busy(al_busy), .ok(al_ok), .away(al_away),
++      .f_on(f_on), .f_csn(f_csn), .f_sck(f_sck), .f_out(f_out)
++  );
+ 
+   // ------------------------------------------------------------------
+   // SRAM (inputs registered, as the macro requires)
+@@ -203,8 +219,8 @@ module tt_um_lucasew0_braavos (
+     end
+   endgenerate
+ 
+-  assign uio_out  = p_out[7:0];
+-  assign uio_oe   = p_oe[7:0];
++  assign uio_out  = f_on ? {4'hF, f_sck, 1'b0, f_out, f_csn} : p_out[7:0];
++  assign uio_oe   = f_on ? 8'hFB : p_oe[7:0];
+   // Output-only pins: a released (oe = 0) lane idles high, like a pulled-up wire
+   assign uo_proto = (p_out[13:8] & p_oe[13:8]) | (~p_oe[13:8] & {pinsel[13][4], pinsel[12][4],
+                      pinsel[11][4], pinsel[10][4], pinsel[9][4], pinsel[8][4]});
+@@ -245,7 +261,7 @@ module tt_um_lucasew0_braavos (
+   reg [15:0] timer;
+   integer    pi;
+   always @(posedge clk) begin
+-    g_start <= 4'd0;
++    g_start <= al_start[3:0];
+     g_stop  <= 4'd0;
+     be_rst_req <= 1'b0;
+     if (rst) begin
+@@ -256,11 +272,12 @@ module tt_um_lucasew0_braavos (
+     end else begin
+       timer <= timer + 16'd1;
+       if (be_halted) be_run <= 1'b0;
++      if (al_start[4]) be_run <= 1'b1;
+       if (csr_we) begin
+         if (ca == 8'h80) begin
+-          g_start    <= b_wdata[3:0];
++          if (!al_later) g_start <= b_wdata[3:0] | al_start[3:0];
+           g_stop     <= b_wdata[7:4];
+-          if (b_wdata[8])  be_run <= 1'b1;
++          if (b_wdata[8] && !al_later) be_run <= 1'b1;
+           if (b_wdata[9])  be_run <= 1'b0;
+           be_rst_req <= b_wdata[10];
+         end
+@@ -287,6 +304,7 @@ module tt_um_lucasew0_braavos (
+     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
+     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
+     else if (ca == 8'hB8) csr_rd = timer;
++    else if (ca == 8'hBC) csr_rd = {14'd0, al_ok, al_busy};
+   end
+ 
+   // Read pipeline: data returns two cycles after the request
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..db8f0ec 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -19,7 +19,7 @@ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks m
+ # Global CSRs
+ G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
+ CRC0, CRC1 = 0x90, 0xA0
+-MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER, BOOT = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8, 0xBC
+ CHIP_ID = 0xC401
+ 
+ # Pin numbers for the crossbar
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..a5bc2dd 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -212,6 +212,11 @@ name = "TIMER"
+ at = 0x38
+ fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
+ 
++[[blocks.global.regs]]
++name = "BOOT"
++at = 0x3C
++fields = [["IMAGE", 7, 0, "wo", "a write reads image n from the flash at n * 4096 and plays it into the host port"], ["BUSY", 0, 0, "ro", "being read; the host port is deaf"], ["OK", 1, 1, "ro", "the last one arrived whole"]]
++
+ [blocks.crc]
+ base = 0x90
+ count = 2
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index bb23063..fd0a9c3 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -200,6 +200,13 @@
+ #define BRAAVOS_GLOBAL_TIMER (0x80b8u)
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_SHIFT 0u
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_MASK 0xffffu
++#define BRAAVOS_GLOBAL_BOOT (0x80bcu)
++#define BRAAVOS_GLOBAL_BOOT_IMAGE_SHIFT 0u
++#define BRAAVOS_GLOBAL_BOOT_IMAGE_MASK 0x00ffu
++#define BRAAVOS_GLOBAL_BOOT_BUSY_SHIFT 0u
++#define BRAAVOS_GLOBAL_BOOT_BUSY_MASK 0x0001u
++#define BRAAVOS_GLOBAL_BOOT_OK_SHIFT 1u
++#define BRAAVOS_GLOBAL_BOOT_OK_MASK 0x0002u
+ 
+ /* CRC unit */
+ #define BRAAVOS_CRC_CFG(i) (0x8090u + 0x10u * (i))

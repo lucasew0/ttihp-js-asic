@@ -2737,7 +2737,7 @@ So one general fence does for a program with an unknown mistake what the proof a
 
 **Known.** Clock gating is as old as low-power chips, and nothing here is claimed as new. Our program stores already used the cell for it. Yosys has a pass that puts such gates in front of registers with a common enable, and LibreLane has a setting for it (`SYNTH_CLOCKGATE_MIN_WIDTH`), off by default.
 
-**The setting alone.** 5.8 % smaller (a gate for a group replaces a multiplexer for each register) and 9.7 mW. More than half of the registers stayed awake: Yosys can't gate a register whose reset stands outside its enable, and that is how nearly all of ours were written (`if (rst) ... else if (write) ...`).
+**The setting alone.** 5.8 % smaller (a gate for a group replaces a multiplexer for each register) and 9.7 mW. More than half of the registers stayed awake: Yosys can't gate a register whose reset stands outside its enable, and that is how nearly all of ours were written (`if (rst) ... else if (write) ...`). That is so in Yosys 0.71, which the build uses; a second check of ours found that 0.72 can, and there the setting alone puts 2,451 of 2,974 registers to sleep.
 
 **With the source rewritten.** The reset moved inside the enable (`if (rst || write) ...`), and the big blocks got one line that names every reason to wake up: an instruction, a tick, a write, a start or stop. 90 % of the registers now sleep behind 353 gates.
 
@@ -2788,3 +2788,30 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 - The build of the repaired combined chip against the source **before** the repair, a few changed lines that matter only when a start comes on the very clock of a halt: 224 next values differ. (An easy one: the older source has one register that the newer chip lacks.)
 
 **Limits.** "The same as our source", not "right": for that there are the model and the tests. The cells do what the kit's tables say. Speed is the business of timing analysis, and so is that a clock gate's enable is settled in time. The memory macro is only asked the same questions. Registers start from any content, so nothing is said about power-up that a reset would not repair anyway. For another chip the few lines at the top of `chip.py` have to change.
+
+## The chip starts by itself (Dec 31 2026): a program out of an ordinary flash, no computer, 109-alone.patch
+
+**Question.** Our chip is empty when the power comes on, and somebody has to load it. Many of our ideas say "no computer" and mean "after a computer has loaded it". What does it take to leave it out altogether?
+
+**Idea.** The chip plays its own host. If two pins of the host's port say so when the reset ends (SCK high and CS_n low, which no computer in SPI mode 0 does), it reads an ordinary SPI flash and hands the bits to the host port, which can't tell the difference. So an image in the flash is simply what a computer would have sent, cut into blocks of 32 bytes with a checksum each. The flash's pins are those of Tiny Tapeout's QSPI Pmod. Seven switches and that Pmod are all that is needed: two say "start by yourself", five say which of 32 programs.
+
+**And a program can call the next one.** It writes a number to the new register BOOT, and the chip reads that image over the running one. BOOT reaches 256 images; the chip holds one.
+
+**Shown: who is there?** (`alone/finder.py`) A flash holds a program that listens to an unknown device and compares its shortest high and shortest low with a table, and one driver for each device of a library of 16 made-up protocols (those of idea 58). The chip has power, a flash and a wire, nothing else. It names the device, reads that driver over itself, and from then on an ordinary serial line says what the device says. **32 of 32 devices** in two libraries were recognised, with four messages in a row right. A stranger is not guessed: the chip goes on listening. Control: another device's driver understands nothing. Limits: the devices of a library must differ in their shortest pulses (the tool refuses others), pulses of 1.7 us or longer, and the device must repeat itself within a millisecond.
+
+**Is it still our chip?** Proved: as long as nobody asks for it, every register and every pin does on every clock what it does in our chip. Also proved: only the two pins at the end of a reset or a write to BOOT begin it, and while the flash is read the host's pins do nothing, and then until CS_n has been high. Five controls fail as they must.
+
+**Our own programs from the flash.** A plugin (`-p alone.along`) takes what a bench sends first over the host's port, puts it into a flash instead, and lets the chip start from there. The benches of 22 of our programs, unchanged: 506 tests pass, the chip started 889 times from a flash, the largest program in 2 ms. The chip's own 72 tests pass that way too (some of them only after the recorders in the bench began with the program instead of with the loading, and the image maker learned that a restart is a start). The USB adapter's bench showed that the flash's pins could twitch for a clock before the first reset; repaired. Not possible: benches that simulate two chips in one model or generate their own source (`cable`, `kin`).
+
+**What if the flash is bad?**
+- Every single bit of an image wrong once (768 bits, one at a time): never does a damaged program start, and at the second try the right one does. **The first version failed here**: three bits made a program start before its block was checked. Now a start waits until everything has arrived whole and the pins are free, unless two bits say otherwise. Control: with checksums that fit the damaged words, damaged programs do start.
+- Nobody there, an empty flash, zeros, noise: nothing is written, the chip tries again, and a computer that comes later finds it as after a reset. A flash that wakes up late is waited for.
+- From SCK at our pin to the answer at our pin there are 67 ns. One clock more and it doesn't start (control).
+
+**Made-up protocols.** 50 fresh jobs of ten kinds, on merged v0.1 loaded by a computer and on the changed chip loaded from a flash: 34 and 35 right, the same verdict in 49. The one that differs is 14 ns too late from the computer and just in time from the flash, because it meets the chip's clock at another moment.
+
+**Price.** 0.95 % more logic. Rough layout: 0.70 % more cell area, 2.80 ns to spare in the slow corner (3.72 before). The slowest path lies in a bit-engine and touches nothing new; such a difference is what another placement gives.
+
+**Limits.** Simulation with a model of the flash that we wrote after the common data sheets (command, clock, times, WP and HOLD, nobody else on its wires); no real flash was tried. A start is made through uio0 to uio3, so whatever else hangs on them sees that traffic, and a device there must not drive uio2 meanwhile. A program that is called over another one finds the registers as they are; an image can wash them first (idea 104), 1.5 ms. Bits that are wrong in the same place at every try are found, not repaired.
+
+**Not new.** FPGAs have done this for decades: Lattice's iCE40 reads its configuration from an SPI flash or takes it from a computer over the same port, and can go to another image while it runs. The start-up program of the RP2040 checks what it reads from its flash with a checksum. Tiny Tapeout's TinyQV runs its programs out of the same Pmod. No code borrowed.

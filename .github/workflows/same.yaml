@@ -1,0 +1,48 @@
+# Is the finished layout still the chip of the source before the change? As verify/samechip, for a netlist without some names.
+name: same
+on:
+  push:
+    branches: [combined-trials-asleep-same]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  same:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: the source before the change, commit: dd13eb5 }
+          - { what: control, commit: '1773146' }      # the source before the restart repair: differences must show
+    name: ${{ matrix.what }}
+    env:
+      PDK_ROOT: /home/runner/pdk
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install yowasp-yosys python-sat z3-solver
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: 52981172816    # 6810235, combined-trials-asleep
+          github-token: ${{ github.token }}
+          path: logs
+      - name: Compare
+        run: |
+          mkdir chip && git archive ${{ matrix.commit }} src | tar x -C chip
+          git archive ed9be00 verify | tar x -C tool
+          N=$(realpath "$(find logs -path '*wokwi/final/nl/*.nl.v')"); C=$PWD/chip/src
+          export PYTHONPATH=$PWD/tool/verify/samechip; cd tool/verify
+          if python ../samechip_names.py "$C" "$N"; then R=same; else R=different; fi; echo "$R"
+          test "$R" = "${{ matrix.what == 'control' && 'different' || 'same' }}"

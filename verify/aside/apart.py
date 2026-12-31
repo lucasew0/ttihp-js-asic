@@ -1,7 +1,7 @@
 """python aside/apart.py [--src DIR]: the second byte-engine can't disturb the first one, not even by a clock.
 
 Two chips A and B that agree on everything except what belongs to the second program: the second byte-engine itself, one bit-engine E with its store, the words
-W0 to W1 of the SRAM, and the pins of E. Both take one step, whatever each second engine does inside its own part. Then they still agree on everything else: the
+W0 to W1 of the SRAM, and the pins of E. Both take one step, whatever each second engine does inside its own part and whatever its device puts on their pads. Then they still agree on everything else: the
 first byte-engine, the host's port, the other bit-engines, queues, checksums, timer, and all other pins. So by induction a program runs for ever as if the second
 one were not there. What has to be true for that stands in `RULES`; without any one of them the proof must fail.
 
@@ -26,9 +26,10 @@ p.add_argument("--src", default=os.environ.get("VERIFY_SRC", os.path.join(HERE, 
 p.add_argument("--old", default=os.path.join(HERE, "../../src"))
 p.add_argument("--jobs", type=int)
 RULES = {"second keeps to its part": "it writes only its words, and touches only the registers of its engine (it may read the timer and any SRAM word)",
-         "others keep out": "the host and the first program don't read its words, its engine's registers or the overview of running engines",
+         "others keep out": "the host and the first program don't read its words, its engine's registers or the overview of running engines (G_CTRL; BE_STAT also says whether the first one runs)",
          "first doesn't wait for it": "the first program's `waitev` doesn't ask for its engine, for space in any queue or for any engine's interrupt",
          "no inside wires": "no other engine listens to a pin that its engine drives (sources 8 to 13)",
+         "nobody listens to its pads": "no other engine listens to a pad on which its engine or its device has any influence (sources 0 to 7 and 16 to 20)",
          "no checksum of its bits": "neither checksum unit is set to listen to its engine"}
 FETCH, WAITEV = 0, 5
 
@@ -61,7 +62,9 @@ def apart(src, e, without=None):
     stage2 = ["rd2", "rd_sram2", "rd_q2", "sram.A_DOUT"]
     tags = ["rd_by_be1", "rd_by_be2", "rd_by_sec1", "rd_by_sec2"]
     taps = [f"u_crc{k}.{n}" for k in (0, 1) for n in ("tap_bit",)]      # what a checksum unit hears; counts only with tap_v
-    loose = set(stage1 + stage2 + tags + taps)
+    pads = ["uio_in", "uio_s1", "uio_s2", "ui_in", "ui_s1", "ui_s2"]                                # the wires come back in through the pads
+    away, away_ui = z3.BitVec("PADS", 8), z3.BitVec("INPUTS", 8)            # (ui[5] to ui[7] are the host's)
+    loose = set(pads + stage1 + stage2 + tags + taps)
     high = {n: z3.BitVec("B:" + n, c.size()) for n, c in consts.items() if n in theirs or n in loose}
     b = lambda t: r.subst(t, high)
     both = lambda f: [f, b(f)]
@@ -86,6 +89,7 @@ def apart(src, e, without=None):
         out += [write[0] == write[1], z3.Implies(write[0], z3.And(eq("sram_addr"), eq("sram_din")))]
         out += [z3.Implies(z3.And(mine1[0], a("rd_sram1") == 1), eq("sram_addr"))]
         out += [z3.Implies(a(n[:7] + "tap_v") == 1, eq(n)) for n in taps]
+        out += [(a(n) ^ bb(n)) & ~away == 0 for n in ("uio_s1", "uio_s2")] + [(a(n) ^ bb(n)) & ~away_ui == 0 for n in ("ui_s1", "ui_s2")]
         out += [z3.Implies(mine2[0], z3.And(eq("rd_by_be2"), eq("rd_sram2"), z3.Implies(a("rd_sram2") == 0, eq("rd_q2"))))]
         return out
 
@@ -113,6 +117,15 @@ def apart(src, e, without=None):
     if without != "first doesn't wait for it":
         ir = s["u_be.ir"]
         assume.append(z3.Implies(z3.UGE(s["u_be.state"], WAITEV), z3.And(bit(ir, e) == 0, bit(ir, 4) == 0, bit(ir, 6) == 0)))
+    assume += [z3.ULT(away_ui, 32), (consts["ui_in"] ^ high["ui_in"]) & ~away_ui == 0]
+    assume.append((consts["uio_in"] ^ high["uio_in"]) & ~away == 0)
+    if without != "nobody listens to its pads":
+        for k in range(4):
+            if k != e:
+                for i in range(4):
+                    x = s[f"g_eng_{k}_.u_eng.cfg_in{i}"]
+                    assume.append(z3.Or(z3.UGE(x, 8), z3.Extract(0, 0, z3.LShR(away, z3.ZeroExt(3, x))) == 0))
+                    assume.append(z3.Or(z3.ULT(x, 16), z3.UGT(x, 20), z3.Extract(0, 0, z3.LShR(away_ui, z3.ZeroExt(5, z3.Extract(2, 0, x)))) == 0))
     pins = [n for n in s if n.startswith("pinsel_")]
     if without != "no inside wires":
         for k in range(4):

@@ -3,7 +3,7 @@
   python aside/beside.py SEED 0 4 [mouse keyboard ethernet i2c]
 
 The programs of our contest tests (USB mouse, PS/2 keyboard, Ethernet listener, I2C bus with many devices) run with their own benches. When the bench starts the first
-byte-engine, bit-engine 3 gets the driver of a device that nobody has heard of (teach/), and the second byte-engine a listener of about 20 words that writes down
+byte-engine, bit-engine 3 gets the driver of a device that nobody has heard of (teach/), and the second byte-engine a listener of 18 words that writes down
 what the device says. Everything runs twice with the same random numbers: once the second byte-engine is started, once it is not. Then
 
   - all wires of the finished program must be the same in both runs, clock for clock, and its bench must be content,
@@ -200,11 +200,13 @@ JOBS = dict(mouse=(mouse, 500 - CODE - NOTES - 1), keyboard=(keyboard, LAST), et
 
 
 def device(seed, i):
-    """The i-th protocol in which a device talks, without those of which the proof (hear/) says that their driver can mishear them"""
+    """The i-th protocol in which a device talks, without those of which the proof (hear/) says that their driver can mishear them, and without
+    those that are started again after each message and leave less than 60 clocks a word for it: the second engine may come too late"""
     k = 16 * (i // 7) + i % 7
     while True:
         p = Protocol(seed, k)
-        if check(p, Lesson(p), limit=5).word != "refuted":
+        soon = Lesson(p).words[7] >> 12 and p.width * p.pulse < 60 * CLOCK_NS
+        if not soon and check(p, Lesson(p), limit=5).word != "refuted":
             return p
         seed += "+"
 

@@ -199,6 +199,7 @@ def teach_ports():
 
 def start(board, change=()):
     code, names, _ = image(change)
+    board.write(R.glob(R.G_CTRL), 0x200)                  # an earlier program must not run on while it is written over (granted/ saw it)
     board.write(R.SRAM_BASE, code)
     board.setup_engine(0, assemble(T.EAR), div=UNIT // 2, shift=R.shift_cfg(tx_bits=16, rx_bits=16, tx_lsb=False, rx_lsb=False), lanein0=R.lane_in(R.uio(0)))
     board.setup_engine(3, assemble(WATCH), div=UNIT, shift=R.shift_cfg(rx_bits=16, autopush=True), lanein0=R.lane_in(GO))

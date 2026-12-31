@@ -11,6 +11,7 @@ from walk import Broken, Rules, Walk
 from words import words
 from braavos.bitasm import assemble
 from braavos.byteasm import assemble as basm
+from lib.cost import beside_host
 
 
 def test_no_message_can_break_the_bus():
@@ -39,7 +40,7 @@ def test_no_lesson_can_break_the_chip():
     w = lesson_rules.walk()
     edges = w.all()
     assert w.instructions == set(range(len(w.code))) - set(w.rules.data)
-    assert edges["top", "top"][0] < 16 * 36                 # clocks: it is back before the next word can be there
+    assert beside_host(edges["top", "top"][0]) < 16 * 36                 # clocks: it is back before the next word can be there
 
 
 def test_a_length_that_nobody_looks_at():

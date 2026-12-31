@@ -25,7 +25,7 @@ From hardware security, where information-flow proofs show that a secret cannot 
 takes two chips that agree only on engine E, its program and the input pins, lets everything else differ, and proves
 that engine E and its pins still agree a clock later, so for ever. It holds for all four engines. The only ways in are
 the ones by design: a bus access to the engine's registers, program or pin selection, start and stop, and listening to
-an output-only pin from inside. The proof fails when a way in is left out of the assumptions, and it caught three
+an output-only pin from inside or to a pad (this one was named only on Dec 31, idea 98). The proof fails when a way in is left out of the assumptions, and it caught three
 leaks planted on purpose. It says nothing about engines that share a wire outside the chip.
 
 Other entries state something similar (Sameerakhatoon proves it for a slot arbiter, Edoouuard for data-dependent
@@ -2073,16 +2073,16 @@ The proofs of ideas 59 and 65 hold again for the changed programs, and so do the
 
 ## How soon may a device speak again? Worked out from the machine code (Dec 30 2026): two faults found and repaired, 88-soon.patch
 
-**Idea.** The proofs of ideas 59 and 84 say that a program never does anything wrong, for every message at every moment. They say nothing about time, and the last faults we found (86, 87) were all about time. Aircraft makers have the longest time that a program can need worked out from its machine code, and don't trust a stopwatch ([worst-case execution time](https://en.wikipedia.org/wiki/Worst-case_execution_time), tools such as aiT). On a processor with caches that is hard. Our byte-engine has none: every instruction takes 4 clocks, loads take 6. So the number can be had exactly, and `verify/soon/soon.py` is a small file.
+**Idea.** The proofs of ideas 59 and 84 say that a program never does anything wrong, for every message at every moment. They say nothing about time, and the last faults we found (86, 87) were all about time. Aircraft makers have the longest time that a program can need worked out from its machine code, and don't trust a stopwatch ([worst-case execution time](https://en.wikipedia.org/wiki/Worst-case_execution_time), tools such as aiT). On a processor with caches that is hard. Our byte-engine has none: every instruction takes 5 clocks, a store 6, a load 8. (Until idea 98 we had written 4 and 6 here, and had forgotten the clocks that a talking host takes. The numbers under "now" are corrected, those under "before" are still about a third too small.) So the number can be had exactly, and `verify/soon/soon.py` is a small file.
 
 **The question.** A device has said something. How long must it pause before it may speak again, whatever the chip is doing at that moment? The words of a message wait in the listening engine's queue. The program may just have looked and seen nothing, or be deep in some other work. `soon.py` first collects every state in which the program can be, then takes the longest way from each of them until all words are taken and the listener is started again.
 
 | | before | now |
 |---|---|---|
-| chip that sings to a phone (62), 1 to 4 words a message | 87 to 240 µs | 30 to 33 µs |
-| NFC tag (83) | 174 to 392 µs (at most) | 54 to 66 µs |
-| shouting chip (85) | 12 to 39 µs | the same |
-| monitor (87) | 12 to 30 µs | the same |
+| chip that sings to a phone (62), 1 to 4 words a message | 87 to 240 µs | 38 to 44 µs |
+| NFC tag (83) | 174 to 392 µs (at most) | 69 to 87 µs |
+| shouting chip (85) | the same program | 15 to 53 µs |
+| monitor (87) | the same program | 16 to 41 µs |
 
 **Two faults.** Our own tests had used pauses of 20 µs. They passed, because the bad moments are rare and nobody had aimed at them. So `pause.py` keeps the whole state of the simulated chip every few µs while it is at its busiest, and lets a device say two messages from each of these states on:
 
@@ -2206,7 +2206,7 @@ Neither is a mistake by itself. The watcher finds two toy benches with the mista
 
 Voltages read from the screen are at most 0.03 of the supply off (110 of them, without the highest voltage of pull-ups that are too weak: it is never reached there). A new picture comes every 0.02 to 0.14 s.
 
-**The picture is never late.** If a word of the picture came too late, a line would tear. The longest time between two visits, worked out from the machine code as in 88, is 716 clocks. A word is needed after 1,408.
+**The picture is never late.** If a word of the picture came too late, a line would tear. The longest time between two visits, worked out from the machine code as in 88 and corrected with idea 98, is 956 clocks. A word is needed after 1,408.
 
 **Two mistakes of the program, found by the judge.** Strokes of an old time base stayed on the screen. And on one of four boards the time base changed by itself: centring the picture asked for more than the pulses can do, the number ran over into the instruction beside it, and the engine misread the buttons. Now the centring stops at the last possible place, and a test uses pins at the limits.
 
@@ -2393,3 +2393,50 @@ The sweep now also asks right behind the keep-alive. With the repaired program, 
 **Not done.** Not in our chip and not routed. An interrupt for the one byte-engine would be cheaper. We didn't build it: a look at the device takes longer than USB allows for an answer, so it would have to be locked out in the same places in which the program doesn't look today, and the proof above would be gone.
 
 **Use.** `verify/aside/second-engine.patch` fits on this branch and, without its part for docs/, on v0.1-merged. It doesn't fit on combined-undo-twins, whose byte-engine fetches ahead and so leaves fewer clocks free. The tests build the changed chip themselves: `python -m pytest aside`.
+
+## What do our proofs take for granted, and is it true when the chip runs? (Dec 31 2026), verification, no chip fault, our calculations and one proof corrected, 98-granted.patch
+
+**Idea.** A proof is only as good as what it assumes. Our proofs about programs (59, 65, 67, 84) walk every path in a world described by rules: what a port can hand over, what the memory holds, what is true at the head of each loop. Nobody had ever asked the running chip whether it lives in that world. Makers of big chips do it as a matter of course: whatever a proof assumes about a block's inputs is switched on as a check in the simulations.
+
+**Built** (`verify/granted/`), nothing in the chip changes.
+
+- `along.py` is a pytest plugin. It plays the rules of a proof along, with real numbers, on every instruction that the simulated chip executes in any of our benches.
+- `world.py` proves, for the whole chip and every state, what the rules say about the registers: a queue holds 0 to 4 words, a load is on its way only while the program waits for it, an engine that waits asks for nothing, and so on. Eight claims, 5 s; a false ninth one is refused.
+- `test_granted.py` measures the clocks of every kind of instruction on the Verilog and on the golden model.
+
+**What held.** Every rule about data, in every run of eight programs (crowd, own driver, phone, song, NFC tag, signed, lock, span): 22.6 million instructions, 2.6 million values from ports, 2.3 million loop heads, not one outside its rule.
+
+**What did not: time.**
+
+| | we had written | measured |
+|---|---|---|
+| most instructions | 4 clocks | 5 |
+| a store | 4 | 6 |
+| a load | 6 | 8 |
+| the chip's description | "2 to 3 clocks, about 24 MIPS" | at most 12 MIPS |
+| a host that talks | not counted at all | takes one clock in 64 at most |
+
+The chip and its golden model always agreed with each other. Only our own calculations and one sentence in `docs/architecture.md` were wrong, from idea 59 on. The first runs with the plugin found 6,810 of 9,231 loops of idea 48's program slower than the proof said. With the right clocks some runs were still late by exactly one clock: the host had taken the bus. The numbers now stand in one place (`lib/cost.py`), and a test compares them with the Verilog.
+
+**What follows.** The pause that a device must make before it speaks again (idea 88) is about a third longer than we had promised:
+
+| | promised | right |
+|---|---|---|
+| chip that sings to a phone (62) | 30 to 33 µs | 38 to 44 µs |
+| NFC tag (83) | 54 to 66 µs | 69 to 87 µs |
+| shouting chip (85) | 12 to 39 µs | 15 to 53 µs |
+| monitor (87) | 12 to 30 µs | 16 to 41 µs |
+
+The oscilloscope's picture (91) is still never late: 956 clocks of the 1,408 it has, not 716. The proofs of what the programs do stand, and the one statement about time among them (the learner of idea 58 is back before the next word can be there) was repeated with the right clocks and holds.
+
+**Was a device ever misheard because of it?** We could not find one. 32 fresh made-up devices, eight for each program, spoke again from 3,686 moments of the busiest time, after the right pause, after the old one and after half of it: none was misheard. So the promise was wrong, and the programs had more room than it said.
+
+**A proof that took too much for granted.** The proof that no block can disturb a bit-engine (Dec 25) let the two copies of the chip differ in everything except the pads, without saying so. But what another engine sends comes back in through its pads. Now all pads may differ, and "the engine listens to that pad" is a fourth named way in; all four engines are proved again, and without the new rule the proof fails. (Idea 97 had the same gap.) In idea 82 the assumption "no word is on its way to the host" turned out to be unnecessary and is gone.
+
+**A bench that did something else than we thought.** In idea 74's bench a second program was written over the first while that still ran. It did no harm there; the bench now stops the engine first.
+
+**Controls.** With the old clocks, with a false rule ("there is never a word"), with a word of the memory or of the program changed by the host, the plugin reports exactly that. It does not see benches that build two chips without our common board class (54, 52).
+
+**Rule for us:** a number that a proof or a calculation rests on needs a test of its own.
+
+**Not new:** checking assumptions in simulation is common practice (assume-guarantee). New to us; no first claimed.

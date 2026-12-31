@@ -77,7 +77,8 @@ def test_a_program_that_starts_itself():
 
 
 @pytest.mark.parametrize("name", atonce.PLANTS)
-def test_planted(name):
+def test_planted(name, monkeypatch):
+    monkeypatch.setattr(atonce, "CALM", ["rd1", "rd2"])               # the host loads nothing at first: quicker, and an example is an example
     where, file, old, new = atonce.PLANTS[name]
     files = atonce.files_with({file: [(old, new)]})
     if where == "engine":

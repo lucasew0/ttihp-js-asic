@@ -17,7 +17,7 @@ def test_size():
 
 def test_the_picture_is_never_late():
     code, names = image()
-    assert longest(code, names)[0] < 0.6 * WANTED
+    assert longest(code, names)[0] < 0.7 * WANTED
 
 
 def test_the_calculator_sees_a_long_way():

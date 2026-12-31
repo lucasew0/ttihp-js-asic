@@ -1,6 +1,6 @@
 """Is the picture ever late? The longest time between two visits to the picture's queue, worked out from the machine code.
 
-As in soon/: 4 clocks for an instruction, 6 for LD and IN, and every branch may go both ways, but a loop only as often as it can. Just before `feed` returns
+As in soon/: the clocks of each instruction from `lib/cost.py`, and every branch may go both ways, but a loop only as often as it can. Just before `feed` returns
 the queue was full: four words, each good for 16 points of 22 clocks. The first of them may be taken at once, so a fifth one is wanted 4 x 352 clocks later at
 the earliest."""
 
@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE]
 
 from beam import WIDE, image  # noqa: E402
+from lib.cost import beside_host, clocks  # noqa: E402
 
 LOOPS = dict(bar=4, clear=4, word=4, flush=6)           # how often each is passed at most; (flush: four words fit into the queue, and one may be on its way)
 WANTED = 4 * 16 * WIDE
@@ -20,7 +21,7 @@ WANTED = 4 * 16 * WIDE
 def longest(code, names, loops=LOOPS):
     """-> (clocks from the look that finds the queue full until the next word is in it, the place from which that way goes on)"""
     feed, pulse, heads = names["feed"], names["pulse"], {names[n]: k for n, k in loops.items()}
-    cost = [6 if w >> 12 in (4, 6) else 4 for w in code]
+    cost = [clocks(w) for w in code]
     out = next(a for a in range(feed, pulse) if code[a] >> 12 == 7)
     back = [a + 1 for a, w in enumerate(code) if w >> 12 == 9 and w & 511 == feed]
 
@@ -49,7 +50,7 @@ def longest(code, names, loops=LOOPS):
         return cost[pc] + max(way(a, passed, inside) for a in ways)
 
     begin = max(back, key=lambda a: way(a, (), False))
-    return 6 + 4 + 4 + way(pulse, (), True), max((a, n) for n, a in names.items() if a <= begin)[1]
+    return beside_host(clocks(0x6000) + 2 * clocks(0) + way(pulse, (), True)), max((a, n) for n, a in names.items() if a <= begin)[1]
 
 
 if __name__ == "__main__":

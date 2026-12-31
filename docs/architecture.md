@@ -147,8 +147,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 
 ## 6. Byte-engine
 
-16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle (2 to 3
-clocks per instruction, about 24 MIPS at 60 MHz). Code and data share one
+16-bit load/store machine, 8 registers (r0 reads 0), flags Z C N, multi-cycle (5 clocks per
+instruction, 6 for ST and OUT, 8 for LD and IN, so up to 12 MIPS at 60 MHz). Code and data share one
 `RM_IHPSG13_1P_512x16_c2_bm_bist` SRAM. At 1 Mbit/s it has 480 clocks per byte.
 
 | op[15:12] | name | fields |

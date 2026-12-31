@@ -1,6 +1,6 @@
 """How soon may a device speak again? The longest time that a program can need for a message, worked out from its machine code.
 
-Every instruction of the byte-engine takes 4 clocks, LD and IN take 6 (`prove/` shows it on the Verilog), so the longest way through a program is its longest time,
+An instruction of the byte-engine takes 5 clocks, a store 6 and a load 8 (`lib/cost.py`, measured on the Verilog), and a host that talks takes one clock in 64, so the longest way through a program is its longest time,
 as aircraft makers work it out for their computers. The question here: all words of a message are waiting in the queue of the listening engine. The program may
 be anywhere; perhaps it has just looked and seen nothing. How long until it has taken all of them and, if the listener wants it, started it again?
 
@@ -16,6 +16,7 @@ sys.path[:0] = [HERE, *(os.path.join(HERE, x) for x in ("..", "../fuzz", "../tea
 
 import design  # noqa: E402,F401  (first: it sets the paths)
 from lib.board import CLOCK_NS, R  # noqa: E402,F401
+from lib.cost import beside_host, clocks as cost  # noqa: E402
 
 STATUS1, RX1, CTRL1 = R.eng(1, R.E_STATUS) & 255, R.eng(1, R.E_RXFIFO) & 255, R.eng(1, 0) & 255
 SILENT = R.eng(2, 0x19) & 255            # teach/silence.py: 0 while the device speaks and for 137 us after
@@ -59,7 +60,7 @@ class Program:
         imm = (w & 63) - (w & 32) * 2
         known, turns = dict(s.known), dict(s.turns)
         pc, z, waiting, taken, flush = (s.pc + 1) & 511, None, s.waiting, s.taken, s.flush
-        clocks = 6 if op in (4, 6) else 4
+        clocks = cost(w)
         if flush < 0 and (op == 10 or op == 6 and low != RX1):
             flush = 0
 
@@ -194,7 +195,7 @@ class Program:
                     active.add(s)
                     after = self.steps(s)
                     if after is None:
-                        best[s], way[s] = 6, None
+                        best[s], way[s] = cost(self.code[s.pc]), None
                         active.discard(s)
                         continue
                     stack.append((s, after))
@@ -214,7 +215,7 @@ class Program:
             if not path or path[-1][0] != here:
                 path.append((here, best[s]))
             s = way[s]
-        return total + 2 * SEEN + 8, path          # (8: shout starts the listener two instructions later)
+        return beside_host(total + 2 * SEEN + 12), path          # (12: shout starts the listener two instructions later)
 
 
 def programs(lesson):

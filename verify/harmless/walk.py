@@ -17,9 +17,9 @@ sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "fuzz")]
 
 import z3  # noqa: E402
 from lib.sym import Explorer, Sym  # noqa: E402
+from lib.cost import clocks as cost  # noqa: E402
 from model.byte_engine import BUS, SLEEP, ByteEngine  # noqa: E402
 
-CLOCKS = {4: 6, 6: 6}                   # clocks of LD and IN with a free bus; every other instruction takes 4
 LONGEST = 200                           # instructions from one head to the next, more is a loop without a head
 
 
@@ -124,7 +124,7 @@ class Walk:
             self.instructions.add(pc)
             m.pc, m.ir = pc + 1, ir
             m.execute()
-            clocks += CLOCKS.get(ir >> 12, 4)
+            clocks += cost(ir)
             if m.stopped:
                 raise Broken("stops", None, self.place(pc))
             if m.phase == BUS:

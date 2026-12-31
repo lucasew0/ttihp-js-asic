@@ -19,7 +19,8 @@ p = argparse.ArgumentParser()
 p.add_argument("--src", default=os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 p.add_argument("--jobs", type=int)
 
-CHANNELS = ("bus access", "start or stop", "chip-internal wires")
+CHANNELS = ("bus access", "start or stop", "chip-internal wires", "pads")
+PADS = {"uio_in": 8, "uio_s1": 8, "uio_s2": 8, "ui_in": 8, "ui_s1": 8, "ui_s2": 8}
 
 
 def twins(src, e):
@@ -27,8 +28,7 @@ def twins(src, e):
     r = load(src, MEMORIES)
     eng = f"g_eng_{e}_.u_eng."
     low = {n for n in r.state if n.startswith(eng)}
-    low |= {"rst", "rst_a", "ui_s1", "ui_s2", "uio_s1", "uio_s2"}
-    low |= {"ui_in", "uio_in", "rst_n", f"g_store_{e}_.u_store.rdata"}
+    low |= {"rst", "rst_a", "rst_n", f"g_store_{e}_.u_store.rdata"}
     pins = [n for n in r.state if n.startswith("pinsel_")]
     consts = {**r.inputs, **r.state}
     high = {n: z3.BitVec("B:" + n, c.size()) for n, c in consts.items() if n not in low and n not in pins}
@@ -39,7 +39,17 @@ def twins(src, e):
 def isolated(src, e, without=None):
     r, eng, low, pins, b = twins(src, e)
     both = lambda f: [f, b(f)]
-    assume = []
+    # What the other engines send leaves the chip and comes back in through the same pads, and so does what their devices answer. These pads may
+    # differ between A and B, at any clock; the others carry the same.
+    consts = {**r.inputs, **r.state}
+    away = {k: z3.BitVec(f"AWAY:{k}", 8) for k in ("uio", "ui")}
+    alike = lambda x, y, n: (x ^ y) & ~away[n.split("_")[0]] == 0
+    assume = [alike(consts[n], b(consts[n]), n) for n in PADS]
+    if without != "pads":
+        for k in range(4):              # source 0..7 is uio[s], 16..23 is ui[s - 16]
+            s = r.state[f"{eng}cfg_in{k}"]
+            at = lambda m: z3.Extract(0, 0, z3.LShR(m, z3.ZeroExt(5, z3.Extract(2, 0, s))))
+            assume += [z3.Implies(z3.ULT(s, 8), at(away["uio"]) == 0), z3.Implies(z3.And(z3.UGE(s, 16), z3.ULT(s, 24)), at(away["ui"]) == 0)]
     if without != "bus access":
         quiet = no_access(r, e)
         assume += both(quiet)
@@ -53,6 +63,9 @@ def isolated(src, e, without=None):
     for n in sorted(low):
         if n in r.next:
             valid(r.next[n] == b(r.next[n]), assume)
+    for n in PADS:
+        if n in r.next:
+            valid(alike(r.next[n], b(r.next[n]), n), assume)
     # while it runs, it fetches from its own program counter
     fetch = r.outputs[f"g_store_{e}_.u_store.raddr"]
     valid(fetch == b(fetch), assume + [r.state[eng + "run"] == 1])

@@ -188,6 +188,9 @@ def matters(r):
     return sorted(seen)
 
 
+CALM = []                               # further registers that are 0 at the start; only for the controls, which need no more than one example
+
+
 @functools.lru_cache(50)
 def run(r, op, value, written, granted):
     """One instruction of kind `op` from any state, with `value` written to G_CTRL on clock `written`; the instruction can be fetched from clock
@@ -195,7 +198,7 @@ def run(r, op, value, written, granted):
     word, data = z3.BitVec("word", 12), z3.BitVec("data", 16)
     be = lambda at, n: at["u_be." + n]
     at = dict(r.state) | {"be_run": z3.BitVecVal(1, 1), "u_be.state": z3.BitVecVal(FETCH, r.state["u_be.state"].size())}
-    for n in ("rst", "rst_a", "be_rst_req", "u_be.halted", "u_be.hlt", "u_be.bus_we", "rd1", "rd2"):
+    for n in ("rst", "rst_a", "be_rst_req", "u_be.halted", "u_be.hlt", "u_be.bus_we", "rd_by_be1", *CALM):      # (what is proved of these: granted/world.py; loads of the host may be on their way)
         if n in at:
             at[n] = z3.BitVecVal(0, at[n].size())
     at["u_be.bus_req"], at["u_be.bus_addr"] = z3.BitVecVal(1, 1), z3.ZeroExt(7, at["u_be.pc"])

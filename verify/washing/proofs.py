@@ -82,7 +82,9 @@ def outputs(r, a, b):
             stopped = z3.And(a["run"] == 0, z3.Or(addr == R.E_PC, addr == R.E_YCNT))        # where the last program ended, and how many bits it had
             same = z3.And(z3.Implies(z3.Not(stopped), same), z3.Extract(15, 8, x) == z3.Extract(15, 8, y))
             same = z3.Or(same, z3.And(addr == R.E_RXFIFO, a["u_rxf.cnt"] == 0))
-        if n == "pc_o":
+        if n == "rx_head":
+            same = z3.Or(same, a["u_rxf.cnt"] == 0)
+        if n in ("pc_o", "lane_stay", "lane_late"):
             same = z3.Implies(a["run"] == 1, same)
         if n in ("tx_crc_bit", "rx_crc_bit"):
             same = z3.Implies(r.subst(r.outputs[n[:-3] + "v"], ra) == 1, same)
@@ -115,7 +117,8 @@ def stay(what, kind):
 
 def clock(r, s, inputs):
     """One clock from the state s, names -> terms"""
-    given = {"rst": 0, "csr_we": 0, "csr_re": 0, "csr_addr": 0, "csr_wdata": 0, "g_start": 0, "g_stop": 0, **inputs}
+    given = {"rst": 0, "csr_we": 0, "csr_re": 0, "csr_addr": 0, "csr_wdata": 0, "g_start": 0, "g_stop": 0, "rx_take": 0, "tx_clear": 0, "tx_put": 0, **inputs}
+    given = {n: v for n, v in given.items() if n in r.inputs}               # (the feeder of the second combined chip is off)
     return {n: z3.simplify(r.subst(t, {**s, **given})) for n, t in r.next.items()}
 
 
@@ -143,7 +146,10 @@ def after_wash(r, leave=None, begin=None):
         if begin:                                                       # a run with numbers only: wires at the level that lane 0 is not waiting for, a random instruction where the program has none
             i = i if isinstance(i, int) else random.Random(k).getrandbits(16)
             wires = z3.simplify(z3.substitute(wires, (z3.BitVec(f"w{k}", 4), z3.BitVecVal(15 * (s["cfg_lane"].as_long() >> 2 & 1), 4))))
-        s = clock(r, s, {"lane_in": wires, "instr": i, **inputs})
+        early = lanes(r, s, f"h{k}")
+        if begin:
+            early = wires
+        s = clock(r, s, {"lane_in": wires, "lane_in_h": early, "instr": i, **inputs})
 
     def write(part):
         for name, a, w in steps:
@@ -198,10 +204,10 @@ def proved(c, known=()):
 def rests():
     """3. A stopped engine without a write keeps what it has, whatever is on its wires and in its store"""
     r = load()
-    nxt = {n: r.subst(t, {"rst": 0, "csr_we": 0, "g_start": 0, "g_stop": 0, "csr_re": 0}) for n, t in r.next.items()}
+    nxt = {n: r.subst(t, {"rst": 0, "csr_we": 0, "g_start": 0, "g_stop": 0, "csr_re": 0, **{n: 0 for n in ("rx_take", "tx_clear", "tx_put") if n in r.inputs}}) for n, t in r.next.items()}
     for n in nxt:
         if n not in ("lane_d", "div_cnt", "frac_acc"):                  # follows the wires; and what every start sets
-            valid(nxt[n] == r.state[n], [r.state["run"] == 0])
+            valid(nxt[n] == r.state[n], [r.state["run"] == 0] + ([r.state["halt_s"] == 1] if "halt_s" in r.state else []))      # halt_s: one clock after the stop
     return 0
 
 
@@ -226,7 +232,7 @@ def jobs():
     out += [(f"alike looks alike: {n}", stay, (n, "seen")) for n in r.outputs]
     # Not among them: the stop, which only keeps the old program from running through the new words; `ld x 0` (11), as the loop has left a 0 there; and CODE before
     # the program, without which it takes longer
-    steps = ["program", "queue"] + [i for i in range(len(wash.EMPTY.words)) if i != 11]
+    steps = ["program", "queue"] + [i for i in range(len(wash.EMPTY.words)) if i != 11 and (i != 14 or "sum_bad" in r.state)]
     steps += [("before", a + i) for a, w in wash.BEFORE for i in range(len(w)) if a + i != R.E_CODE] + [("after", a + i) for a, w in wash.AFTER for i in range(len(w))]
     return out + [(f"control: without {x}", needed, (x,)) for x in steps]
 

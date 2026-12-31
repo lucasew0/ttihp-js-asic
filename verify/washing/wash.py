@@ -11,7 +11,7 @@ from flips.revive import EMPTY, MAILBOX
 CLOCKS = 48                                     # that the program needs at most; a write over SPI takes longer
 # What EMPTY does goes on lanes that nobody drives from the first write on. Lane 0 reads source 14, a constant 0, upside down
 BEFORE = [(R.E_LANECFG, [0x0004, 14]), (R.E_START, [0, 63, 1, 0, 0, 0])]
-AFTER = [(R.E_REFLEX, [0] * 8), (R.E_LANECFG, [0] * 4), (R.E_PC, [15]), (R.E_FLAGS, [0x20F])]           # E_PC: a write there sets the lanes
+AFTER = [(R.E_REFLEX, [0] * 8), (R.E_LANECFG, [0] * 4), (R.E_PC, [15]), (R.E_FLAGS, [0x21F])]           # E_PC: a write there sets the lanes
 
 
 def transfers(e):

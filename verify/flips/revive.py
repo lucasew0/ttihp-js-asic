@@ -32,6 +32,7 @@ zeros:  out l0 tsr              ; zeros move in, and the last bit sent is a 0
         ld x 0
         ld y 0
         clr reflex coll err rx
+        crcinit rx              ; the only thing that takes away "a checksum bit was wrong"
         halt
 """)
 MAILBOX = byteasm.assemble("\n".join(["in r1, 0xB0"] * 7 + ["halt"]))[0]

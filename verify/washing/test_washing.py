@@ -41,7 +41,7 @@ def test_how_long_it_takes():
     b = Board(swap.CHIP, swap.TOP, uio_in=0xFF, ena=1)
     n = b.n
     run(wash.wash(b.host, 0))
-    assert b.n - n < 12100                      # 200 us with a host clock of 6 MHz
+    assert b.n - n < 12200                      # 200 us with a host clock of 6 MHz
     assert wash.CLOCKS < 4 * 8 * 5              # the program is over before the next write can have arrived
 
 

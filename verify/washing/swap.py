@@ -68,10 +68,11 @@ def run_one(seed, old, washed):
     give(b, 0, programs[4])
     for x in extra[12:]:
         b.write(R.eng(0, R.E_TXFIFO), x)
+    flags = b.read(R.eng(0, R.E_FLAGS))
     b.write(R.glob(R.G_CTRL), 1)
     began = b.n - 20
     b.clock(READY + 20000 - b.n)
-    return wave, began, [b.read(R.eng(0, a)) for a in list(range(1, 13)) + [14, 15, R.E_YCNT, R.E_LANES]]
+    return wave, began, [flags] + [b.read(R.eng(0, a)) for a in list(range(1, 13)) + [14, 15, R.E_YCNT, R.E_LANES]]
 
 
 def one(seed, washed=True):

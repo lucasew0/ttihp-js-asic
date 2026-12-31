@@ -66,18 +66,20 @@ def compare(d, quiet=False, only=''):
     for n, (way, b) in g.ports.items():
         if way == 'input': val[0][b] = val[1][h.ports[n][1]] = new()
     where = {n: b for b in h.reg for n in h.names[b]}; pairs, left = [], set(h.reg)
-    single, twice = [], []
+    single, twice, shared, first, pair = [], [], [], {}, []      # pair: (side, register, register) that are taken to hold the same value
     for b in g.reg:
         hit = {where[n] for n in g.names[b] if n in where}
         if len(hit) != 1: single.append(min(g.names[b], key=len)); val[0][b] = new(); continue
         q = hit.pop(); left.discard(q); val[0][b] = val[1][q] = val[1].get(q) or new(); pairs.append((min(g.names[b], key=len), g.reg[b], h.reg[q]))
+        if q in first: pair.append((0, first[q], b)); shared.append(f'{min(g.names[b], key=len)} = {min(g.names[first[q]], key=len)}')
+        else: first[q] = b
     # a flow may keep a register twice: guess the copies by random numbers, then prove them like all others
     copy = copies(h, left, {q: n for n, _, q in ((n, 0, where[n]) for n in where if n in {x for b in g.reg for x in g.names[b]})})
     held = {b: p for p in g.reg for b in [next((where[n] for n in g.names[p] if n in where), None)] if b}
     for q in list(left):
         if q in copy and copy[q] in held:
             p = held[copy[q]]; left.discard(q); val[1][q] = val[0][p]
-            pairs.append((min(g.names[p], key=len) + ' (copy)', g.reg[p], h.reg[q])); twice.append(len(pairs) - 1)
+            pairs.append((min(g.names[p], key=len) + ' (copy)', g.reg[p], h.reg[q])); twice.append(min(g.names[p], key=len)); pair.append((1, next(where[n] for n in g.names[p] if n in where), q))
         else: val[1][q] = new()
     def gate(kind, ins):
         f = GATES[kind]; vs = sorted({abs(x) for x in ins if abs(x) != one}); n = len(vs)
@@ -97,7 +99,7 @@ def compare(d, quiet=False, only=''):
             for r in range(1 << n): sat.add_clause([-v if r >> i & 1 else v for i, v in enumerate(vs)] + [y if key[1][r] else -y])
         return -table[key] if flip else table[key]
     def value(s, b):
-        side = (g, h)[s]; todo = [b]
+        side = (g, h, g, h)[s]; todo = [b]
         while todo:
             x = todo[-1]
             if x in val[s]: todo.pop(); continue
@@ -112,18 +114,26 @@ def compare(d, quiet=False, only=''):
     if not sat.solve(): sys.exit('the assumptions contradict each other, so everything would be true')
     pairs += [(n, b, h.ports[n][1]) for n, (way, b) in g.ports.items() if way == 'output']
     ask = [p for p in pairs if re.search(only, p[0])]; bad = []; easy = 0
-    # two copies begin alike only if a reset gives them a fixed value
-    rst = [next(val[0][b] for b in g.reg if 'u.rst' in g.names[b]), val[0][g.ports['clk[0]'][1]]]
-    for n, a, b in (pairs[i] for i in twice):
-        if sat.solve(assumptions=[*rst, value(0, a)]) and sat.solve(assumptions=[*rst, -value(0, a)]): bad.append(n + ' after reset')
+    # Two registers of one side that share one on the other were taken to be equal above, and that each step keeps them so is compared
+    # like all the rest. They must also begin so: after a clock with the reset on, from a state in which they may differ.
+    is_rst = [b for b in g.reg if 'u.rst' in g.names[b]]
+    for s, side in ((2, g), (3, h)):
+        val[s] = {b: v for b, v in val[s - 2].items() if b not in side.driver}
+        for x, a, b in pair:
+            if x == s - 2: val[s][b] = new()
+    rst = [val[0][is_rst[0]], val[0][g.ports['clk[0]'][1]]]
+    for x, a, b in pair:
+        side = (g, h)[x]; y, z = value(x + 2, side.reg[a]), value(x + 2, side.reg[b])
+        if y != z and (sat.solve(assumptions=[*rst, y, -z]) or sat.solve(assumptions=[*rst, -y, z])): bad.append(f'{min(side.names[b], key=len)} is {min(side.names[a], key=len)}, but a reset leaves them apart')
+    bad += [f'pin {n} is only on one side' for n in sorted(set(g.ports) ^ set(h.ports))]
     for n, a, b in ask:
         x, y = value(0, a), value(1, b)
         if x == y: easy += 1; continue
         if sat.solve(assumptions=[x, -y]) or sat.solve(assumptions=[-x, y]): bad.append(n)
-    r = {'compared': len(ask), 'by_shape': easy, 'differ': bad, 'twice': [pairs[i][0] for i in twice], 'assumed': len(g.assume) + len(h.assume),
+    r = {'compared': len(ask), 'by_shape': easy, 'differ': bad, 'twice': twice, 'shared': shared, 'assumed': len(g.assume) + len(h.assume),
          'only_first': single, 'only_second': [min(h.names[q], key=len) for q in left], 'loose': loose, 'seconds': round(time.time() - t0)}
     if not quiet:
         print(f"{r['compared']} next values compared, {easy} equal by shape, {len(ask) - easy - len(bad)} by the solver, {len(bad)} DIFFER, {r['seconds']} s")
-        for k in ('differ', 'twice', 'assumed', 'only_first', 'only_second', 'loose'):
+        for k in ('differ', 'twice', 'shared', 'assumed', 'only_first', 'only_second', 'loose'):
             print(f'  {k}:', r[k][:24] if isinstance(r[k], list) else r[k])
     return r

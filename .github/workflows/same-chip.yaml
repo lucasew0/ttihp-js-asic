@@ -58,4 +58,5 @@ jobs:
         run: |
           mkdir older && git archive ${{ matrix.older }} src | tar x -C older
           N=$(find logs -path '*wokwi/final/nl/*.nl.v')
-          cd verify && if python samechip/chip.py ../older/src "../$N"; then echo "no difference found"; exit 1; fi
+          cd verify && code=0; python samechip/chip.py ../older/src "../$N" || code=$?
+          if [ $code != 3 ]; then echo "expected 3, a difference, and got $code"; exit 1; fi

@@ -2789,6 +2789,8 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 
 **Limits.** "The same as our source", not "right": for that there are the model and the tests. The cells do what the kit's tables say. Speed is the business of timing analysis, and so is that a clock gate's enable is settled in time. The memory macro is only asked the same questions. Registers start from any content, so nothing is said about power-up that a reset would not repair anyway. For another chip the few lines at the top of `chip.py` have to change.
 
+**Corrected the same day (108b-shared.patch).** A friend's Codex, reading `same.py`, found a hole: if two registers of the source share one in the netlist, both were taken to hold the same value and only their steps were compared, never how they begin. Two registers that hold different values for ever would have slipped through, as a circuit of two registers shows (`test_same.py`). Now such pairs must be equal after a reset, pins that only one side has count as a difference, two more pins of the memory are compared, and the control asks for "it differs" and doesn't take a crash for it. Found and repaired in another thread of ours; the workflow runs the five builds again with it.
+
 ## The chip starts by itself (Dec 31 2026): a program out of an ordinary flash, no computer, 109-alone.patch
 
 **Question.** Our chip is empty when the power comes on, and somebody has to load it. Many of our ideas say "no computer" and mean "after a computer has loaded it". What does it take to leave it out altogether?

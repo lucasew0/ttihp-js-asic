@@ -110,4 +110,4 @@ if __name__ == "__main__":
             what, n, asleep, regs = gates(what, t)
             print(f"{n} clock gates, {asleep} of {regs} registers behind one")
         r = compare(sys.argv[1], what, t)
-    sys.exit(bool(r["differ"]))
+    sys.exit(3 if r["differ"] else 0)      # 3: it differs. Any other number but 0: nothing was compared

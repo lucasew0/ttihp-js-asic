@@ -17,15 +17,15 @@ from lib.rtl import Rtl  # noqa: E402
 SRC = os.environ.get("VERIFY_SRC", os.path.join(HERE, "../../src"))
 
 
-def same(a, b, ra, rb, commands=(3,)):
+def same(a, b, ra, rb, commands=(3,), silent=True, writes=(2,)):
     """What the two copies have in common. ra, rb: a read was asked for one clock ago (its answer comes now)"""
     eq = lambda n: a[n] == b[n]
     n, k = a["bidx"], a["bit_cnt"]
     asked = z3.And(a["bus_req"] == 1, a["bus_we"] == 0)
-    reading, writing = z3.Or([a["cmd"] == c for c in commands]), a["cmd"] == 2
+    reading, writing = z3.Or([a["cmd"] == c for c in commands]), z3.Or([a["cmd"] == c for c in writes])
     return {
         "pins and counters": z3.And(eq("sck_d"), eq("bit_cnt"), eq("bidx"), eq("sr_out")),
-        "silent before the words": z3.Implies(z3.ULT(n, 4), z3.And(a["sr_out"] == 0, b["sr_out"] == 0)),
+        "silent before the words": z3.Implies(z3.ULT(n, 4), z3.And(a["sr_out"] == 0, b["sr_out"] == 0)) if silent else True,
         "bits of this byte": z3.And([z3.Implies(z3.UGT(k, i), z3.Extract(i, i, a["sr_in"]) == z3.Extract(i, i, b["sr_in"])) for i in range(7)]),
         "what is asked of the bus": z3.And(eq("bus_req"), z3.Implies(a["bus_req"] == 1, z3.And(eq("bus_we"), eq("bus_addr"), z3.If(a["bus_we"] == 1, eq("bus_wdata"), eq("bus_spec"))))),
         "nothing is asked before the address is there": z3.Implies(a["bus_req"] == 1, z3.UGE(n, 3)),
@@ -34,12 +34,12 @@ def same(a, b, ra, rb, commands=(3,)):
         "address": z3.And(z3.Implies(z3.UGE(n, 2), z3.Extract(15, 8, a["addr"]) == z3.Extract(15, 8, b["addr"])), z3.Implies(z3.UGE(n, 3), eq("addr"))),
         "high byte": z3.Implies(z3.And(writing, z3.UGE(n, 4)), eq("hi_byte")),
         "word that was fetched": z3.Implies(z3.And(reading, z3.UGE(n, 3)), z3.Or(eq("rbuf"), z3.And(n == 3, k == 0, z3.Or(z3.And(asked, a["sck_d"] == 1), ra)))),
-        "word that is sent": z3.Implies(z3.And(reading, z3.UGE(n, 4)), z3.Or(eq("cur"), z3.And(a["cmd"] == 3, n == 4, k == 0, a["sck_d"] == 1))),
+        "word that is sent": z3.Implies(z3.And(reading, z3.UGE(n, 4)), z3.Or(eq("cur"), z3.And(a["cmd"] != 0x0B, n == 4, k == 0, a["sck_d"] == 1))),
     }
 
 
-def prove(quiet_clock=True, without=None, commands=(3,)):
-    """`commands`: that read"""
+def prove(quiet_clock=True, without=None, commands=(3,), silent=True, writes=(2,)):
+    """`commands`: that read, `writes`: that write. `silent`: MISO is low until the words come"""
     r = Rtl([os.path.join(SRC, "braavos_host_spi.v")], "braavos_host_spi")
     pins = {n: z3.BitVec("pin_" + n, 1) for n in ("sck", "csn", "mosi")}
     copy = []
@@ -50,12 +50,12 @@ def prove(quiet_clock=True, without=None, commands=(3,)):
             (r.inputs["rst"], z3.BitVecVal(0, 1)), (r.inputs["bus_rvalid"], z3.If(ask, z3.BitVecVal(1, 1), z3.BitVecVal(0, 1))), (r.inputs["bus_rdata"], word)]
         copy.append((state, ask, word, {n: z3.substitute(t, *swap) for n, t in r.next.items()}, {n: z3.substitute(t, *swap) for n, t in r.outputs.items()}))
     (a, ra, wa, na, oa), (b, rb, wb, nb, ob) = copy
-    later = same(na, nb, z3.And(a["bus_req"] == 1, a["bus_we"] == 0), z3.And(b["bus_req"] == 1, b["bus_we"] == 0), commands)
+    later = same(na, nb, z3.And(a["bus_req"] == 1, a["bus_we"] == 0), z3.And(b["bus_req"] == 1, b["bus_we"] == 0), commands, silent, writes)
     n = 0
     for name, claim in later.items():           # after one clock with CS_n high, from any two states
         valid(claim, [pins["csn"] == 1] if quiet_clock else [])
         n += 1
-    now = {k: v for k, v in same(a, b, ra, rb, commands).items() if k != without}
+    now = {k: v for k, v in same(a, b, ra, rb, commands, silent, writes).items() if k != without}
     now = [*now.values(), z3.Implies(z3.And(ra, rb), wa == wb)]
     for name, claim in later.items():           # and every clock keeps it
         valid(claim, now)

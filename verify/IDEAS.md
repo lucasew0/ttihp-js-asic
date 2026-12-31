@@ -2942,3 +2942,37 @@ that has Verilator, sigrok and the Python packages of README.md; what somebody s
 
 `python -m pytest stranger` (1 min) checks that every command names something that exists, that every folder is in the table, that whatever is missing is
 said in one line, and that a script for a changed chip makes that chip. `python stranger/stranger.py run` types everything (50 min).
+
+### The chip says how full its queues are while the host is still asking (Dec 31 2026) keep, 113-greet.patch, CHIP CHANGE
+
+**Idea.** While a computer sends a command, the address and the dummy byte, the chip has nothing to say: 32 bits of silence in every message. Before it
+fetches a word it asks how many there are (48 bits), and then fetches each word with a message of its own (48 bits for 16). Now these 32 bits tell how full
+all ten queues are, and two new commands, 0x12 and 0x13, fill or empty a queue with one message. Radio chips such as Nordic's nRF24L01 send a status byte
+in this place, and its payload commands work on a queue, too; nothing is claimed.
+
+A word leaves the queue when the host takes its first bit. With 0x03 it is gone as soon as the address is there, also if the message breaks off then.
+
+| No word lost, one engine, nobody else busy | SCK 7.5 MHz: before | now | SCK 5 MHz: before | now |
+|---|---|---|---|---|
+| Fetching what an engine hears | 1.94 Mbit/s | 4.62 Mbit/s | 1.28 Mbit/s | 3.16 Mbit/s |
+| Feeding what an engine says | 2.07 Mbit/s | 4.62 Mbit/s | 1.36 Mbit/s | 3.16 Mbit/s |
+
+Before: as fast as one can with the usual commands, STATUS first and then every word. With no time at all between two messages; a real computer needs some,
+and the new way has fewer of them.
+
+**Proved** (`verify/greet/proofs.py`), for any state and messages of any length. As long as no message begins with 0x12 or 0x13, the host port does the same
+on the bus at every clock as ours, and sends the same from the first word on. With 0x13 the host gets the words in the order of the queue, none missing, none
+twice, and a word leaves with its first bit. A message leaves nothing behind. Each promise fails when its condition is left out.
+
+**Also tried.** The greeting against the registers, all ten queues filled to random heights, in four kinds of messages. The chip's own 78 tests and the 78
+of crowd, scope, teach and touch, with every single word of a queue read and written by the new commands (`-p greet.along`). 50 fresh made-up jobs,
+merged v0.1 against the same chip with the patch and these commands: 38 right on both, the same verdict and the same reason in all 50.
+
+**Costs** 0.38 % more logic (426,526 against 424,903 µm²). Rough layout, slow corner: 674,933 µm² against 670,524 (+0.66 %),
+3.66 ns to spare instead of 3.72.
+
+**Limits.** Simulation. The queues hold four words, so the computer has to be back in time. Bytes 0 to 3 of MISO are no longer 0, which a host ignores
+that follows the manual. Not tried together with 109 and 111, nor in the combined chip. The bench has no delay in the pads; MISO moves at the same clocks as
+with 0x03, so what idea 110 found about reading holds here, too.
+
+`python -m pytest greet` (10 s), `python greet/stream.py` (1 min), `python greet/proofs.py` (3 s).

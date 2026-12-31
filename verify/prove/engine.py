@@ -71,7 +71,7 @@ QUIET = {"rst": 0, "csr_we": 0, "g_start": 0, "g_stop": 0}
 def execute(src, fixes, case):
     """The program: one clock without register writes, start or stop. `case` narrows the instruction."""
     r = load(src)
-    nxt = {n: r.subst(t, QUIET) for n, t in r.next.items()}
+    nxt = r.next.each(lambda t: r.subst(t, QUIET))
     out = {n: r.subst(t, QUIET) for n, t in r.outputs.items()}
     instr = r.inputs["instr"]
     assume = [z3.Extract(hi, lo, instr) == v for hi, lo, v in case]
@@ -102,7 +102,7 @@ def raised(r):
 def writes(src, fixes, lo, hi):
     """Register writes, start and stop: they act on top of whatever the program does in that clock."""
     r = load(src)
-    nxt0 = {n: r.subst(t, QUIET) for n, t in r.next.items()}
+    nxt0 = r.next.each(lambda t: r.subst(t, QUIET))
     # name the program's result, so that the proof is about the write alone
     named = {n: z3.BitVec(f"after:{n}", t.size()) for n, t in nxt0.items()}
     i = r.inputs

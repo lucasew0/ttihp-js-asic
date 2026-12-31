@@ -592,5 +592,36 @@ room:   in   r3, {R.MBOX_STAT}
         p.read(R.glob(R.MBOX_STAT), 1)
 
 
+@given(st.lists(st.tuples(st.integers(0, 15), st.integers(0, 15), st.sampled_from([0, 1, 1, 2, 3, 4, 5, 5]), st.integers(0, 90)),
+                min_size=3, max_size=10), st.integers(2, 4))
+@settings(max_examples=examples(60))
+def test_start_stop(steps, half):
+    """Engines and the byte-engine started, stopped, halted by themselves and restarted in any order, with the state read back
+    each time. The byte-engine adds 1 to a word, halts, adds 16 when it is started again, and begins anew."""
+    p = Pair(half)
+    for e in range(4):
+        p.write(R.BANK_BASE + 32 * e, [0])                              # jumps to itself
+    p.write(R.SRAM_BASE, basm("""
+        ldi  r7, 128
+again:  ld   r1, [r7+0]
+        addi r1, r1, 1
+        st   r1, [r7+0]
+        halt
+        ld   r1, [r7+0]
+        addi r1, r1, 16
+        st   r1, [r7+0]
+        b    again
+""")[0])
+    p.write(R.SRAM_BASE + 128, [0])
+    for start, stop, byte, wait in steps:                               # byte: 1 run, 2 stop, 4 reset
+        p.half = half
+        p.write(R.glob(R.G_CTRL), [start | stop << 4 | byte << 8])
+        p.clock(n=1 + wait)
+        p.half = 4
+        p.read(R.glob(R.G_CTRL), 1)
+        p.read(R.glob(R.BE_STAT), 1)
+        p.read(R.SRAM_BASE + 128, 1)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-x", "-q"])

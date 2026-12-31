@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +30,8 @@ VERIFY = os.path.dirname(HERE)
 
 
 def watch(cmd, cwd, env, failed, limit):
-    """Run a command until it ends or prints a line that matches `failed`. Returns "killed" or "passed"."""
+    """Run a command until it ends or prints a line that matches `failed`. Returns "killed" or "passed", or "crashed" or
+    "time limit" when no check has spoken: neither counts as noticing the change."""
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     timer = time.time() + limit
     result, tail = None, []
@@ -44,9 +46,11 @@ def watch(cmd, cwd, env, failed, limit):
             if any(re.search(failed, x) for x in lines):
                 result = "killed"
         elif p.poll() is not None:
-            result = "passed" if p.returncode == 0 else "killed"
+            result = "passed" if p.returncode == 0 else "crashed"
+            if any(re.search(failed, x) for x in rest.split("\n")):
+                result = "killed"
         elif time.time() > timer:
-            result = "killed"                                   # it hangs, if `limit` is well above the usual time
+            result = "time limit"
             tail.append(f"still running after {limit} s")
         else:
             time.sleep(0.1)
@@ -68,9 +72,11 @@ class Design:
         self.root, self.files, self.layers, self.oracle = os.path.dirname(self.src), c["files"], c["layers"], c.get("oracle")
         self.copy, self.extra = c["copy"], ["--v01"] * v01
         self.v01 = v01
+        self.skip = c.get("skip")           # lines that cannot matter, so that no time goes into them
 
-    def run(self, name, d, file):
-        """Every command of a layer that speaks about `file`, until one of them objects."""
+    def run(self, name, d, file, done=0, passed=lambda n: None):
+        """Every command of a layer that speaks about `file`, until one of them objects. The first `done` of them have passed
+        before; `passed` hears about each further one."""
         layer, r = self.layers[name], ("not covered", "")
         words = dict(dir=d, verify=VERIFY, python=sys.executable)
         env = dict(os.environ, VERIFY_SRC=os.path.join(d, "src"), VERIFY_OPT="-O0", FUZZ_FIRST="1", PYTHONDONTWRITEBYTECODE="1",
@@ -79,12 +85,20 @@ class Design:
         if commands is None:
             commands = layer.get("commands", [])
         cwd = layer["cwd"].format(**words)
-        for c in commands:
+        if commands and done:
+            r = ("passed", "")
+        soft = None
+        for n, c in enumerate(commands[done:], done + 1):
             cmd = [x.format(**words) for x in shlex.split(layer.get("prefix", "") + " " + c)] + self.extra * layer.get("v01", False)
-            r = watch(cmd, cwd, dict(env, PWD=cwd), layer["failed"], layer["limit"])
-            if r[0] == "killed":
-                break
-        return r
+            now = watch(cmd, cwd, dict(env, PWD=cwd), layer["failed"], layer["limit"])
+            if now[0] == "killed":
+                return now
+            if now[0] != "passed":                                      # says nothing about the change: the next one may
+                soft = now
+            r = ("passed", now[1])
+            if soft is None:
+                passed(n)
+        return soft or r
 
 
 def pick(design, count, seed):
@@ -110,7 +124,8 @@ def report(rows, total, design):
         seen = [r for r in real if r["layers"].get(n, ["not covered"])[0] != "not covered"]
         k = sum(r["layers"][n][0] == "killed" for r in seen)
         if seen:
-            print(f"| {design.layers[n]['title']} | {k} | {len(seen)} | {100 * k / len(seen):.0f} % |")
+            slow = sum(r["layers"][n][0] in ("crashed", "time limit") for r in seen)
+            print(f"| {design.layers[n]['title']} | {k}" + f" ({slow} more crashed or did not end in time)" * bool(slow) + f" | {len(seen)} | {100 * k / len(seen):.0f} % |")
     for title, bad in (("Accepted by the proofs, refused by a test: a hole in the proofs", [
             r for r in real if r["layers"].get(design.oracle, [""])[0] == "passed"]),
             ("Caught by nothing", [r for r in real if not any(v[0] == "killed" for v in r["layers"].values())]),
@@ -134,6 +149,7 @@ def main():
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     p.add_argument("--out", default=os.path.join(HERE, "results.json"))
     p.add_argument("--report", action="store_true")
+    p.add_argument("--control", action="store_true", help="only try the unchanged chip, in the same way as a broken one, and keep the result in FILE")
     a = p.parse_args()
     design = Design(a.design, a.src, a.v01)
     chosen, total = pick(design, a.count, a.seed)
@@ -146,14 +162,25 @@ def main():
     known = {(r["file"], r["start"], r["now"]): r for r in rows}
     layers = a.layers.split(",") if a.layers else [n for n, v in design.layers.items() if not v.get("optional")]
 
+    writing = threading.Lock()
+
     def save():
-        with open(a.out + ".new", "w") as f:
-            json.dump(rows, f, indent=1)
-        os.replace(a.out + ".new", a.out)
+        with writing:
+            while True:
+                try:
+                    text = json.dumps(rows, indent=1)
+                    break
+                except RuntimeError:                                # another worker has just added a result
+                    continue
+            with open(a.out + ".new", "w") as f:
+                f.write(text)
+            os.replace(a.out + ".new", a.out)
 
     def one(m):
         text = open(os.path.join(design.src, m.file)).read()
         was, now = m.show(text)
+        if m.kind != "control" and design.skip and re.search(design.skip, was):
+            return
         row = known.get((m.file, m.start, now))
         if row is None:
             row = dict(file=m.file, line=m.line, start=m.start, kind=m.kind, was=was, now=now, layers={})
@@ -173,7 +200,11 @@ def main():
             open(os.path.join(d, "src", m.file), "w").write(m.apply(text))
             for n in todo:
                 t = time.time()
-                r = design.run(n, d, m.file)
+                def passed(k):                                     # so that a run that is stopped goes on from here
+                    row["part"] = [n, k]
+                    save()
+                r = design.run(n, d, m.file, row["part"][1] if row.get("part", [""])[0] == n else 0, passed)
+                row.pop("part", None)
                 row["layers"][n] = [*r, round(time.time() - t)]
                 save()
                 if caught():
@@ -183,10 +214,12 @@ def main():
         finally:
             shutil.rmtree(d, ignore_errors=True)
     with ThreadPoolExecutor(a.jobs) as pool:
-        if not rows and not os.environ.get("NO_CONTROL"):                                            # the chip as it is must pass everything
+        if a.control or not rows and not os.environ.get("NO_CONTROL"):      # the chip as it is must pass everything, in a copy just like the others
             list(pool.map(one, [Mutant(f, 1, 0, 0, "", "control") for f in design.files]))
-            if bad := [n for r in rows for n, v in r["layers"].items() if v[0] == "killed"]:
+            if bad := [n for r in rows for n, v in r["layers"].items() if v[0] not in ("passed", "not covered")]:
                 sys.exit(f"the unchanged chip fails: {bad} {rows}")
+            if a.control:
+                return print("the unchanged chip passes:", {r["file"]: {n: v[0] for n, v in r["layers"].items()} for r in rows})
             rows.clear()
         list(pool.map(one, chosen))
     report(rows, total, design)

@@ -2,6 +2,7 @@
 
 src = "../../src"
 copy = ["src", "sw", "test"]
+skip = '\b_unused\b|\.A_BIST_(?!EN)'      # wires that only please the linter, and the memory's self-test, which is off
 files = ["project.v", "braavos_bit_engine.v", "braavos_fifo.v", "braavos_byte_engine.v", "braavos_crc.v", "braavos_feeder.v", "braavos_host_spi.v", "braavos_store.v", "braavos_halfedge.v"]
 oracle = "proofs"                # a change that this layer accepts is no change, unless another layer objects
 
@@ -9,7 +10,7 @@ oracle = "proofs"                # a change that this layer accepts is no change
 title = "The chip's first 8 tests"
 cwd = "{dir}/test"
 commands = ["make -s SIM_BUILD=b COCOTB_RESULTS_FILE=r.xml COCOTB_TEST_MODULES=test"]
-failed = '\bFAIL\s\s|rror: |ERROR: A_'
+failed = '\bFAIL\s\s|[a-z]Error: |ERROR: A_'
 limit = 90
 
 [layers.protocols]
@@ -19,7 +20,7 @@ cwd = "{dir}/test"
 prefix = "make -s COCOTB_RESULTS_FILE=p.xml"
 commands = ["SIM_BUILD=b1 COCOTB_TEST_MODULES=test_jtag,test_swd,test_ps2", "SIM_BUILD=b2 COCOTB_TEST_MODULES=test_can",
             "SIM_BUILD=b3 COCOTB_TEST_MODULES=test_usb_ls", "SIM_BUILD=b4 COCOTB_TEST_MODULES=test_eth10"]
-failed = '\bFAIL\s\s|rror: |ERROR: A_'
+failed = '\bFAIL\s\s|[a-z]Error: |ERROR: A_'
 limit = 900
 
 [layers.half]
@@ -28,26 +29,26 @@ optional = true
 cwd = "{dir}/test"
 prefix = "make -s COCOTB_RESULTS_FILE=h.xml"
 commands = ["SIM_BUILD=b5 COCOTB_TEST_MODULES=test_half,test_half_in"]
-failed = '\bFAIL\s\s|rror: |ERROR: A_'
+failed = '\bFAIL\s\s|[a-z]Error: |ERROR: A_'
 limit = 900
 
 [layers.cores]
 title = "Cores written by others"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider cores/test_cores.py"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 300
 
 [layers.fuzz]
 title = "Fuzzing against the golden model"
 cwd = "{verify}"
 prefix = "{python} -m pytest -q -x -p no:cacheprovider fuzz -k"
-commands = ["test_parts", "test_calculations", "'test_memories or test_two_writers'", "test_chip"]
-only."braavos_bit_engine.v" = ["test_bit_engine", "test_parts", "test_chip", "'test_memories or test_two_writers'"]
-only."braavos_fifo.v" = ["test_bit_engine", "test_parts", "test_chip", "'test_memories or test_two_writers'"]
-only."braavos_byte_engine.v" = ["test_calculations", "test_chip"]
+commands = ["test_start_stop", "test_parts", "test_calculations", "'test_restart or test_mailboxes'", "'test_memories or test_two_writers'", "test_chip"]
+only."braavos_bit_engine.v" = ["test_bit_engine", "test_parts", "test_start_stop", "test_chip", "'test_memories or test_two_writers'"]
+only."braavos_fifo.v" = ["test_bit_engine", "test_parts", "test_mailboxes", "test_chip", "'test_memories or test_two_writers'"]
+only."braavos_byte_engine.v" = ["test_calculations", "'test_start_stop or test_restart'", "test_chip"]
 only."braavos_store.v" = ["'test_memories or test_two_writers'", "test_chip"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 600
 
 # Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
@@ -55,48 +56,76 @@ limit = 600
 title = "Proofs"
 cwd = "{verify}"
 prefix = "{python} -m"
-only."project.v" = ["prove --src {dir}/src --jobs 2 --only 'top level'", "prove --src {dir}/src --jobs 1 --only open-drain", "prove --src {dir}/src --jobs 1 --only twins", "prove --src {dir}/src --jobs 1 --only reset", "prove --src {dir}/src --jobs 1 --only copies"]
-only."braavos_bit_engine.v" = ["prove --src {dir}/src --jobs 1 --only copies", "prove --src {dir}/src --jobs 2 --only bit-engine", "prove --src {dir}/src --jobs 1 --only 'round trip'"]
+only."project.v" = ["prove --src {dir}/src --jobs 1 --only reset", "prove --src {dir}/src --jobs 1 --only open-drain", "prove --src {dir}/src --jobs 1 --only twins"]
+only."braavos_bit_engine.v" = ["prove --src {dir}/src --jobs 1 --only 'lanes and their parts'", "prove --src {dir}/src --jobs 1 --only 'round trip'"]
 only."braavos_fifo.v" = ["prove --src {dir}/src --jobs 1 --only FIFO"]
 only."braavos_byte_engine.v" = ["fetchahead --src {dir}/src"]
 only."braavos_crc.v" = ["prove --src {dir}/src --jobs 1 --only CRC"]
 only."braavos_host_spi.v" = ["prove --src {dir}/src --jobs 1 --only 'host port'"]
 only."braavos_feeder.v" = ["prove --src {dir}/src --jobs 1 --only feeder"]
 only."braavos_halfedge.v" = ["half --src {dir}/src"]
-failed = '^FAILED|rror'
+failed = '^FAILED|^AssertionError'
+limit = 2400
+
+[layers.long]
+title = "The two proofs that take minutes"
+cwd = "{verify}"
+prefix = "{python} -m"
+only."project.v" = ["prove --src {dir}/src --jobs 1 --only 'registers 0x0-0x7f'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0x80-0x80'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0x81-0x85'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0x86-0x8a'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0x8b-0x8f'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0x90-0xaf'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0xb0-0xb3'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0xb4-0xbf'",
+    "prove --src {dir}/src --jobs 1 --only 'registers 0xc0-0xff'"]
+only."braavos_bit_engine.v" = ["prove --src {dir}/src --jobs 1 --only 'both halves'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: reset'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: pins'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction JMP'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction WAIT'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction SET'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction LD'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction CTL'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction 7'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction OUT'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: instruction IN,'",
+    "prove --src {dir}/src --jobs 1 --only 'bit-engine: register writes'"]
+failed = '^FAILED|^AssertionError'
 limit = 2400
 
 [layers.unseen]
 title = "Every pair of situations in an engine"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider unseen -k every_pair"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 600
 
 [layers.undo]
 title = "Links that repeat and drop messages"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider undo"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 600
 
 [layers.lookup]
 title = "Devices answered from a table"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider lookup"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 600
 
 [layers.twin]
 title = "Twin engines"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider twin"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 600
 
 [layers.feeder]
 title = "The feeder's own tests"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider feeder"]
-failed = '^FAILED|^ERROR'
+failed = '^FAILED(?!.* - RuntimeError)'
 limit = 300

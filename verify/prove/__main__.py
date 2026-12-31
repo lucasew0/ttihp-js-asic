@@ -16,4 +16,7 @@ a = p.parse_args()
 src, fixes = os.path.abspath(a.src), not a.v01
 engine.load(src)
 jobs = roundtrip.jobs(src, fixes) + top.jobs(src) + parts.jobs(src) + engine.jobs(src, fixes)
-sys.exit(0 if run_jobs([j for j in jobs if a.only in j[0]], a.jobs) else 1)
+jobs = [j for j in jobs if a.only in j[0]]
+if not jobs:
+    sys.exit(f"no proof has {a.only!r} in its name")
+sys.exit(0 if run_jobs(jobs, a.jobs) else 1)

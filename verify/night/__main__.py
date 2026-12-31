@@ -149,12 +149,21 @@ class Night:
                 print("FAILED", kind, seed, flush=True)
 
     def planted(self, count, seed, layers):
-        """Mutation testing goes on where it was stopped; it writes after every check. Then the next chip or the next seed."""
+        """Mutation testing goes on where it was stopped; it writes after every check. Then the next chip or the next seed.
+        1970 are nearly all bugs that can be planted in combined-undo-twins (1978): after those, more random tests take the time."""
         name, tree, more, env = f"planted-{seed}", VERIFY, [], {}
         done = lambda: os.path.exists(os.path.join(self.log, name + ".done"))
         if done() and "twins" in CHIPS:     # the proofs are slow there, so they only see what the random tests let pass
             name, tree = "twins-planted-1", os.path.join(versions.ROOT, "undotwins", "verify")
             count, layers, more, env = 1970, "fuzz,first8,proofs,long", ["--until-caught"], {"FUZZ_SCALE": "0.25"}
+            if done():
+                n = int(os.environ.get("NIGHT_PLANT", "1"))
+                more = [threading.Thread(target=self.slot, args=(ROUND[i * len(ROUND) // (n + 1):] + ROUND[:i * len(ROUND) // (n + 1)],)) for i in range(1, n + 1)]
+                for t in more:
+                    t.start()
+                for t in more:
+                    t.join()
+                return
         while done():
             name, seed = name.rsplit("-", 1)[0] + f"-{seed + 1}", seed + 1
         known = os.path.join(self.log, name + ".control")               # first the unchanged chip, treated just like a broken one

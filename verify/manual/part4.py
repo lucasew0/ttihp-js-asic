@@ -1,11 +1,16 @@
 """docs/architecture.md, sections 5 to 9: queues, checksums, byte-engine, host port, memory map"""
 
+import os
 import random
+import sys
 
 from bench import Chip, R, when
 from braavos.bitasm import assemble
 from braavos.byteasm import assemble as byteasm
 from quotes import leave, says
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../computer"))
+import talk  # noqa: E402
 
 A, I = "architecture", "info"
 MASK = 0xFFFF
@@ -466,6 +471,61 @@ def test_host_port(write, bits, read):
     assert c.reg(R.E_STATUS) >> 11 == 3
     c.read(R.eng(0, R.E_RXFIFO), 3)
     assert c.reg(R.E_STATUS) >> 11 == 2
+
+
+LIMITS = ("Times the host keeps, in clocks of the chip: SCK low {1.25} and high {1.25} at least; MOSI steady from {0.25} before SCK rises to {1.25} after; "
+          "CS_n low {0.25} before the first rise and {1.25} after the last, and high {1.25} between transactions.")
+
+
+@says(A, LIMITS)
+def test_times_that_the_host_keeps(low, high, setup, hold, lead, trail, rest):
+    """Edges as close as the sentence allows, never the same way twice, on wires that differ by 0.25 clocks (4 ns)"""
+    rules = dict(low=low, high=high, setup=setup, hold=hold, lead=lead, trail=trail, rest=rest)
+    assert sum(talk.ragged(rules, s) for s in range(3)) == 0
+    for k, less in (("low", .5), ("high", .5), ("setup", .5), ("hold", .5), ("lead", .5), ("trail", .5), ("rest", .5)):
+        assert sum(talk.ragged({**rules, k: rules[k] - less}, s) for s in range(3)), k           # it is not much too careful
+
+
+@says(A, "MISO is right from {3} clocks after SCK fell, plus the way there and back through the pads (up to {20} ns), until {2} clocks after SCK fell again.",
+      "So at clk/{8} the host takes MISO when SCK falls again. Taking it when SCK rises needs clk/{10} or slower, and clk/{12} with a PIO of the RP2350, "
+      "which sees its inputs {2} of its clocks late.")
+def test_when_the_host_takes_miso(late, pads, after, falls, rises, pio, sync):
+    assert pads == talk.PADS
+    period = 20 * talk.T
+    right = lambda period, look, delay=pads: talk.table(period, look, delay=delay)[1] == 12     # reading, at 12 phases of the chip's clock
+    first, last = late * talk.T + pads, period + after * talk.T
+    assert right(period, first) and right(period, last, talk.APART) and right(period, last)     # slow pads keep it longer
+    assert not right(period, first - talk.T / 4) and not right(period, last + talk.T / 2, talk.APART)
+    assert right(falls * talk.T, falls * talk.T) and right(rises * talk.T, rises * talk.T / 2) and not right(falls * talk.T, falls * talk.T / 2)
+    tick = talk.T / 2                                                                   # RP2350 at 120 MHz, the chip at 60
+    assert right(pio * talk.T, pio * talk.T / 2 - sync * tick) and not right(rises * talk.T, rises * talk.T / 2 - sync * tick)
+
+
+@says(A, "Mode {3} works as well. An SPI block that raises CS_n by itself after every byte, as the one of the RP2350 does in mode {0}, is not understood: use mode {3} or drive CS_n by program.")
+def test_spi_blocks(works, not_understood, use):
+    assert works == use
+    assert talk.table(12 * talk.T, None, mode=works) == (12, 12)
+    assert talk.table(12 * talk.T, None, mode=not_understood) == (12, 12)               # it is not the mode
+    assert talk.table(12 * talk.T, None, mode=not_understood, frames=8) == (0, 0)       # but CS_n
+
+
+@says(A, "A transaction that breaks off has written its whole words and does not disturb the next one. A read that breaks off after the address has taken its word out of the FIFO all the same.")
+def test_a_transaction_that_breaks_off():
+    slow = talk.Computer(**talk.SLOW)
+    for cut in range(24 + 3 * 16 + 1):
+        w, new = talk.Wire(phase=cut * 1.7, seed=cut), [0x1111, 0x2222, 0x3333]
+        w.talk(slow, talk.write(40, [0xAAAA] * 3))
+        w.talk(slow, talk.write(40, new), cut=cut)
+        n = max(0, cut - 24) // 16
+        assert talk.read(w, slow, 40, 3) == new[:n] + [0xAAAA] * (3 - n)
+    fill = byteasm("ldi r1, 0x10\nout r1, 0xB0\nldi r1, 0x20\nout r1, 0xB0\nhalt")[0]          # the byte-engine puts two words into the mailbox
+    assert ports("MBOX") == 0xB0
+    for cut in (0, 8, 23, 24, 30, 47):
+        w = talk.Wire(seed=cut)
+        w.talk(slow, talk.write(0, fill))
+        w.talk(slow, talk.write(R.glob(R.G_CTRL), [0x500]))
+        w.talk(slow, [3, R.glob(R.MBOX) >> 8, R.glob(R.MBOX) & 255, 0, 0, 0], cut=cut)
+        assert talk.read(w, slow, R.glob(R.MBOX)) == [0x20 if cut >= 24 else 0x10]
 
 
 @says(A, "Host accesses win arbitration; the byte-engine waits a cycle.")

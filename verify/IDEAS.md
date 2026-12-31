@@ -2789,7 +2789,7 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 
 **Limits.** "The same as our source", not "right": for that there are the model and the tests. The cells do what the kit's tables say. Speed is the business of timing analysis, and so is that a clock gate's enable is settled in time. The memory macro is only asked the same questions. Registers start from any content, so nothing is said about power-up that a reset would not repair anyway. For another chip the few lines at the top of `chip.py` have to change.
 
-**Corrected the same day (108b-shared.patch).** A friend's Codex, reading `same.py`, found a hole: if two registers of the source share one in the netlist, both were taken to hold the same value and only their steps were compared, never how they begin. Two registers that hold different values for ever would have slipped through, as a circuit of two registers shows (`test_same.py`). Now such pairs must be equal after a reset, pins that only one side has count as a difference, two more pins of the memory are compared, and the control asks for "it differs" and doesn't take a crash for it. Found and repaired in another thread of ours; the workflow runs the five builds again with it.
+**Corrected the same day (108b-shared.patch).** A friend's Codex, reading `same.py`, found a hole: if two registers of the source share one in the netlist, both were taken to hold the same value and only their steps were compared, never how they begin. Two registers that hold different values for ever would have slipped through, as a circuit of two registers shows (`test_same.py`). Now such pairs must be equal after a reset, pins that only one side has count as a difference, two more pins of the memory are compared, and the control asks for "it differs" and doesn't take a crash for it. Found and repaired in another thread of ours; the five builds were compared again with it, 17 pins of the memory more in each (5,020 to 5,590 values): none different, no pair of registers in one.
 
 ## The chip starts by itself (Dec 31 2026): a program out of an ordinary flash, no computer, 109-alone.patch
 
@@ -2817,3 +2817,42 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 **Limits.** Simulation with a model of the flash that we wrote after the common data sheets (command, clock, times, WP and HOLD, nobody else on its wires); no real flash was tried. A start is made through uio0 to uio3, so whatever else hangs on them sees that traffic, and a device there must not drive uio2 meanwhile. A program that is called over another one finds the registers as they are; an image can wash them first (idea 104), 1.5 ms. Bits that are wrong in the same place at every try are found, not repaired.
 
 **Not new.** FPGAs have done this for decades: Lattice's iCE40 reads its configuration from an SPI flash or takes it from a computer over the same port, and can go to another image while it runs. The start-up program of the RP2040 checks what it reads from its flash with a checksum. Tiny Tapeout's TinyQV runs its programs out of the same Pmod. No code borrowed.
+
+## Can a real computer talk to the chip, and how fast? (Dec 31 2026), verification, no chip fault, the manual corrected, 110-computer.patch
+
+**Question.** Every test of ours loads and reads the chip over its SPI port with a computer that lives in the simulator: its clock is the chip's clock, its wires take no time, and it never breaks off. On the board the computer is an RP2350 with a clock of its own, and the way in and out through pads and multiplexer takes up to 20 ns there and back (tinytapeout.com/specs/gpio). Our manual said "SCK at most clk/8". Is that so? If not, the first evening with the real chip starts with a riddle.
+
+**How** (`verify/computer/`).
+- `window.py` walks through every order of events in steps of 1/12 of a clock: the computer moves SCK, CS_n and MOSI whenever they have rested long enough, a wire that moves within 2 steps before the chip's clock edge is read as old or as new, each wire for itself, and the chip must take every bit once and see the end of every message. Messages and pauses of any length, 3.8 million situations.
+- `talk.py` plays a computer with its own clock over wires with delays into the Verilog, at 12 phases of the two clocks, and one that keeps to the limits and to nothing else ("ragged"), while it talks to another chip on the same SCK between the messages.
+- `hosts.py` has the ways an RP2350 talks: its SPI block (PL022) and programs for its PIO, run instruction by instruction in Nathan Young's emulator of the PIO.
+
+**Writing is easy.** All shortest times are one clock and the uncertainty of a wire (2.8 ns here): 19.4 ns for SCK low, SCK high, MOSI kept after the rise, CS_n kept after the last rise, CS_n high between messages. One step less of any and the search shows the story in which it goes wrong. On the Verilog writing is right even at clk/3.
+
+**Reading is not.** MISO changes 2 to 3 clocks after SCK fell, plus the way through the pads: up to 70 ns. At clk/8 SCK rises after 67 ns. Reading right, of 12 phases, with 20 ns in the pads:
+
+| MISO taken | clk/4 | clk/5 | clk/6 | clk/8 | clk/10 | clk/12 |
+|---|---|---|---|---|---|---|
+| when SCK rises, as everybody does | 0 | 0 | 0 | **9** | 12 | 12 |
+| when SCK falls again | 9 | 12 | 12 | 12 | 12 | 12 |
+| PIO, `in` at the rise (it sees its inputs two of its clocks late) | 0 | 0 | 0 | **0** | 6 | 12 |
+| PIO, `in` as the last instruction of the bit | 0 | 0 | 12 | 12 | 12 | 12 |
+
+So at the speed of our own manual the usual PIO program writes perfectly and never reads right on such a board, and a computer that takes MISO at the rise reads right or wrong depending on how the two clocks happen to stand. Without delays all of it is right, which is why no test has shown it. The way out costs one instruction of the PIO at clk/8 (120 MHz in the RP2350, 60 MHz in the chip, 8 bits, autopull):
+
+```
+.side_set 1
+    out pins, 1   side 0 [7]
+    nop           side 1 [6]
+    in  pins, 1   side 1
+```
+
+**A trap.** The RP2350's own SPI block lifts CS_n after every byte in mode 0 if it drives that pin itself. The chip then takes every byte for a new message: nothing is written, everything reads 0. Mode 3 keeps CS_n low and works as well as mode 0, which the manual didn't say either. Or a program drives CS_n.
+
+**A computer that breaks off.** `forgets.py` proves by induction, for messages of any length, that after one clock with CS_n high two host ports that were in any two states ask the bus the same and answer the same for ever: nothing is left of a message. Broken off after each of its edges, a write has written its whole words and nothing else. Pins that fall to 0 while the computer starts again do no harm. But a read that breaks off after the address has taken its word out of a queue, and nobody has it.
+
+**In the manual now** (architecture.md, section 7, and info.md): the shortest times, when MISO is right, the three speeds, mode 3 and the trap, and what happens to a transaction that breaks off, each with a test in `manual/`.
+
+**Limits.** 20 ns was measured by Tiny Tapeout on its earlier chips in another process; ours are not made yet. The delay inside our own chip up to its edge (a few ns) and the computer's own setup time are not in the table: at clk/6 with the last instruction 5 ns are left for both, at clk/8 38 ns, so clk/8 is what the manual names. The PL022 is modelled from ARM's description. No real computer was tried. Which pins of the board's RP2350 reach the chip's SPI port, and so whether its SPI block can be used at all, was not looked up; the PIO reaches any.
+
+**Known.** Limits of this kind stand in the data sheet of every SPI chip, and many computers have a setting that takes MISO half a clock later for this reason. Sources: Tiny Tapeout's GPIO page, ARM's PL022 description, the PyPI packages rp2040-pio-emulator and adafruit-circuitpython-pioasm (run, no code taken).

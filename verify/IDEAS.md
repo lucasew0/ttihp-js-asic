@@ -2530,3 +2530,40 @@ So the tests alone find 181, both together 194. (For the USB mouse only one of i
 **Rule for us:** a program is finished only when this check has nothing to say, or we can say why it does.
 
 **Credit.** Xie and Engler 2002 for the thought; the means (known bits, live variables) are those of every compiler. New for us, no first claimed.
+
+## An engine that lets go of the line by itself when it has lost (Dec 31 2026), design, chip change, 101-yielding.patch
+
+**Idea.** On CAN, I2C and SMBus several devices may begin to speak at once. Everybody sends the number of its message and listens: who sends a 1 and hears a 0 has lost and must be silent before the next bit. Our bit-engine needs three instructions for each such bit (send, read back, jump if they differ), and the round trip through the pins has to fit into the bit as well. That is why our chip needs about 6 clocks for a bit. In CAN controllers the hardware does this by itself. Our `out` had spare bits, so it can too:
+
+```
+    out l0 tsr look yield       ; each bit of the number, and the bit behind it
+    out l0 tsr yield            ; the rest of the message
+    jmp coll lost               ; at the end: how did it go?
+```
+
+`look`: did somebody pull the line low while the bit before was a 1? Then this engine has lost. `yield`: who has lost leaves the line alone, from this very bit on, and goes through the rest of its word in silence. The look at a bit falls together with the next one going out, so nothing has to happen in between. The two words are separate because a damaged bit in the rest of a message is no lost race.
+
+**What it costs.** 0.21 % more logic (425,801 instead of 424,903 µm²), no new flip-flop, no new register. In a rough layout, before routing, the slow corner has 3.74 ns to spare; it was 3.72.
+
+**What it brings.** `race.py`: up to three engines of the chip and a perfect sender begin at once on one wire, with random numbers and values, some of the values damaged by force. A strict judge looks at every clock in the middle of each bit, and at who thinks to have lost.
+
+| shortest bit at which 40 rounds are right, 12 made-up formats | without | with |
+|---|---|---|
+| no delay on the cable | 5 clocks | 3 |
+| one clock of cable | 6 | 4 |
+
+One instruction for each bit of the number instead of three also saves room in the engine's 32 words.
+
+**Checks** (`verify/yielding/`).
+
+- *Old programs notice nothing* (`proofs.py`, 2 min): whatever state the engine is in and whatever comes in, the changed engine does the same clock as ours, as long as the instruction has none of the two new bits. Without that assumption the proof fails, as it must.
+- *The new `out` does what is written*: the golden model got the two words, and the Verilog is proved to do the same in every state. Proved as well: an engine that has lost never pulls the line with a plain `out ... yield`, and an engine whose last bit was a 0 never thinks that it has lost.
+- *Random programs* on all four engines, pins pulled low at random, a host that starts and stops: Verilog and model the same. Two wrong models (lets go one bit too late; looks at the first bit although there was none before) are noticed.
+- *Controls* for the race: without `look`, without `yield`, or with `look` on the whole message, the race goes wrong at once.
+- *Stopped by the host after a loss* and started again, the engine still knows that it lost and stays silent. So a program begins with `clr coll`, or the host clears the flag; both ways are tested.
+
+**A mistake on the way, in our own program.** At 11 and 13 clocks a bit an engine gave up a race that it had won. The look comes at the very end of the bit, and with a long bit another sender, a little faster, has already begun the next one. For bits longer than about 9 clocks the old way is the right one, for there it can look in the middle.
+
+**Limits.** Simulation. Only for bits without a line code (not NRZI, not Manchester). The loser's checksum goes on with its own bits, so it is of no use to hear the winner's message with; a second engine listens. A real CAN bus is far slower than this; the change is for faster made-up buses and for shorter programs.
+
+**Not new:** every CAN controller does this. New for us is only that it costs two bits of an instruction in a small programmable engine.

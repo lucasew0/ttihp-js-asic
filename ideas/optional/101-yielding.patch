@@ -1,0 +1,132 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 43b29de..b492357 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -78,7 +78,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
+ |---|---|---|---|
+ | 0 | JMP cond, lane, target | cond[4] invert, cond[3:0]: 0 always, 1 X!=0 (post-dec), 2 Y!=0 (post-dec), 3 lane pin high, 4 reflex hit, 5 collision, 6 TX data available, 7 RX FIFO not full, 8 error, 9 TSR empty, 10 doorbell (from byte-engine) | branch |
+ | 1 | WAIT | [7] pol, [6] resync, [5:4] lane, [3:0] src: 0 pin level, 1 pin edge (pol 1 rise, 0 fall), 2 TX data available, 3 doorbell, 4 reflex hit | stall until true; `resync` restarts the tick: the next one comes a whole tick later, or half a tick in half mode (4.5) |
+-| 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC | drive one bit time |
++| 2 | OUT | [7:6] lane, [5:4] src: 0 TSR through TX coder, 1 const 0, 2 const 1, 3 reflex (hit ? value : release); [3] feed CRC; TSR without a line code only: [2] look, [1] yield (4.3) | drive one bit time |
+ | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
+ | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
+ | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
+@@ -112,7 +112,15 @@ samples a lane that is driven or released high but reads 0, the collision flag i
+ that same cycle, at the sample point the program chose. This gives CAN/I2C arbitration loss and I2C clock stretching (WAIT on the SCL lane).
+ Formal property: an OD lane never has `oe & out`.
+ 
+-### 4.4 Reflex table (4 slots)
++### 4.Who loses against another sender has to be silent before the next bit (CAN, I2C, SMBus). `out l0 tsr look yield`
++does that without a look and a jump of the program's own. `look`: if the bit before was sent high and the lane reads low when
++this one goes out, the collision flag is set. `yield`: while the flag is set, from this very bit on, the lane stays released and
++the engine goes through the rest of its word in silence. The bits that decide who may speak and the one behind them get both words, the rest
++only `yield`, because a damaged bit there is no lost race. `jmp coll` at the end tells how it went, `ctl clr_coll` (or the host)
++clears the flag; a restart does not. The first bit after a `wait`, a start or a time without data looks at nothing. CRC and stuffing go on with the engine's own bits,
++so a loser's CRC is of no use. With no more than a clock of cable a bit may be as short as 4 clocks; it was 6.
++
++4 Reflex table (4 slots)
+ 
+ Slot: `en, count[4:0], mask[7:0], match[7:0], value, irq`. After every IN, a slot fires if
+ `rx_count == count && (rx_data[7:0] & mask) == match`; the lowest firing slot latches
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..e48e38a 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -123,7 +123,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | `000nccccllaaaaaa` | `jmp [!]{c} [l{l}] {a}` | branch; x-- and y-- are true when the counter is not 0, and count down afterwards |
+ | `001ssdddprll000q` | `wait high\|low\|rise\|fall l{l} [resync]` | until a lane is high or low (q = 0), or rises or falls (q = 1); polled every clock |
+ | `001ssdddpxxxeeee` | `wait [!]txavail\|doorbell\|reflex` | until TX data is available (2), the doorbell rings (3) or a reflex slot has matched (4) |
+-| `010ssdddlleecxxx` | `out l{l} tsr\|0\|1\|reflex [crc]` | drive one bit; tsr goes through the coder |
++| `010ssdddlleecqrx` | `out l{l} tsr\|0\|1\|reflex [crc] [look] [yield]` | drive one bit; tsr goes through the coder. Raw tsr only: look (q) sets COLLISION if the line was low although the bit before had released it, yield (r) leaves the line released while COLLISION is set |
+ | `011ssdddllecxxxx` | `in l{l} [dec] [crc]` | sample one bit |
+ | `100ssdddmmmmvvvv` | `set l0={v} l1={v} ...` | set several lanes at once |
+ | `101reexxiiiiiiii` | `ld x\|y {i}\|rx\|rxcnt` | load a counter with a number, the last 8 received bits or the count of received bits |
+diff --git a/src/braavos_bit_engine.v b/src/braavos_bit_engine.v
+index 0da9039..f318502 100644
+--- a/src/braavos_bit_engine.v
++++ b/src/braavos_bit_engine.v
+@@ -285,7 +285,7 @@ module braavos_bit_engine (
+   reg        stuff_en_tx_n, stuff_en_rx_n;
+ 
+   // scratch
+-  reg        need_load, data_bit, line_bit, is_stuff, b, accept;
++  reg        need_load, data_bit, line_bit, is_stuff, b, accept, beaten;
+   reg [15:0] eff_tsr, new_rsr, aligned;
+   reg [4:0]  eff_cnt, new_cnt;
+   reg [7:0]  ld_val;
+@@ -311,7 +311,7 @@ module braavos_bit_engine (
+     txf_pop = 1'b0; rxf_push = 1'b0; rxf_wdata = 16'd0;
+     tx_crc_v = 1'b0; tx_crc_bit = 1'b0; rx_crc_v = 1'b0; rx_crc_bit = 1'b0;
+     crc_init_tx = 1'b0; crc_init_rx = 1'b0;
+-    need_load = 1'b0; data_bit = 1'b0; line_bit = 1'b0; is_stuff = 1'b0; b = 1'b0; accept = 1'b0;
++    need_load = 1'b0; data_bit = 1'b0; line_bit = 1'b0; is_stuff = 1'b0; b = 1'b0; accept = 1'b0; beaten = 1'b0;
+     eff_tsr = tsr; eff_cnt = tx_cnt; new_rsr = rsr; new_cnt = rx_cnt; aligned = 16'd0;
+     ld_val = 8'd0;
+ 
+@@ -390,7 +390,13 @@ module braavos_bit_engine (
+                 end else begin
+                   if (tx_code == CODE_MAN)       lane_n[a_lane] = man_pol ? ~line_bit : line_bit;
+                   else if (tx_code == CODE_NRZI) lane_n[a_lane] = line_bit ? lane_val[a_lane] : ~lane_val[a_lane];
+-                  else                           lane_n[a_lane] = line_bit;
++                  else begin
++                    // `look` ([2]): did somebody pull the line low while we had released it for the bit before? Then this one has lost.
++                    // `yield` ([1]): who has lost leaves the line alone, from this very bit on, and goes through the rest of its word in silence.
++                    beaten = arg[2] & tx_seen & lane_val[a_lane] & ~lin[a_lane];
++                    if (beaten) coll_n = 1'b1;
++                    lane_n[a_lane] = line_bit | (arg[1] & (coll | beaten));
++                  end
+                   phase_n = 1'b0;
+                   dly_n   = {2'd0, dly};
+                   tx_seen_n = 1'b1; tx_gap_n = 5'd0;
+diff --git a/sw/braavos/bitasm.py b/sw/braavos/bitasm.py
+index 249de8a..e24fad6 100644
+--- a/sw/braavos/bitasm.py
++++ b/sw/braavos/bitasm.py
+@@ -8,7 +8,7 @@ Syntax (one instruction per line, `;` or `#` comments):
+                                        err txempty doorbell
+     wait high|low|rise|fall lN [resync]
+     wait txavail|!txavail|doorbell|reflex
+-    out  lN tsr|0|1|reflex [crc]
++    out  lN tsr|0|1|reflex [crc] [look] [yield]
+     in   lN [dec] [crc]
+     set  lN=v [lN=v ...]
+     ld   x|y imm|rx|rxcnt
+@@ -155,7 +155,7 @@ def _encode(pc, line, labels):
+         lane = _lane(args[0])
+         src = {"tsr": 0, "0": 1, "1": 2, "reflex": 3}[args[1]]
+         crc = int("crc" in args[2:])
+-        return (OP_OUT << 13) | _common(ss, dly) | (lane << 6) | (src << 4) | (crc << 3)
++        return (OP_OUT << 13) | _common(ss, dly) | (lane << 6) | (src << 4) | (crc << 3) | (("look" in args[2:]) << 2) | (("yield" in args[2:]) << 1)
+ 
+     if op == "in":
+         lane = _lane(args[0])
+diff --git a/sw/braavos/spec.py b/sw/braavos/spec.py
+index eb15115..30e626d 100644
+--- a/sw/braavos/spec.py
++++ b/sw/braavos/spec.py
+@@ -60,7 +60,7 @@ def disassemble_bit(word):
+                 return None
+             s = f"wait {'!' * (not f['p'])}{('txavail', 'doorbell', 'reflex')[f['e'] - 2]}"
+         elif n == "out":
+-            s = f"out l{f['l']} {('tsr', '0', '1', 'reflex')[f['e']]}" + " crc" * f["c"]
++            s = f"out l{f['l']} {('tsr', '0', '1', 'reflex')[f['e']]}" + " crc" * f["c"] + " look" * f["q"] + " yield" * f["r"]
+         elif n == "in":
+             s = f"in l{f['l']}" + " dec" * f["e"] + " crc" * f["c"]
+         elif n == "set":
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..739524a 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -286,9 +286,9 @@ doc = "until TX data is available (2), the doorbell rings (3) or a reflex slot h
+ 
+ [[bit_engine.ops]]
+ name = "out"
+-bits = "010ssdddlleecxxx"
+-text = "out l{l} tsr|0|1|reflex [crc]"
+-doc = "drive one bit; tsr goes through the coder"
++bits = "010ssdddlleecqrx"
++text = "out l{l} tsr|0|1|reflex [crc] [look] [yield]"
++doc = "drive one bit; tsr goes through the coder. Raw tsr only: look (q) sets COLLISION if the line was low although the bit before had released it, yield (r) leaves the line released while COLLISION is set"
+ 
+ [[bit_engine.ops]]
+ name = "in"

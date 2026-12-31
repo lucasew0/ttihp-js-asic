@@ -341,7 +341,7 @@ class Engine:
             level = bit(wire, lane) ^ b ^ 1
             s.half = 0
         else:
-            level = b
+            level = self.raw_level(instr, lane, b, wire)
             s.half = 0
         s.lanes = put(s.lanes, lane, level)
         s.lanes = pick(bit(cfg.ss, 2), put(s.lanes, other, level ^ 1), s.lanes)
@@ -355,6 +355,10 @@ class Engine:
         s.tsr = pick(bit(cfg.shift, 8), s.tsr >> 1, (s.tsr << 1) & 0xFFFF)
         s.tx_cnt = pick(s.tx_cnt == 0, 0, (s.tx_cnt - 1) & 31)
         s.pc = self.next_pc()
+
+    def raw_level(self, instr, lane, b, wire):
+        """An uncoded bit is put out as it is (yielding/ has an engine that does more here)"""
+        return b
 
     def op_in(self, instr, lin, fifo, act, wire):
         s, cfg = self.s, self.cfg

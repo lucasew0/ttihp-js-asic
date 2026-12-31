@@ -2703,3 +2703,28 @@ So one general fence does for a program with an unknown mistake what the proof a
 **Limits.** Simulation, not in our submitted chip. The registers are at 0xB6 and 0xB7, so that it can go together with the second byte-engine of 97 (0xB4); that mix was not built.
 
 **Added the same day (105b-guard-parity.patch): the fence's own bits.** Another thread of ours asked what happens when a bit of LOW or HIGH itself turns over. The fence then stands in the middle of the program's variables, and starting again doesn't help: of 72 tries (every bit at three moments, the chip as 12 I2C devices) 3 stayed dead and 7 were wrong to the end. Two parity bits cure it. If they don't fit, there is no fence and no watchdog until the host writes both registers again, and bit 13 of 0xB6 says so; 78 of 78 tries are right (`fence_bits.py`). The proofs above hold with the parity fitting; it always does unless a bit turns over by itself, and every single one of the 23 bits is noticed (proved). The size stays within 0.9 %.
+
+## Is every sentence of our own manual true? (Dec 31 2026): six corrections, one test per sentence, 106-manual.patch
+
+**Question.** A chip is used by people who have only its manual. Our tests compare the chip with a model, with standards and with other people's programs, but nobody had ever compared it with `docs/architecture.md`, sentence by sentence. The registers were checked (`verify/spec`), the prose was not.
+
+**How.** `verify/manual/`: each test quotes the sentence it is about, and the numbers of that sentence are in braces. The test does not know them: it gets them from the text as it stands now, and works with them. So the encoding table is used to build the instructions bit by bit, "480 clocks per byte" is worked out from the frequency in the same sentence, and a test of the open-drain rule plays the value that the sentence names. A sentence that no test quotes makes the run fail; where there is nothing to test (titles, old size estimates, parts outside the chip) the reason is written down. 49 tests, half a minute.
+
+**What was wrong or missing:**
+
+1. The byte-engine's branch table listed the conditions as `eq ne cs cc mi pl always`. The codes from 0 are `always eq ne cs cc mi pl`. Whoever writes an assembler from that table gets every branch wrong. (`registers.md` and our assembler were right.)
+2. "Every instruction takes exactly 1 + dly ticks" is not true for JMP and LD, which have no dly, nor for OUT and IN in Manchester mode, which take that long for each half bit.
+3. Nothing said which byte-engine instructions change the flags, that LD and IN do, or that the carry is a borrow after SUB and CMPI.
+4. The fields of the shift instruction, of HALT and of the events were missing.
+5. A reflected checksum needs its polynomial reflected too.
+6. The section on verification was a plan of early December, with tools that we never used.
+
+**Does a test notice a wrong number?** `by_one.py` changes each of the 335 numbers in the text by one, one at a time, and runs the tests of that sentence. At the first try 295 of 328 were noticed; the rest showed about 15 places where a test proved less than it said, and they were sharpened. Now 317 of 335. The rest are 13 numbers of the old size estimate and numbers that may be one more without the sentence becoming wrong.
+
+**And what does the manual not say?** The other way round: 203 small faults in the Verilog, one at a time (`python -m mutate --layers manual`). A fault that no sentence notices is something that the manual keeps silent about, or something that nobody can see. 166 were noticed. The other 37 led to things that were true and written nowhere: what a start does with an engine in the middle of something, that a divider of 0 counts as 1, that the unused branch codes never branch, where a program goes on after a HALT, what `clr rx` forgets. They are in the manual now, each with its test. Of the 32 faults that are still not noticed, 8 are proved to change nothing, and by reading, the others are nearly all values at reset that are written over before anybody can read them.
+
+**The combined chip** (branch `combined-undo-twins-margin-calm`): all sentences of our manual are true there too, as long as its additions are off. Its own manual still has mistakes 1 and 2.
+
+**Limits.** A test shows that a sentence is true in the cases it plays; the proofs in `verify/prove` cover the rest. Whether a sentence can be misunderstood, no test can tell. The meaning column of `registers.md` is not covered yet.
+
+**Credit.** Python's doctest (examples in a manual that run) and machine-readable specifications of processors (A. Reid's work on Arm's); known from memory, no code taken.

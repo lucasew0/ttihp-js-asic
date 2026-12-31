@@ -65,9 +65,15 @@ State per engine: PC (6 b, the low 5 address the engine's own 32-word store, wit
 (8 b counters), TSR and RSR (16 b shift registers with bit counters), a 16.8 fractional
 clock divider producing a `tick`, 4 lanes, flags (reflex, collision, error, irq).
 
-Every instruction takes exactly `1 + dly` ticks, so wire timing is exact and readable from
-the listing. WAIT polls its condition every clock (not every tick), so edge latency is
+An instruction that does not wait takes exactly `1 + dly` ticks, so wire timing is exact and
+readable from the listing. JMP and LD have no dly and take 1 tick. In Manchester mode OUT and
+IN through the coder take `1 + dly` ticks for each half of the bit, and a stuffed bit adds its
+own time (4.2). WAIT polls its condition every clock (not every tick), so edge latency is
 2 clocks of input sync, independent of the divider.
+
+DIV_INT 0 counts as 1. A start begins at START on the next clock, whatever delay or tick was under way,
+also when the engine is running. It forgets the bits that were left in TSR and RSR, the run of equal
+bits and how long a stuffed bit lasts (4.2); X, Y, queues, lane levels and flags stay.
 
 ### 4.1 Encoding (16 bits)
 
@@ -88,7 +94,7 @@ An OUT or PULL that waits for data repeats its side-set on every tick, so do not
 | 3 | IN | [7:6] lane, [5] through RX decoder, [4] feed CRC | sample one bit into RSR, evaluate reflex table |
 | 4 | SET | [7:4] lane mask, [3:0] values | set several lanes at once (e.g. USB SE0) |
 | 5 | LD | dst X/Y; src 0 imm, 1 RSR[7:0], 2 RX bit count | load a counter |
-| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx count), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP |
+| 6 | CTL | [7:4] sub, [3:0] a | 0 PULL (a0 block), 1 PUSH (a0 block), 2 IRQ, 3 CLR flags (a: reflex, coll, err, rx: the bits, the count and the run of equal bits of a word that has begun), 4 CRC init (a0 tx, a1 rx), 5 MODE (a0 tx stuff, a1 rx destuff), 6 HALT, 7 NOP |
 | 7 | (reserved, NOP) | | |
 
 ### 4.2 Line coding (zero-cycle stream modifiers)
@@ -143,8 +149,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
 ## 5. Mid-plane
 
 - Per engine: TX FIFO and RX FIFO, 4 x 16 b each.
-- Two CRC/LFSR units: polynomial up to 32 b, width 1..32, init, reflected or not.
-  Each attaches to one engine's TX or RX tap and updates once per data bit (after
+- Two CRC/LFSR units: polynomial up to 32 b, width 1..32, init, reflected or not
+  (then the polynomial is written reflected as well). Each attaches to one engine's TX or RX tap and updates once per data bit (after
   destuffing, before stuffing). The tap is registered, so the value follows the engine by one
   clock. The byte-engine can also feed bytes (one bit per clock,
   8 clocks per byte) and read or seed the value. As an LFSR it serves PRBS and scramblers.
@@ -160,19 +166,24 @@ instruction, 6 for ST and OUT, 8 for LD and IN, so up to 12 MIPS at 60 MHz). Cod
 | op[15:12] | name | fields |
 |---|---|---|
 | 0 | ALU rd, rs | [11:9] rd, [8:6] rs, [2:0] fn: add sub and or xor shl shr mov |
-| 1 | ADDI rd, imm6 | signed |
+| 1 | ADDI rd, rs, imm6 | [5:0] imm6, signed |
 | 2 | LDI rd, imm8 | rd = imm8 |
 | 3 | LUI rd, imm8 | rd[15:8] = imm8 |
-| 4 / 5 | LD / ST rd, [rs+imm6] | SRAM data |
+| 4 / 5 | LD / ST rd, [rs+imm6] | SRAM data; [5:0] imm6, signed |
 | 6 / 7 | IN / OUT rd, port8 | CSR bus (FIFOs, CRC, engine config, mailbox, timer) |
-| 8 | B cond, off8 | eq ne cs cc mi pl always |
-| 9 | JAL rd, addr9 | |
+| 8 | B cond, off8 | [11:8] cond, from 0: always eq ne cs cc mi pl, 7 to 15 never; off8 is signed and counts from the next instruction |
+| 9 | JAL rd, addr9 | rd = address of the next instruction |
 | 10 | JR rs | |
-| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer |
+| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space (any engine), mailbox, IRQ (any engine: a reflex or `irq`), timer. Bits 0 to 7 in this order |
 | 12 | CMPI rd, imm8 | flags only |
 | 13 | ANDI rd, imm8 | |
-| 14 | SHI rd, imm | shift by constant |
-| 15 | HALT / NOP | |
+| 14 | SHI rd, imm4 | shift by a constant: [3:0] how far, [4] to the right |
+| 15 | HALT / NOP | [0] HALT |
+
+ALU, ADDI, CMPI, ANDI, SHI, LD and IN set Z and N. C comes only from ADD, SUB, ADDI and CMPI, and
+is the borrow after SUB and CMPI. The other instructions leave the flags alone. An imm8 is a number
+from 0 to 255. After a HALT or a stop, the next start (GCTRL bit 8) goes on behind the last instruction;
+bit 10 goes back to address 0 and clears registers and flags.
 
 ## 7. Host port and memory map
 
@@ -220,8 +231,9 @@ The SRAM macro is 236.8 x 191.3 um (about 4.5 % of the area).
 
 ## 9. Verification
 
-cocotb on Icarus (RTL and gate level), reusing the SPI and I2C wire checkers from the
-`codex/bus-protocol-checker` branch as scoreboards; a Python golden model of both ISAs for
-constrained-random differential testing; SymbiYosys properties (OD never drives 1, FIFOs
-never overflow or reorder, reflex fires within one tick, stuff replay preserves data);
-gate-level simulation with the IHP SRAM model.
+`test/` runs the protocols in cocotb on Icarus, against the RTL and against the gate-level netlist with
+the IHP SRAM model. `verify/README.md` lists the independent checks: a Python model of the whole chip,
+proved equal to the Verilog for every state and input (`verify/prove`), properties proved on top of it
+(an open-drain lane never drives 1, queues neither lose nor reorder, stuffing keeps the data), random
+programs beside the model, protocol cores of other people, and sigrok as a judge.
+`verify/manual` tests the statements of this document one by one, with the numbers taken from its text.

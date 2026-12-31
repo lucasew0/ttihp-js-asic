@@ -55,6 +55,14 @@ commands = ["{python} -m pytest -q -x -p no:cacheprovider relations"]
 failed = '^FAILED|^ERROR'
 limit = 600
 
+[layers.manual]
+title = "The sentences of the manual, one by one"
+optional = true
+cwd = "{verify}"
+commands = ["{python} -m pytest -q -x -p no:cacheprovider manual -k test_statement"]
+failed = '^FAILED|^ERROR'
+limit = 400
+
 # Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
 [layers.proofs]
 title = "Proofs"

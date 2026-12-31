@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +34,7 @@ def watch(cmd, cwd, env, failed, limit):
     "time limit" when no check has spoken: neither counts as noticing the change."""
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     timer = time.time() + limit
-    result, tail = None, []
+    result, tail, said = None, [], []                               # said: the line that gave the change away
     os.set_blocking(p.stdout.fileno(), False)
     rest = ""
     while result is None:
@@ -42,11 +43,11 @@ def watch(cmd, cwd, env, failed, limit):
             rest += part.decode(errors="replace")
             *lines, rest = rest.split("\n")
             tail = (tail + lines)[-5:]
-            if any(re.search(failed, x) for x in lines):
+            if said := [x for x in lines if re.search(failed, x)]:
                 result = "killed"
         elif p.poll() is not None:
             result = "passed" if p.returncode == 0 else "crashed"
-            if any(re.search(failed, x) for x in rest.split("\n")):
+            if said := [x for x in rest.split("\n") if re.search(failed, x)]:
                 result = "killed"
         elif time.time() > timer:
             result = "time limit"
@@ -58,7 +59,7 @@ def watch(cmd, cwd, env, failed, limit):
     except ProcessLookupError:
         pass
     p.wait()
-    return result, " / ".join(tail)[-300:]
+    return result, said[0].strip()[:200] + " <- " + " / ".join(tail)[-300:] if said else " / ".join(tail)[-300:]
 
 
 class Design:
@@ -153,10 +154,19 @@ def main():
     known = {(r["file"], r["start"], r["now"]): r for r in rows}
     layers = a.layers.split(",") if a.layers else [n for n, v in design.layers.items() if not v.get("optional")]
 
+    writing = threading.Lock()
+
     def save():
-        with open(a.out + ".new", "w") as f:
-            json.dump(rows, f, indent=1)
-        os.replace(a.out + ".new", a.out)
+        with writing:
+            while True:
+                try:
+                    text = json.dumps(rows, indent=1)
+                    break
+                except RuntimeError:                                # another worker has just added a result
+                    continue
+            with open(a.out + ".new", "w") as f:
+                f.write(text)
+            os.replace(a.out + ".new", a.out)
 
     def one(m):
         text = open(os.path.join(design.src, m.file)).read()

@@ -121,7 +121,7 @@ def words(answer):
 
 
 def read(wire, computer, addr, n=1):
-    return words(wire.talk(computer, [3, addr >> 8, addr & 255, 0] + [0] * (2 * n)))
+    return words(wire.talk(computer, [getattr(computer, "command", 3), addr >> 8, addr & 255, 0] + [0] * (2 * n)))
 
 
 SLOW = dict(period=40 * T)                      # a computer that takes its time: the judge

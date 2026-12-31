@@ -2865,3 +2865,43 @@ So at the speed of our own manual the usual PIO program writes perfectly and nev
 **Limits.** 20 ns was measured by Tiny Tapeout on its earlier chips in another process; ours are not made yet. The delay inside our own chip up to its edge (a few ns) and the computer's own setup time are not in the table: at clk/6 with the last instruction 5 ns are left for both, at clk/8 38 ns, so clk/8 is what the manual names. The PL022 is modelled from ARM's description. No real computer was tried. Which pins of the board's RP2350 reach the chip's SPI port, and so whether its SPI block can be used at all, was not looked up; the PIO reaches any.
 
 **Known.** Limits of this kind stand in the data sheet of every SPI chip, and many computers have a setting that takes MISO half a clock later for this reason. Sources: Tiny Tapeout's GPIO page, ARM's PL022 description, the PyPI packages rp2040-pio-emulator and adafruit-circuitpython-pioasm (run, no code taken).
+
+## A second read command, for computers that are fast (Dec 31 2026), a chip change, 111-early.patch
+
+**Why.** Idea 110: with 20 ns in the pads the usual way of reading, MISO taken when SCK rises, is right only up to clk/10 (6 MHz), and with the usual PIO program of a Raspberry Pi chip up to clk/12 (5 MHz). The chip answers 2 to 3 clocks after SCK fell, and the computer looks half a period after that. Writing is right at clk/3.
+
+**Idea.** The chip knows the next bit long before SCK falls. If it puts it on MISO after the rise with which the computer took the one before, the computer has a whole period instead of half of one.
+
+**First version, dropped.** Always after the rise: 0.15 % less logic, because nothing hangs on SCK's fall any more. But who takes MISO when SCK falls again, as our corrected manual advises at clk/8, then reads the next bit instead, at every slow speed.
+
+**Second version.** A new command 0x0B beside 0x03, as flash chips have a "fast read" with the same number. The computer chooses, and everything that works today stays as it is. A chip without it answers 0 to 0x0B, so a computer can find out by reading the ID. 12 changed lines in `src/braavos_host_spi.v`.
+
+**Reading right at all 12 phases of the two clocks**, slowest divider that is needed (steps tried: 3, 3.5, 4, 4.5, 5, 6, 7, 8, 10, 12):
+
+| way of reading | pads | 0x03 | 0x0B |
+|---|---|---|---|
+| at SCK's rise | 0 ns | clk/6 | clk/3 |
+| at SCK's rise | 20 ns | clk/10 | clk/4.5 |
+| at SCK's rise | 30 ns | clk/10 | clk/5 |
+| at SCK's rise | 40 ns | clk/12 | clk/6 |
+| usual PIO program (120 MHz) | 20 ns | clk/12 | clk/6 |
+| the same without the PIO's input registers | 20 ns | clk/10 | clk/5 |
+| the RP2350's SPI block in mode 3 | 20 ns | clk/10 | clk/5 |
+
+So twice as fast, with a program that everybody has already.
+
+**Proved** (`early/proofs.py`), for messages of any length and from every state:
+- As long as no message begins with 0x0B, every register and pin of the port does what it does today.
+- Two ports side by side, one asked with 0x03 and the other with 0x0B on the same edges: both ask the bus for the same words, the first for real and the others ahead, and whenever SCK is low MISO is the same. This holds for a memory that doesn't change meanwhile; 0x0B looks ahead half a period of SCK earlier.
+- A message leaves nothing behind for the next one, also not that it was a fast one (the proof of 110, for both commands).
+Each promise fails when its condition is left out.
+
+**With every read done by 0x0B:** the chip's own 78 tests pass, and so do the 65 tests of three programs (crowd, scope, teach) with SCK at clk/4 (`-p early.along`). A fourth bench, typist with its Linux, was stopped after 270 seconds and is not counted.
+
+**Made-up protocols.** 50 fresh jobs of ten kinds, reading by 0x0B, against merged v0.1: 30 right on both, the same verdicts and the same reasons in all 50.
+
+**Price.** 0.07 % more logic. Rough layout: 0.42 % more cell area, mostly other buffers, and 3.77 ns to spare in the slow corner (3.72 before).
+
+**Limits.** Simulation with the delays of 110, no real board. The delay inside the chip up to its edge, a few ns, is not in the table. Who uses 0x0B must take MISO when SCK rises, not later. Not in our chip.
+
+**Known.** SPI peripherals that send early for the sake of speed are nothing new, and the number 0x0B is borrowed from the common flash chips. We claim nothing.

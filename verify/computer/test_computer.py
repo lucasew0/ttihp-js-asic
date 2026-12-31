@@ -42,7 +42,7 @@ def test_reading_and_the_board():
 
 
 def test_nothing_is_left_of_a_message():
-    assert forgets.prove() == 21
+    assert forgets.prove() == 23
     with pytest.raises(Counterexample):
         forgets.prove(quiet_clock=False)
     for needed in ("command", "address", "high byte", "word that was fetched", "word that is sent"):          # each part of the induction is used

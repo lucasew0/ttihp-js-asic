@@ -1,0 +1,71 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index b228e3b..0b555be 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -190,7 +190,8 @@ bit 10 goes back to address 0 and clears registers and flags.
+ ## 7. Host port and memory map
+ 
+ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment;
+-`0x03 addrH addrL dummy` then reads. Only the first word of a read burst has side effects
++`0x03 addrH addrL dummy` then reads. `0x0B addrH addrL dummy` reads the same, but every bit is on
++MISO half a period of SCK earlier, for a fast host that takes it when SCK rises. Only the first word of a read burst has side effects
+ (FIFO pops); later words are prefetched, so FIFOs are read one word per transaction.
+ Host accesses win arbitration; the byte-engine waits a cycle.
+ 
+@@ -201,6 +202,8 @@ there and back through the pads (up to 20 ns), until 2 clocks after SCK fell aga
+ So at clk/8 the host takes MISO when SCK falls again. To take it when SCK rises, use clk/12, also
+ with a PIO of the RP2350, which sees its inputs 2 of its clocks late. A host without such a
+ delay reads right at clk/10, too, but only while the pads take no longer than 28 ns.
++With 0x0B MISO moves 2 to 3 clocks after SCK rose, so taking it when SCK rises is right from clk/5
++on, with a PIO of the RP2350 from clk/6. Taking it when SCK falls again is wrong then.
+ Mode 3 works as well. An SPI block that raises CS_n by itself after every byte, as the one of
+ the RP2350 does in mode 0, is not understood: use mode 3 or drive CS_n by program.
+ A transaction that breaks off has written its whole words and does not disturb the next one.
+diff --git a/src/braavos_host_spi.v b/src/braavos_host_spi.v
+index 73700b4..df1c5b1 100644
+--- a/src/braavos_host_spi.v
++++ b/src/braavos_host_spi.v
+@@ -3,6 +3,8 @@
+  * BRAAVOS host port: SPI target (mode 0), oversampled by clk (SCK <= clk/4).
+  *   0x02 aH aL  dH dL  dH dL ...   write 16-bit words, address auto-increments
+  *   0x03 aH aL  xx     dH dL ...   read 16-bit words after one dummy byte
++ *   0x0B aH aL  xx     dH dL ...   the same, but MISO moves after SCK's rise, not after its fall: every bit is there half
++ *                                  a period earlier, for a fast host that takes it at the next rise as usual
+  * Only the first word of a read burst has side effects (FIFO pops); later words are
+  * prefetched speculatively, so read FIFOs one word per transaction.
+  * Inputs must already be synchronised to clk.
+@@ -38,6 +40,12 @@ module braavos_host_spi (
+   wire rise = sck & ~sck_d;
+   wire fall = ~sck & sck_d;
+   wire [7:0] byte_in = {sr_in[6:0], mosi};
++  wire early = cmd == 8'h0B;
++  wire reads = cmd == 8'h03 | early;
++  // when the next bit goes out, and when a new byte does; `high`: it is the first of a word
++  wire next_bit  = early ? rise : fall;
++  wire next_byte = early ? bit_cnt == 3'd7 && bidx >= 4'd3 : bit_cnt == 3'd0 && cmd == 8'h03 && bidx >= 4'd4;
++  wire high      = early ? bidx[0] : ~bidx[0];
+   wire _unused = &{sr_in[7], cur[15:8], 1'b0};
+ 
+   assign miso = sr_out[7];
+@@ -68,7 +76,7 @@ module braavos_host_spi (
+               4'd1: addr[15:8] <= byte_in;
+               4'd2: begin
+                 addr[7:0] <= byte_in;
+-                if (cmd == 8'h03) begin
++                if (reads) begin
+                   bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
+                   addr <= {addr[15:8], byte_in} + 16'd1;
+                 end
+@@ -86,9 +94,9 @@ module braavos_host_spi (
+             endcase
+           end
+         end
+-        if (fall) begin
+-          if (bit_cnt == 3'd0 && cmd == 8'h03 && bidx >= 4'd4) begin
+-            if (!bidx[0]) begin
++        if (next_bit) begin
++          if (next_byte) begin
++            if (high) begin
+               // next byte is a high byte: take the prefetched word, fetch the following one
+               cur    <= rbuf;
+               sr_out <= rbuf[15:8];

@@ -133,6 +133,27 @@ def test_checksums(longest, least, most, clocks):
     assert late[R.E_LANES] - late[ports("CRC0") + 5] == 1, late
 
 
+@says(A, "Two OUTs in a row are only {6} clocks apart, too soon for two bytes: the value is then wrong and nothing says so. Any {1} instruction between them is enough.")
+def test_two_bytes_for_the_checksum(apart, enough):
+    def crc(data):
+        v = 0xFFFF
+        for x in data:
+            for i in range(7, -1, -1):
+                v = (v << 1 ^ 0x1021 * (v >> 15 ^ x >> i & 1)) & 0xFFFF
+        return v
+    right = {}
+    for unit in (0x90, 0xA0):
+        for between in (0, enough - 1, enough, enough + 1):
+            for plain in ("add r4, r4", "ldi r4, 7", "mov r4, r1"):
+                for a, b in ((0x35, 0xC1), (0xFF, 0x01), (0x80, 0x7E)):
+                    c = Chip()
+                    c.write(R.glob(unit), [15, 0x1021, 0, 0xFFFF, 0, 0xFFFF, 0])
+                    c.byte(byteasm(f"ldi r1, {a}\nldi r2, {b}\nout r1, {unit + 7}\n" + f"{plain}\n" * between + f"out r2, {unit + 7}\nhalt")[0])
+                    right.setdefault(between, set()).add(c.read(R.glob(unit + 5)) == crc((a, b)))
+    assert right == {0: {False}, enough - 1: {False}, enough: {True}, enough + 1: {True}} and apart < 8
+
+
+
 @says(A, "The second can also search for a flipped bit, one place per clock (`verify/mend`).")
 def test_search():
     c = Chip()

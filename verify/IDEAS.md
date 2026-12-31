@@ -2728,3 +2728,5 @@ So one general fence does for a program with an unknown mistake what the proof a
 **Limits.** A test shows that a sentence is true in the cases it plays; the proofs in `verify/prove` cover the rest. Whether a sentence can be misunderstood, no test can tell. The meaning column of `registers.md` is not covered yet.
 
 **Credit.** Python's doctest (examples in a manual that run) and machine-readable specifications of processors (A. Reid's work on Arm's); known from memory, no code taken.
+
+**Added the same day, found by another thread of this project on the combined chip:** two OUTs in a row to a checksum unit's FEED are 6 clocks apart, but a byte takes 8. The checksum is then wrong and nothing says so. One instruction between them is enough. The manual now says it, with a test for both units (50 tests); none of our programs does it.

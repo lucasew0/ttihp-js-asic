@@ -154,6 +154,8 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across 
   destuffing, before stuffing). The tap is registered, so the value follows the engine by one
   clock. The byte-engine can also feed bytes (one bit per clock,
   8 clocks per byte) and read or seed the value. As an LFSR it serves PRBS and scramblers.
+  Two OUTs in a row are only 6 clocks apart, too soon for two bytes: the value is then wrong and nothing says so.
+  Any 1 instruction between them is enough.
   The second can also search for a flipped bit, one place per clock (`verify/mend`).
 - Mailbox: host-to-byte-engine and byte-engine-to-host FIFOs (4 x 16 b) plus host IRQ.
 

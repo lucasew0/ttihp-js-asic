@@ -200,6 +200,17 @@ SPI mode 0. `0x02 addrH addrL dH dL ...` writes 16-bit words with auto-increment
 (FIFO pops); later words are prefetched, so FIFOs are read one word per transaction.
 Host accesses win arbitration; the byte-engine waits a cycle.
 
+Times the host keeps, in clocks of the chip: SCK low 1.25 and high 1.25 at least; MOSI steady from
+0.25 before SCK rises to 1.25 after; CS_n low 0.25 before the first rise and 1.25 after the last,
+and high 1.25 between transactions. MISO is right from 3 clocks after SCK fell, plus the way
+there and back through the pads (up to 20 ns), until 2 clocks after SCK fell again.
+So at clk/8 the host takes MISO when SCK falls again. Taking it when SCK rises needs clk/10
+or slower, and clk/12 with a PIO of the RP2350, which sees its inputs 2 of its clocks late.
+Mode 3 works as well. An SPI block that raises CS_n by itself after every byte, as the one of
+the RP2350 does in mode 0, is not understood: use mode 3 or drive CS_n by program.
+A transaction that breaks off has written its whole words and does not disturb the next one.
+A read that breaks off after the address has taken its word out of the FIFO all the same.
+
 | Address | Contents |
 |---|---|
 | 0x0000-0x01FF | byte-engine SRAM |

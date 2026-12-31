@@ -11,7 +11,8 @@ Everything is loaded at run time over the host SPI port. See `docs/architecture.
 ## How to test
 
 From the RP2350, use SPI mode 0 on ui[7] (SCK), ui[6] (CS_n), ui[5] (MOSI) and uo[7]
-(MISO), with SCK at most clk/8. Write `0x02 addrH addrL` followed by 16-bit words; read
+(MISO), with SCK at most clk/8 (faster than clk/10, take MISO when SCK falls again, not
+when it rises). Write `0x02 addrH addrL` followed by 16-bit words; read
 with `0x03 addrH addrL 0x00`. Reading address 0x8081 returns the chip ID 0xC401. Load
 bit-engine programs at 0x4000, byte-engine code at 0x0000, configure the engines at
 0x8000 and start them by writing GCTRL (0x8080). Example programs are in `test/test.py`.

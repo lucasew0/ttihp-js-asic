@@ -39,7 +39,7 @@ module braavos_byte_engine #(
   reg        d1, d2;        // the same for a load or IN
   reg        data;          // the request on the bus is a load, store, IN or OUT, not a fetch
   reg        loading;       // a load or IN waits for its value
-  reg [15:0] r [1:7];
+  wire [15:0] r [0:7];
   reg        fz, fc, fn;
   reg [2:0]  ld_rd;
   reg        slept;         // slow only: the WAITEV in q[0] has stood there for a clock
@@ -144,6 +144,7 @@ module braavos_byte_engine #(
   always @(posedge clk) if (rst || (go && mem_op) || !(bus_req && data && !bus_gnt))
     bus_addr <= rst ? 16'd0 : !(go && mem_op) ? {7'd0, pc_n + {6'd0, ahead}} : op[1] ? {8'h80, i8} : vs + s6;
   genvar gq, gx;
+  assign r[0] = 16'd0;
   generate
     for (gq = 0; gq < DEPTH; gq = gq + 1) begin : g_q
       wire here = f2 && slot == gq[1:0];
@@ -151,7 +152,9 @@ module braavos_byte_engine #(
     end
     for (gx = 1; gx < 8; gx = gx + 1) begin : g_r
       wire back = d2 && ld_rd == gx[2:0];
-      always @(posedge clk) if (rst || back || (go && wr_en && rd == gx[2:0])) r[gx] <= rst ? 16'd0 : back ? bus_rdata : wr_val;
+      reg [15:0] x;
+      assign r[gx] = x;
+      always @(posedge clk) if (rst || back || (go && wr_en && rd == gx[2:0])) x <= rst ? 16'd0 : back ? bus_rdata : wr_val;
     end
   endgenerate
   always @(posedge clk) begin

@@ -42,7 +42,7 @@ def test_every_text_is_read():
     named = {re.search(r"[\w./]+\.py", c)[0].split("verify/")[-1] for (at, c) in ALL if ".py" in c}
     told = {name for name, text in texts(VERIFY) if name.endswith(".py") and re.search(rf"python3? (verify/)?{re.escape(name)}", text)}
     assert len(told) > 60
-    assert told - named - {"stranger/stranger.py", "exam/dice.py", "samechip/chip.py", "samechip/plant.py", "silicon/faults.py", "needless/plant.py", "habits/run.py"} == set()
+    assert told - named - {"stranger/stranger.py", "exam/dice.py", "samechip/chip.py", "samechip/plant.py", "silicon/faults.py", "hurt/breaks.py", "hurt/programs.py", "needless/plant.py", "habits/run.py"} == set()
 
 
 @pytest.mark.parametrize("code, text, how", [

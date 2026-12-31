@@ -112,7 +112,7 @@ class Circuit:
         def value(g):
             f, o, ins = g
             if f == "latch":
-                return f"({ref(ins['G'])}&{ref(ins['D'])})|(~{ref(ins['G'])}&v[{o}])"
+                return f"({ref(ins['G'])}&{ref(ins['D'])})|(~{ref(ins['G'])}&HELD({o}))"
             if f in ("0", "1"):
                 return ref(int(f) - 2)
             return re.sub(r"[A-Z]\w*", lambda m: ref(ins[m.group()]), f).replace("!", "~").replace("*", "&").replace("+", "|")
@@ -125,10 +125,12 @@ class Circuit:
             return f"static const int {name}_s[]={{{','.join(map(str, starts))}}},{name}_t[]={{{','.join(map(str, flat + [0]))}}};"
         near = lambda nets: set().union(*(reads[b] for b in nets))
         parts = [self.gates[k:k + CHUNK] for k in range(0, len(self.gates), CHUNK)]
-        out = [f"static V v[{self.nets}],A[{self.nets}],B[{self.nets}];static const int NB={self.nets},NC={len(parts)},NF={len(self.flops)},HIGH={-(-self.high // CHUNK)};"]
-        for name, stuck in (("good", "{}"), ("bad", "(({})&A[{o}])|B[{o}]")):
+        out = [f"static V v[{self.nets}],A[{self.nets}],B[{self.nets}];static const int NB={self.nets},NC={len(parts)},NF={len(self.flops)},HIGH={-(-self.high // CHUNK)};",
+               "static V now[NB],was[NB];",                      # with -DSLOW: what each output should be, and what it should have been on the clock before
+               "static inline V late(V x,int o){now[o]=x;return(x&(was[o]|A[o]))|(was[o]&B[o]);}"]
+        for name, stuck in (("good", "{}"), ("bad", "FAULT(({}),{o})")):
             for k, part in enumerate(parts):
-                out.append(f"static V {name}{k}(){{V h=ZERO,n;" + "".join(f"n={stuck.format(value(g), o=g[1])};h|=n^v[{g[1]}];v[{g[1]}]=n;" for g in part) + "return h;}")
+                out.append(f"static V {name}{k}(){{V h=ZERO,n;" + "".join(f"n={stuck.format(value(g) if name == 'bad' else value(g).replace('HELD', 'v').replace(f'v({g[1]})', f'v[{g[1]}]'), o=g[1])};h|=n^v[{g[1]}];v[{g[1]}]=n;" for g in part) + "return h;}")
             out.append(f"static V(*const {name}[])()={{{','.join(f'{name}{k}' for k in range(len(parts)))}}};")
         out.append(table("near_gate", [near([g[1] for g in part]) for part in parts]))
         out.append(table("near_flop", [near([f[1]]) for f in self.flops]))
@@ -145,25 +147,25 @@ class Circuit:
         return [f[1] for f in self.flops] + [g[1] for g in self.gates if g[0] not in ("0", "1")]
 
 
-def build(circuit, work):
-    path = os.path.join(work, "faults.cpp")
+def build(circuit, work, slow=False):
+    path = os.path.join(work, "slow.cpp" if slow else "faults.cpp")
     head, tail = open(os.path.join(HERE, "faults.inc")).read().split("// CIRCUIT\n")
     with open(path, "w") as f:
         f.write(head + circuit.source() + "\n" + tail)
-    exe = os.path.join(work, "faults")
-    subprocess.run(["g++", "-std=c++17", "-O1", "-march=native", "-w", "-o", exe, path], check=True)
+    exe = os.path.join(work, "slow" if slow else "faults")
+    subprocess.run(["g++", "-std=c++17", "-O1", "-march=native", "-w", *(["-DSLOW"] if slow else []), "-o", exe, path], check=True)
     return exe
 
 
-def play(exe, vectors, faults, work, jobs, seed=0):
-    """[(net, value, clock on which a pin was wrong, a read, a sign)]; -1 for never. Neighbours share a run, which makes it faster."""
+def play(exe, vectors, faults, work, jobs, seed=0, pins=0):
+    """[(net, value, clock on which a pin was wrong, a read, a sign, further kinds)]; -1 for never. Neighbours share a run, which makes it faster."""
     faults, running, out = sorted(faults), [], []
     passes = [faults[i:i + 511] for i in range(0, len(faults), 511)]
     for k in range(min(jobs, len(passes))):
         name = os.path.join(work, f"part{k}")
         with open(name, "w") as f:
             f.writelines(f"{net} {value}\n" for p in passes[k::jobs] for net, value in p)
-        running.append((name, subprocess.Popen([exe, vectors, name, name + ".out", str(seed)], stderr=subprocess.PIPE, text=True)))
+        running.append((name, subprocess.Popen([exe, vectors, name, name + ".out", str(seed), str(pins)], stderr=subprocess.PIPE, text=True)))
     for name, p in running:
         said = p.communicate()[1]
         if said or p.returncode:
@@ -179,11 +181,12 @@ def main():
     a.add_argument("vectors", nargs="+")
     a.add_argument("--count", type=int, default=4088)
     a.add_argument("--seed", type=int, default=1)
+    a.add_argument("--slow", action="store_true", help="outputs that change one clock too late, instead of stuck ones")
     a.add_argument("--jobs", type=int, default=os.cpu_count())
     a = a.parse_args()
     os.makedirs(a.work, exist_ok=True)
     circuit = Circuit(netlist(a.netlist, a.cells, a.work), cells(a.cells))
-    exe = build(circuit, a.work)
+    exe = build(circuit, a.work, a.slow)
     sites = [(net, value) for net in circuit.sites() for value in (0, 1)]
     seen = {f: set() for f in random.Random(a.seed).sample(sites, min(a.count, len(sites)))}
     print(f"{len(seen)} of {len(sites)} faults")

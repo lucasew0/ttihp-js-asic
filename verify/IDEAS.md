@@ -2984,3 +2984,34 @@ with 0x03, so what idea 110 found about reading holds here, too.
 **Added the same day (113b-pause.patch).** Byte 0 is fixed when CS_n falls. If that happens less than 3 clocks after SCK's last rise in a write to a queue, which the shortest times of the manual allow, it doesn't count the new word yet and promises one place too many. Found in another thread of ours, which also fitted the patch to the combined chip (all tests there pass, no layout). The manual of the patch now asks for 3 clocks, and a test shows that 3 are enough and 2.5 are not.
 
 **Repaired the same day (113c-look.patch). Use the patch only from this version on.** Byte 3 of the greeting, for engines 2 and 3, is taken half a period of SCK after the end of the address, but the first look into the queue came at that end already. A word that arrived in between was promised, and the host got an old one in its place. Now the chip looks after it has counted. Found by the bench of the next change, which let words arrive at every clock of a message; our own had not asked this, and the proof had not either. Both do now, and the first version fails there. The chip's own 78 tests, the 78 of crowd, scope, teach and touch and 50 fresh made-up jobs were run again with the repaired chip: all right, and 35 of the 50 jobs on both chips, the same verdicts and reasons. The rates in the table are the same. 0.48 % more logic instead of 0.38, the layout was not made again.
+
+### One gate is broken. What can this chip still do? (Dec 31 2026) keep, 114-hurt.patch
+
+**Idea.** `silicon/` (idea 37) says whether a chip that came back from the factory is whole. If it is not, it was a chip for the bin so far, although one broken gate can hardly hurt all of it. Makers of large processors sell chips
+with a broken core switched off. Can our chip say which of its parts are broken, through its SPI port alone, and do our programs then really run on the rest? **Firmware and host only, nothing in the chip changes.**
+
+**How** (`verify/hurt/parts.py`). The engines test each other: one does something random, another one watches its pins, a CRC unit makes a number of what it sees, for all twelve pairs. Every answer knows which parts it depends on: the four
+engines, the byte-engine, the two CRC units, mailbox and timer, every pin. What all wrong answers have in common is under suspicion; if they have nothing in common, everything that they need is. Every check comes to rest by itself,
+so the answers don't depend on the speed of the host. 1,625 answers in 171 checks, 3.6 million clocks. That units test each other and the pattern of verdicts names the broken one is from Preparata, Metze and Chien, 1967; for a chip like ours we know of no such thing, but we have not searched for long.
+
+**Then move the program.** `move.py` renames the engines in what the host sends: bit programs, registers, starts, pins, CRC units, and ports and events of the byte program. The 45 protocols of `heldout/`, each on one of four arrangements of the engines: all 45 right.
+
+**Is the verdict right?** One cell output stuck at 0 or 1 in the synthesised chip, one fault for each chip, drawn at random. Then 17 programs of ours (14 of `heldout/`, USB, Ethernet and I2C of `kind/`) in the same broken chips: every pin
+that the program needs on every clock, and every bit that its host reads.
+
+| | first 2,044 broken chips | 2,044 others, after two more questions |
+|---|---|---|
+| nobody noticed the fault | 299 | 224 |
+| noticed, and at least three engines and everything else but pins are good | 1,266 | 1,346 |
+| noticed, and nothing is left | 52 | 54 |
+| a program was promised to run on a chip known as broken, and ran | 13,409 of 13,409 | 13,915 of 13,915 |
+| the fault was not noticed, and at least one of the 17 programs failed | 41 chips | 11 chips |
+
+**What it taught.** Every program that failed without a warning failed on a chip whose fault nobody had noticed. The first set showed what had not been asked: a transmit queue filled to the brim, and long loops. Two more questions brought 41 such chips down to 11, on other faults
+than those that had shown it. The checks of `silicon/` find 8 of these 11, and 66 of all 224, so ask both. In 1,532 of the 1,820 noticed chips of the second set the verdict names exactly one part.
+
+**Limits.** Simulation of a netlist before layout; one stuck cell output at a time, no shorts, no slow gates, nothing inside the memory, nothing on the clock. The verdict is careful: of 17,025 programs refused on a broken chip 13,064 would have run. A fault that nobody notices is promised nothing by it: run the checks of `silicon/` as well,
+and if they find a fault that these questions don't, trust no part. A program that starts engines from its byte program has to be renamed by hand. Never played on a real chip.
+
+`python -m pytest hurt` (2 min), `python hurt/ask.py FILE` writes the questions with their answers for any host, `python hurt/breaks.py NETLIST CELLS WORK` and `python hurt/programs.py NETLIST CELLS WORK TAPES` make the table (AVX-512, half an hour),
+`TAPES=folder PYTHONPATH=. python -m pytest -p hurt.tape kind` makes the tapes, `PLACE=2310 PYTHONPATH=. python -m pytest -p hurt.move heldout` moves the programs.

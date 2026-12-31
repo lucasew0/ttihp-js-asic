@@ -25,6 +25,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `opponent/` | The receive programs of `test/` against an opponent who draws the line: every bit, every edge, frames of any length | `python -m pytest opponent` | 1 min |
 | `spikes/` | Noise pulses of up to 50 ns at every moment of an I2C message, without and with a spike filter made of a spare bit-engine | `python -m pytest spikes`, `python spikes/bus.py --filter` | 25 s, 30 s |
 | `silicon/` | Checks for a chip that comes back from the factory, through its SPI port alone; `faults.py` counts how many stuck gates they notice | `python -m pytest silicon`, `python silicon/checks.py FILE` | 1 min |
+| `hurt/` | A chip with one broken gate: which of its parts are still good, asked through its SPI port alone, and programs moved to the engines that are | `python -m pytest hurt`, `python hurt/ask.py FILE` | 2 min, 1 min |
 | `flips/` | Every register and memory of the running chip gets a random value: does the host bring it back without the reset pin? | in `flips/README.md` | 5 min |
 | `clockprint/` | Not a check but a use: the chip knows the nodes of a CAN bus by their clocks and notices an impostor | `python -m pytest clockprint`, `python clockprint/study.py 0 66 --cars` | 1.5 min, 5 min |
 | `census/` | How much of the bit-engine have random tests not seen? The sum ecologists use for unseen species, checked against the truth that `unseen/` proved | `python -m pytest census`, `python census/species.py` | 40 s, 5 min |

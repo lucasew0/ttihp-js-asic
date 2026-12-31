@@ -33,7 +33,7 @@ class Recorder(Board):
                 self.clock(self.half)
                 v = v << 1 | self.chip.uo_out >> 7
                 if self.kind and n >= 4:
-                    self.mark = {"read": 1, "sign": 2}[self.kind]
+                    self.mark = {"read": 1, "sign": 2}.get(self.kind, self.kind)     # other checks have kinds 1 to 127 of their own
                 self.spi |= SCK
                 self.clock(self.half)
                 self.spi &= ~SCK

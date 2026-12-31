@@ -2442,3 +2442,43 @@ The oscilloscope's picture (91) is still never late: 957 clocks of the 1,408 it 
 **Rule for us:** a number that a proof or a calculation rests on needs a test of its own.
 
 **Not new:** checking assumptions in simulation is common practice (assume-guarantee). New to us; no first claimed.
+
+## A wait that lands at the right place and brings the word along (Dec 31 2026), design, chip change, 99-landing.patch
+
+**Idea.** The byte-engine often waits for one of several things: a word from this device, a word from that one, something from the host. Until now `waitev` only says that something is there. The program then asks each queue in turn (18 clocks for each question) and fetches the word (8 more). XMOS chips let a thread wait for several events at once and go on at the place that belongs to the one that came. We took that thought, and let the wait also fetch the word.
+
+```
+        waitev 0x25, r1, jump       ; engine 0, engine 2, or the host's mailbox
+        b      from_engine_0        ; r1 has the word already
+        b      from_engine_2
+        ...                         ; from the host: the last one needs no branch
+```
+
+The instruction had four unused bits. Three name the register, one says "jump": the program skips one word for each lower event in its mask, so there are no gaps for events that nobody waits for. If two things are there at once, the lower one goes first.
+
+**What it costs.** 0.14 % more logic (425,498 instead of 424,903 µm²), not one flip-flop more. In a rough layout, before routing, the slow corner has 3.64 ns to spare instead of 3.72.
+
+**What it brings.**
+
+| | without | with |
+|---|---|---|
+| from the event to the right routine, word in hand; two things to wait for (first, second) | 31, 31 clocks | 13, 8 |
+| the same with three things | 31, 49, 49 | 13, 13, 8 |
+| two made-up devices at once, 24 pairs: shortest bit at which nothing is lost, wrong or late | 8.5 to 17.5 clocks | 5.1 to 10.5 |
+
+In the last line one device asks and has to be answered from a table before its next question is over, the other one talks without a pause and every word is worked into a sum that goes out again. For the program without the new wait we took the better of two, with either device looked at first. The new one is 1.5 to 1.76 times as fast, on every one of the 24 pairs.
+
+**Finished programs, shortened by a machine.** `shorter.py` looks for a `waitev` with the read of that same word right behind it and makes one instruction of the two. 20 programs of `crowd`, `mend`, `touch`, `real` and `openocd` got 47 instructions shorter, and all their tests pass on the changed chip. In `sensor`, `typist`, `teach` and `adapter` there is no such place: they do something else between the event and its word.
+
+**A mistake on the way, in our test.** At one speed all three programs failed at once, and only there. The test had rounded 9.999 clocks down to 9. A failure that hits the right and the wrong program alike points at the test.
+
+**Checks** (`verify/landing/`).
+
+- *Old programs notice nothing* (`proofs.py`, 10 s): from every state of the whole chip, whatever comes in, the changed chip does the same clock as ours, as long as the program holds no `waitev` with the new bits. Without that assumption the proof fails, as it must.
+- *The new wait does what is written*: the golden model got the new instruction, and the Verilog is proved to do the same in every state of the byte-engine.
+- *Random programs* full of new waits, with random bit-engine programs and a host that talks at random: Verilog and model side by side, 24 of 24 the same; the model without the change is noticed.
+- *Controls* for the two devices: a program that takes the word but doesn't jump gets the first word wrong.
+
+**Limits.** Simulation. The order is fixed: if the lower event never stops, the higher one waits for ever; put the urgent one on the lower engine. It shortens the wait, not the work behind it. On a chip that fetches ahead (idea 14) an instruction costs less, so there is less to win; not tried yet. The layout was only a rough one, without routing.
+
+**Not new:** XMOS has had events with a place to go to for each since 2008, and interrupt tables are older than microprocessors. The word that comes along is our addition; we make no claim to be first with it.

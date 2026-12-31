@@ -1,0 +1,114 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 43b29de..72ad328 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -162,7 +162,7 @@ instruction, 6 for ST and OUT, 8 for LD and IN, so up to 12 MIPS at 60 MHz). Cod
+ | 8 | B cond, off8 | eq ne cs cc mi pl always |
+ | 9 | JAL rd, addr9 | |
+ | 10 | JR rs | |
+-| 11 | WAITEV mask8 | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer |
++| 11 | WAITEV mask8 [, rd] [, jump] | sleep until an event: RX data (per engine), TX space, mailbox, reflex IRQ, timer. The lowest one that is there counts: with rd its word is read into it (the timer for an event without a word), with `jump` the program skips one word for each lower event of the mask |
+ | 12 | CMPI rd, imm8 | flags only |
+ | 13 | ANDI rd, imm8 | |
+ | 14 | SHI rd, imm | shift by constant |
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..b88f3d1 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -147,7 +147,7 @@ Side-set s, from 0: none, side 0, side 1, side ~.
+ | `1000ccccoooooooo` | `{c} {o}` |
+ | `1001dddaaaaaaaaa` | `jal r{d}, {a}` |
+ | `1010xxxsssxxxxxx` | `jr r{s}` |
+-| `1011xxxxiiiiiiii` | `waitev {i}` |
++| `1011dddjiiiiiiii` | `waitev {i}[, r{d}][, jump]` |
+ | `1100dddxiiiiiiii` | `cmpi r{d}, {i}` |
+ | `1101dddxiiiiiiii` | `andi r{d}, {i}` |
+ | `1110dddxxxxriiii` | `shli\|shri r{d}, {i}` |
+diff --git a/src/braavos_byte_engine.v b/src/braavos_byte_engine.v
+index ef88bce..8098445 100644
+--- a/src/braavos_byte_engine.v
++++ b/src/braavos_byte_engine.v
+@@ -80,6 +80,16 @@ module braavos_byte_engine (
+     endcase
+   end
+ 
++  // WAITEV mask8, rd, jump: the lowest event of the mask that is there is taken. With rd what came is read into it (the word of an engine or of
++  // the mailbox, for other events the timer), with `jump` (ir[8]) the program goes on as many words further as the mask has events below it.
++  wire [7:0] hit   = events & i8;
++  wire [7:0] below = ~hit & (hit - 8'd1);                       // all places under the lowest one
++  wire [2:0] which = {below[3], below[5] | (below[1] & ~below[3]),
++                      below[6] | (below[4] & ~below[5]) | (below[2] & ~below[3]) | (below[0] & ~below[1])};
++  wire [7:0] under = below & i8;
++  wire [2:0] slot  = {2'd0, under[0]} + {2'd0, under[1]} + {2'd0, under[2]} + {2'd0, under[3]} + {2'd0, under[4]} + {2'd0, under[5]} + {2'd0, under[6]};
++  wire [7:0] came  = !which[2] ? {1'b0, which[1:0], 5'h0D} : {4'hB, which != 3'd5, 3'd0};
++
+   reg br_taken;
+   always @* begin
+     case (ir[11:8])
+@@ -162,7 +172,11 @@ module braavos_byte_engine (
+           end
+         end
+         default: begin // S_WAITEV
+-          if ((events & i8) != 8'd0) state <= S_FETCH;
++          if (hit != 8'd0) begin
++            state <= S_FETCH;
++            if (ir[8]) pc <= pc + {6'd0, slot};
++            if (rd != 3'd0) begin bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {8'h80, came}; ld_rd <= rd; state <= S_MEM; end
++          end
+         end
+       endcase
+     end
+diff --git a/sw/braavos/byteasm.py b/sw/braavos/byteasm.py
+index cca9096..1576d15 100644
+--- a/sw/braavos/byteasm.py
++++ b/sw/braavos/byteasm.py
+@@ -8,7 +8,7 @@
+     in rd, port                  out rd, port          (port 0..255, the CSR map)
+     b/beq/bne/bcs/bcc/bmi/bpl label
+     jal rd, label   call label (= jal r7)   jr rs   ret (= jr r7)
+-    waitev mask8    cmpi rd, imm8    andi rd, imm8    shli rd, n    shri rd, n
++    waitev mask8[, rd][, jump]    cmpi rd, imm8    andi rd, imm8    shli rd, n    shri rd, n
+     halt   nop      .word value      name = value (constant)
+ """
+ 
+@@ -105,7 +105,11 @@ def assemble(text, origin=0, consts=None):
+             rs = _reg(a[0]) if op == "jr" else 7
+             words.append((10 << 12) | (rs << 6))
+         elif op == "waitev":
+-            words.append((11 << 12) | (val(a[0]) & 0xFF))
++            more = [x.strip().lower() for x in a[1:]]
++            take = [x for x in more if x != "jump"]
++            if len(take) > 1 or len(more) - len(take) > 1:
++                raise AsmError(f"waitev mask8[, rd][, jump] at {pc}")
++            words.append((11 << 12) | ((_reg(take[0]) if take else 0) << 9) | (int("jump" in more) << 8) | (val(a[0]) & 0xFF))
+         elif op in ("shli", "shri"):
+             words.append((14 << 12) | (_reg(a[0]) << 9) | (int(op == "shri") << 4) | (val(a[1]) & 15))
+         elif op == "halt":
+diff --git a/sw/braavos/spec.py b/sw/braavos/spec.py
+index eb15115..256adef 100644
+--- a/sw/braavos/spec.py
++++ b/sw/braavos/spec.py
+@@ -94,7 +94,7 @@ def disassemble_byte(word, pc=0):
+     signed = (f.get("i", 0) ^ 0x20) - 0x20
+     return {"alu": lambda: f"{t['alu'][f['f']]} r{f['d']}, r{f['s']}", "addi": lambda: f"addi r{f['d']}, r{f['s']}, {signed}",
+             "ld": lambda: f"ld r{f['d']}, [r{f['s']}{signed:+d}]", "st": lambda: f"st r{f['d']}, [r{f['s']}{signed:+d}]",
+-            "jal": lambda: f"jal r{f['d']}, {f['a']}", "jr": lambda: f"jr r{f['s']}", "waitev": lambda: f"waitev {f['i']}",
++            "jal": lambda: f"jal r{f['d']}, {f['a']}", "jr": lambda: f"jr r{f['s']}", "waitev": lambda: f"waitev {f['i']}" + (f", r{f['d']}" if f["d"] else "") + ", jump" * f["j"],
+             "shift": lambda: f"{('shli', 'shri')[f['r']]} r{f['d']}, {f['i']}", "halt": lambda: ("nop", "halt")[f["h"]],
+             }.get(n, lambda: f"{n} r{f['d']}, {f['i']}")()
+ 
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..978cd65 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -365,8 +365,8 @@ bits = "1010xxxsssxxxxxx"
+ text = "jr r{s}"
+ [[byte_engine.ops]]
+ name = "waitev"
+-bits = "1011xxxxiiiiiiii"
+-text = "waitev {i}"
++bits = "1011dddjiiiiiiii"
++text = "waitev {i}[, r{d}][, jump]"
+ [[byte_engine.ops]]
+ name = "cmpi"
+ bits = "1100dddxiiiiiiii"

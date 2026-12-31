@@ -2636,3 +2636,29 @@ All engines look at the timer that the chip has already. A moment may be 32,767 
 **Not new to us either.** An early flexible version of our engine (v0.2, not chosen) had a counter of its own in each engine for the time since its last event. Here all engines share one clock, and the moments wait in the queue.
 
 **Limits.** Simulation, not in our submitted chip. Times and data share the queues, four words each. A program that sets the timer moves all appointments.
+
+## Another protocol in one engine while the others go on (Dec 31 2026): works, a rule for hosts, 104-washing.patch
+
+**Question.** Our chip speaks four protocols at once. What if one of them is to be exchanged for another? The reset pin stops all four. A host that only stops the engine and loads the next program leaves behind what the old one did: words in both queues, levels of the wires, counters, the last bit seen, flags, the reflex table. Some of that the host can't reach at all. Does the next program notice? None of our tests had ever asked: each begins with a reset.
+
+**The washing.** `verify/washing/wash.py` brings one engine back to "as new" over the host's port: it lets go of the wires, lets a program of 15 words run through the engine (it comes from idea 21, which used it for the whole chip) and writes the settings back. 200 µs with a host clock of 6 MHz.
+
+**Proved** (`proofs.py`, 117 jobs, 40 s): from every state, reachable or not, with anything on its wires, an engine that was washed can't be told from one after a reset, by anybody and for ever. One difference is allowed: a stopped engine can still be asked where its last program ended. The proof has a control for each step: without it there is a state that isn't repaired. That made the washing shorter, six settings were written for nothing. For merged v0.1 the same is proved from every state in which the two pointers of a queue agree.
+
+**Exchanged live** (`swap.py`): random programs in all four engines, one of them washed and exchanged while the wires change at random. Compared on every clock with a chip where the newcomer is the first in its engine.
+
+| 100 exchanges | neighbours the same on every clock | newcomer the same on every clock |
+|---|---|---|
+| washed | 100 | 100 |
+| only stopped (control) | 100 | 3 |
+
+**And our real programs?** `earlier.py` gives every chip in the benches an earlier life and then no reset. The earlier life is what the host of some other bench said (20 of them recorded), or random programs with random settings.
+
+| tests that go wrong | after another program of ours | after a random one |
+|---|---|---|
+| only stopped | 5 of 176 (I2C, CAN, own driver) | 34 of 74 |
+| washed | 0 of 176 | 0 of 100 |
+
+**Who did it in those five?** Trying one part of the washing at a time: for I2C and CAN the old program had left its lane low, so the chip held the shared wire down for ever. For the own driver of idea 58 an old program was still connected to one of the pins. So this is the least that a host should do before it loads another program without a reset: `PINSEL` of the old pins to 0, and 15 into the engine's register 0x0F, which lets go of all four lanes. Two writes.
+
+**Limits.** An instruction must not be written over while it is half done, so stop the engine first, as the washing does. The byte-engine is shared: if its program serves the others too, it has to know by itself that one of its engines is new. The memory and the program stores keep their words, and since idea 102 no program of ours rests on those. The earlier lives were tried on 11 groups of tests (recorded) and 8 (random), not on all 60.

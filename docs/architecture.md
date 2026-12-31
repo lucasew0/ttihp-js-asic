@@ -53,6 +53,12 @@ flags clear, pin crossbar disconnected (all uio as inputs). Program stores (bit-
 latches, SRAM) are not reset: they are always reloaded by the host after reset or after the
 design is reselected. Nothing relies on power-up values.
 
+A program can also be exchanged without `rst_n`, while the other engines go on. Stopping an engine
+keeps its queues, lane levels, counters and flags, and its pins stay connected: a lane left at 0 goes
+on holding an open-drain wire low. So the host at least writes 0 to the `PINSEL` of the old pins and
+15 to register 0x0F (lets go of all four lanes) first. `verify/washing/wash.py` leaves an engine
+exactly as after a reset (proved).
+
 ## 4. Bit-engine (x4)
 
 State per engine: PC (6 b, the low 5 address the engine's own 32-word store, with start/wrap registers), X and Y

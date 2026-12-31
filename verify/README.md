@@ -9,6 +9,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 2.5 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 1 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
+| `margin/` | The chip as a UART sender with a bad clock, to see how much the other side accepts. `make UNSURE=8000` in `test/` samples the chip's own inputs late at random | `cores/fetch.sh`, then `python margin/shaky.py` | 1 min |
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 | `gates/` | Turns the netlist of a layout into something Verilator runs fast; `VERIFY_GATES=DIR` then fuzzes the finished gates, with a random power-up state | `python -m gates.netlist NETLIST CELLS DIR` | 1 min |

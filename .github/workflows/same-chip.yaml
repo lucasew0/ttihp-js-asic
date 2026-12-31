@@ -23,7 +23,7 @@ jobs:
           - { chip: v0.1-merged, run: 52278066900, commit: f67400c }
           - { chip: v0.1-half-clock, run: 52298195812, commit: 0bc2113 }
           - { chip: combined-undo-twins, run: 52465921585, commit: '1773146' }
-          - { chip: combined-undo-twins-margin, run: 52809931057, commit: 26efc2d }
+          - { chip: combined-undo-twins-margin, run: 52809931057, commit: 26efc2d, older: '1773146' }
     env:
       PDK_ROOT: /home/runner/pdk
     steps:
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - run: pip install yowasp-yosys python-sat
+      - run: pip install yowasp-yosys python-sat z3-solver
       - name: The source of that commit
         run: |
           mkdir chip && git archive ${{ matrix.commit }} src | tar x -C chip
@@ -52,3 +52,10 @@ jobs:
         run: |
           N=$(find logs -path '*wokwi/final/nl/*.nl.v'); ls -la "$N"
           cd verify && python samechip/chip.py ../chip/src "../$N"
+      # its netlist against the source before the last repair of the Verilog: the differences must show
+      - name: Control
+        if: matrix.older
+        run: |
+          mkdir older && git archive ${{ matrix.older }} src | tar x -C older
+          N=$(find logs -path '*wokwi/final/nl/*.nl.v')
+          cd verify && if python samechip/chip.py ../older/src "../$N"; then echo "no difference found"; exit 1; fi

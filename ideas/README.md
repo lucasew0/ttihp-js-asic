@@ -25,6 +25,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 101 | An engine that lets go of the line by itself when it has lost against another sender | a bit may be 4 to 5 clocks short instead of 5 to 6 when several senders begin at once, 3 to 4 if they share a clock; old programs run exactly the same (proved); made for this branch | 0.21 % more logic |
 | 103 | Engines that wait for a moment from their queue, and note the moment of an edge | things happen on the exact clock, on several wires together, however busy the byte-engine is; an echo of a wire is off by 0 clocks instead of up to 53; old programs run exactly the same (proved); made for this branch | 1.1 % more logic |
 | 105 | A fence and a watchdog: only the host can write the program, and a byte-engine that stops or goes in circles starts again after 2 ms | no message and no mistake in a program can ever overwrite it (proved for every program); accidents that killed a program for ever: 5 of 200 before, 0 with it, in a second program 10 and 3; old programs run exactly the same (proved); made for this branch | 0.9 % more logic |
+| 107 | Clocks only where something changes: 9 of 10 registers sleep until there is a reason to wake up | the chip draws 3.8 to 4.1 mW instead of 15.3 mW in six programs (rough layout); the laid-out chip is proved to do the same as our unchanged source on every clock | 6.8 % **less** area, 3.35 ns to spare instead of 3.72 |
 
 ## New abilities by program alone (they run on merged v0.1)
 
@@ -123,6 +124,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 |---|---|---|
 | 17 | A counter loaded straight from the queue | almost no gain |
 | 35 | A pin that follows its input until a program takes over | small gain |
+| none | A seal on every received word: would a message ending here be a good one? (as Zilog's SCC) | 2.35 % of area; a program gets nearly the same by feeding the checksum unit |
 | none | One program for both ends of a protocol | several entries have it |
 | none | The chip measures the other device's timing margin | several entries have it |
 | none | Writing programs from examples | several entries have it |

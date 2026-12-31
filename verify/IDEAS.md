@@ -2730,3 +2730,35 @@ So one general fence does for a program with an unknown mistake what the proof a
 **Credit.** Python's doctest (examples in a manual that run) and machine-readable specifications of processors (A. Reid's work on Arm's); known from memory, no code taken.
 
 **Added the same day, found by another thread of this project on the combined chip:** two OUTs in a row to a checksum unit's FEED are 6 clocks apart, but a byte takes 8. The checksum is then wrong and nothing says so. One instruction between them is enough. The manual now says it, with a test for both units (50 tests); none of our programs does it.
+
+## Clocks only where something changes (Dec 31 2026): a chip change that changes nothing except the power, 107-asleep.patch
+
+**Question.** What does the chip do with its electricity? We ran our own tests on the netlist of a rough layout, recorded every pin of every cell and let OpenROAD work out the power. Answer: **15.3 mW, whatever the chip does**, and 99 % of it is the clock. 2,972 registers get 60 million edges a second to be told to stay as they are.
+
+**Known.** Clock gating is as old as low-power chips, and nothing here is claimed as new. Our program stores already used the cell for it. Yosys has a pass that puts such gates in front of registers with a common enable, and LibreLane has a setting for it (`SYNTH_CLOCKGATE_MIN_WIDTH`), off by default.
+
+**The setting alone.** 5.8 % smaller (a gate for a group replaces a multiplexer for each register) and 9.7 mW. More than half of the registers stayed awake: Yosys can't gate a register whose reset stands outside its enable, and that is how nearly all of ours were written (`if (rst) ... else if (write) ...`).
+
+**With the source rewritten.** The reset moved inside the enable (`if (rst || write) ...`), and the big blocks got one line that names every reason to wake up: an instruction, a tick, a write, a start or stop. 90 % of the registers now sleep behind 353 gates.
+
+| | our chip | setting alone | setting and rewritten source |
+|---|---|---|---|
+| cell area of the rough layout | 670,524 um2 | 631,693 (-5.8 %) | 624,820 (**-6.8 %**) |
+| registers behind a gate | 0 of 2,972 | 1,312 | 2,671 |
+| cells added to hold data long enough | 5,590 | 3,320 | 2,927 |
+| to spare in the slow corner | 3.72 ns | 3.55 ns | 3.35 ns |
+| UART there and back through the byte-engine | 15.3 mW | 9.7 mW | **3.9 mW** |
+| loading programs; UART; SPI; I2C | 15.3 mW each | | 3.8; 4.0; 3.9; 3.9 mW |
+| 10 Mbit/s Ethernet, received | 15.4 mW | | 4.1 mW |
+
+**Is it still our chip?** One forgotten reason to wake up is a fault that shows once in a million clocks. So no test decides this but a proof (`asleep/chip.py`): the netlist of the finished rough layout, clock tree, gates, repairs and all, against our **unchanged** source. The clock is treated as a value, 1 on a clock with an edge: buffers pass it on, a gate is an AND, a register behind a sleeping gate keeps its value. Registers are paired by name, and a solver then compares what each register and each pin will be next, for every possible content of all registers and every input. **5,050 next values, none differs**, 40 to 110 s. Six registers that synthesis had kept twice were found and proved to be copies.
+
+**Would it notice?** 30 mistakes planted in the netlist of the layout (a gate of another kind, a register on the clock of another group, a group that never sleeps although its enable was needed): 30 of 30. Seven reasons to wake up left out of the source, one at a time: 7 of 7.
+
+**The same tool works for any layout of this chip**, also without this change: `python asleep/chip.py src NETLIST.nl.v`. Such comparisons are routine in companies (Formality, Conformal); this one is 200 lines and needs only Yosys and a SAT solver.
+
+**Made-up protocols.** A chip that is proved the same on every clock can't answer differently; 50 fresh jobs of ten kinds were run on both anyway: every line of the 50 reports is the same.
+
+**Limits.** Rough layouts, stopped before the wires were drawn: the power uses estimated wires, 1.2 V and 25 degrees, and leaves out the pads. Not built on GitHub. The proof assumes that a gate's enable is settled before the clock's edge, which timing analysis has to show, and that the memory macro answers only from what it is asked (its inputs are compared). It says "the same as our source", not "right". `python-sat` is a new dependency of the tests.
+
+**Also tried, and dropped: a seal on every received word.** The checksum unit would mark each received word if a message ending there were a good one, as Zilog's SCC hands the checksum's state along with every character. The receiver would never have to know the length in advance. It cost 2.35 % of area, and a program gets nearly the same today: it feeds each byte to the checksum unit (6 clocks) and compares at the end (about 30).

@@ -81,8 +81,9 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `unseen/` | Every pair of situations a bit-engine can be in, three times each, in 202 short runs that a solver wrote; proof that the other pairs cannot happen | `python -m pytest unseen`; `python -m unseen` writes the runs again | 2 s, 7 min |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+| `asleep/` | Clocks only where something changes (a chip change, the tests build the changed chip themselves), and a proof that a netlist, also that of a layout, is the chip of a source | `python -m pytest asleep`, `python asleep/chip.py ../src NETLIST.nl.v`, `asleep/power.sh RUN TEST` | 4 min, 1 to 2 min, 30 s |
 
-Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb aalpy`.
+Needs `apt install verilator sigrok-cli` and `pip install z3-solver python-sat yowasp-yosys hypothesis pytest cocotb aalpy`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
 `VERIFY_V01=1` for the chip as it was at a477263.
 

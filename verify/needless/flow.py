@@ -11,7 +11,7 @@ still ask for? What is left over is listed by `Flow.finds()`:
   runs into       a way leads into a table, or past the end of the program
   writes over     a store whose address is known, and there is an instruction (words that the program sets aside are written as .word)
 
-Taken for granted: the program does not write over its own instructions (a store to a known place is listed; harmless/ proves it for all stores of some programs), the engine starts at its first word, and a jump to an address out of the memory
+Taken for granted: the program does not write over its own instructions (a store to a known place is listed; harmless/ proves it for all stores of some programs), the engine starts at its first word or, after a HALT, behind it, and a jump to an address out of the memory
 goes to a label or behind a call."""
 
 import re
@@ -236,8 +236,8 @@ class Flow:
                 anything = ((frozenset([0]), *(ANY,) * 7), (None,) * 3, None)
                 return [(x, anything) for x in s.places]
             return [(x & 511, (r, f, about)) for x in r[rs]]
-        if op == 15 and w & 1:
-            return []
+        if op == 15 and w & 1:              # the host may start it again without a reset: then it goes on behind the HALT, with everything as it was
+            return [(a + 1, (r, f, about))] if a + 1 < s.end and a + 1 not in s.data else []
         if flags is not None:
             if flags == "not 0":
                 z, n = 0, None

@@ -69,6 +69,21 @@ def test_jumps_that_nobody_can_follow():
     assert finds(text.replace("jr   r6", "jr   r7")) == [("ld   r6, [r0+9]", "no use")] + [(x, "never run") for x in ("one:    out  r1, 0x0C", "halt", "two:    ldi  r1, 5", "halt")]
 
 
+def test_started_again_behind_a_halt():
+    """A start without a reset goes on behind the HALT with the registers as they were: the 5 has a use. So says the check, and so does the chip"""
+    text = "        ldi  r1, 5\n        ldi  r2, 1\n        st   r2, [r0+20]\n        halt\n        st   r1, [r0+21]\n        halt\n"
+    assert finds(text) == []
+    from design import CHIP, TOP
+    for words, want in ((assemble(text)[0], 5), ([0xF000, *assemble(text)[0][1:]], 0)):
+        b = board.Board(CHIP, TOP, uio_in=0xFF, ena=1)
+        b.write(0, words)
+        b.write(20, [0, 0])
+        for _ in range(2):
+            b.write(board.R.glob(board.R.G_CTRL), 0x100)
+            b.clock(200)
+        assert b.read(20, 2) == [1, want]
+
+
 @pytest.mark.parametrize("part", range(4))
 def test_against_the_model(part):
     """Random programs on the golden model: every value is one that the analysis allows, and without the useless instructions the outside sees the same"""
@@ -77,13 +92,15 @@ def test_against_the_model(part):
         against_model.check(words, 0, f"t100/{i}", range(len(words)))
 
 
-@pytest.mark.parametrize("wrong", ["a use forgotten", "a carry forgotten", "a way forgotten"])
+@pytest.mark.parametrize("wrong", ["a use forgotten", "a carry forgotten", "a way forgotten", "a halt is the end"])
 def test_control_a_wrong_analysis(wrong, monkeypatch):
     right, step = flow.reads_writes, flow.Flow.step
     if wrong == "a use forgotten":
         monkeypatch.setattr(flow, "reads_writes", lambda w: (right(w)[0] - ({w >> 9 & 7} if w >> 12 == 7 else set()), right(w)[1]))
     elif wrong == "a carry forgotten":
         monkeypatch.setattr(flow, "low", lambda a, b, c, low=flow.low: flow.Bits(low(a, b, c).ones, low(a, b, c).may & 0x7FFF))
+    elif wrong == "a halt is the end":
+        monkeypatch.setattr(flow.Flow, "step", lambda s, a, *x: [] if s.word(a) == 0xF001 else step(s, a, *x))
     else:
         monkeypatch.setattr(flow.Flow, "step", lambda s, a, *x: step(s, a, *x)[:1])
     with pytest.raises(AssertionError):

@@ -45,7 +45,7 @@ def drawn(r, n=None):
         elif k < 0.98:
             w = r.choice((4, 5)) << 12 | R() << 9 | R() << 6 | r.randrange(64)
         else:
-            w = r.choice((NOP, 0xF001, 0xB001))
+            w = r.choice((NOP, 0xF001, 0xF001, 0xB001))
         words.append(w)
     return words
 
@@ -75,8 +75,9 @@ def run(words, origin, seed, flow=None, most=300, needless=(), unseen=()):
         m.execute()
         idle += pc in needless
         n += pc not in needless
-        if m.stopped:
-            return [*out, "halt"]
+        if m.stopped:                       # the host starts it again, without a reset
+            out.append("halt")
+            m.stopped = m.halted = 0
         if m.phase == SLEEP:
             m.phase = 0
         if m.phase == BUS:

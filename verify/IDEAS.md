@@ -2501,7 +2501,7 @@ In the last line one device asks and has to be answered from a table before its 
 
 It takes about 15 ms for a program. As a plugin it asks every program that a test bench assembles: `python -m pytest -p needless.look crowd`.
 
-**Is the check itself right?** 40,000 random programs ran on the golden model with random numbers from outside. Every register had a value that the check allows, at every step, and with a `nop` in place of each useless instruction the outside saw the same. Three versions of the check with a planted mistake are caught.
+**Is the check itself right?** 40,000 random programs ran on the golden model with random numbers from outside. Every register had a value that the check allows, at every step, and with a `nop` in place of each useless instruction the outside saw the same. Four versions of the check with a planted mistake are caught.
 
 **What it found.** 220 programs, 69,000 words.
 
@@ -2524,6 +2524,8 @@ So the tests alone find 181, both together 194. (For the USB mouse only one of i
 *And the mistakes that we really made?* We took the programs as they were before nine of our repairs (the CAN node, the NFC tag, the singing chip, the lock, four wires, the keyboard and others). Not one of the nine had left a trace: they were mistakes of moment and order (a device pulled out, a second message too soon), and every instruction had its use. So this check finds slips of the pen, and is no substitute for the others.
 
 **What it can't do.** A wrong number is seldom useless. It does not know time, wires or protocols. It takes for granted that a jump to an address out of the memory goes to a label or behind a call.
+
+**Corrected the same day: a HALT is not the end.** Another session of this project showed that the host can start the byte-engine again without a reset. Then it goes on behind the HALT, with the registers as they were. The first version took the HALT for the end, and so could call an instruction useless that was needed; our comparison with the model could not show it, because it stopped there too. Now both go on, a test does it on the chip, and the old assumption is a fourth planted mistake that is caught. The 220 programs, looked at again, give the same list, and so do the planted mistakes.
 
 **Rule for us:** a program is finished only when this check has nothing to say, or we can say why it does.
 

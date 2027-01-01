@@ -8,7 +8,10 @@
    with fetching ahead off, as after reset (one more just after a halt). And one that has been fetched never waits for the fetch of a later one.
 4. slow (with --old DIR, the Verilog before the change): with fetching ahead off, as after reset, the bus and the host see
    the same on every clock as before the change, for all inputs.
-5. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
+5. stops: a stop or a halt ends it at once; with fetching ahead off, the instruction that it has asked for still runs, and none after it.
+   And the program counter that a register shows is the address of the next instruction, or with fetching ahead off, as in v0.1,
+   the one after it once the word is there.
+6. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
 The controls break the engine and must break a proof."""
 
 import argparse
@@ -246,6 +249,22 @@ def lively_slow(src):
     return 0
 
 
+def stops(src):
+    r = load(src)
+    u, nx = (lambda n: r.state["u." + n]), (lambda n: r.next["u." + n])
+    inv, fast = [invariant(r, r.state), r.inputs["rst"] == 0], r.inputs["fast"] == 1
+    off = z3.Or(r.inputs["run"] == 0, u("halted") == 1)
+    own = z3.And(u("bus_req") == 1, u("data") == 1, r.inputs["h_req"] == 1)          # an access of the program that waits for the bus goes on
+    valid(z3.Or(nx("bus_req") == 0, nx("data") == 1), inv + [off])                  # nothing new is asked for
+    valid(z3.And(r.outputs["go"] == 0, nx("have") == 0, nx("f1") == 0, nx("f2") == 0, z3.Or(nx("bus_req") == 0, own)), inv + [off, fast])
+    now = still(r, r.state)
+    after = z3.substitute(now, *[(r.state[n], r.next[n]) for n in r.state])
+    valid(z3.Or(r.outputs["go"] == 1, z3.ULT(after, now)), inv + [z3.Not(fast), z3.ULE(now, 4), z3.Or(u("have") == 0, wakes(r.outputs["ir"])), u("halted") == 0,
+          r.state["host_we"] == 0, r.inputs["h_req"] == 0, r.inputs["events"] == 255])
+    valid(r.outputs["shown"] == z3.If(z3.And(z3.Not(fast), u("have") != 0), u("pc") + 1, u("pc")), [])
+    return 0
+
+
 BREAK = {
     "a store into the queue goes unnoticed": (r"jump \| own_hit", "jump"),
     "a host write goes unnoticed": (r"\| host_hit ", ""),
@@ -253,6 +272,7 @@ BREAK = {
     "an instruction runs a clock before the loaded value is there": (r"data\) & ~loading ", "data) & ~(loading & ~d2) "),
     "one address too few is watched for the host": (r"host_gap < DEPTH", "host_gap < DEPTH-1"),
     "a WAITEV never counts as having stood there": (r"slept <= \(have != 2'd0\)", "slept <= (have != 2'd1)"),
+    "a stop is overheard": (r"on      = run & ~halted", "on      = run | ~halted"),
 }
 
 
@@ -266,6 +286,7 @@ def control(src, what):
             fresh(d)
             between(d)
             lively_slow(d)
+            stops(d)
         except Counterexample:
             return 0
     raise Undecided("the proofs still pass")
@@ -279,7 +300,7 @@ if __name__ == "__main__":
     load(src)
     jobs = [("fresh", fresh, (src,)), ("effect: between instructions", between, (src,)), ("lively", lively, (src,)),
             ("lively, fetching ahead off", lively_slow, (src,)),
-            ("restart", restart, (src,))]
+            ("stops", stops, (src,)), ("restart", restart, (src,))]
     jobs += [(f"effect: {n}", effect, (src, k)) for k, n in enumerate(OPS)]
     jobs += [(f"control: {c}", control, (src, c)) for c in BREAK]
     jobs += [("slow: the same as before the change", slow, (src, old))] if old else []

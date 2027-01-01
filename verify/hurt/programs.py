@@ -1,4 +1,4 @@
-"""python hurt/programs.py NETLIST.v CELLS.lib WORK TAPES [--jobs 4]: do our real programs run on the parts that are said to be good?
+"""python hurt/programs.py NETLIST.v CELLS.lib WORK TAPES [--jobs 4] [--slow]: do our real programs run on the parts that are said to be good?
 
 After breaks.py with the same WORK. Plays the tapes of tape.py into the same broken chips and compares the pins that the program needs, on
 every clock, and every bit that its host reads. A promise is kept if the program needs only parts that `parts.good` calls good, and runs."""
@@ -27,8 +27,9 @@ def main():
     for x in ("netlist", "cells", "work", "tapes"):
         a.add_argument(x)
     a.add_argument("--jobs", type=int, default=os.cpu_count())
+    a.add_argument("--slow", action="store_true", help="as with breaks.py")
     a = a.parse_args()
-    exe, _ = chip(a.netlist, a.cells, a.work)
+    exe, _ = chip(a.netlist, a.cells, a.work, a.slow)
     broken = {(net, value): [frozenset(w) for w in wrong] for net, value, wrong in json.load(open(os.path.join(a.work, "answers.json")))}
     left, total, lies = {f: good(w)[0] for f, w in broken.items()}, Counter(), []
     for path in sorted(glob.glob(os.path.join(a.tapes, "*.json"))):

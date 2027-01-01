@@ -63,6 +63,24 @@ def test_every_program_comes_to_rest(questions):
     assert verdict(Late("late"), r.sample(questions, 25)) == (ALL, set())
 
 
+def test_the_queue_gets_full():
+    """What `words` is for. An engine that runs takes the words out faster than SPI brings them."""
+    from world import Board
+    seen = []
+
+    class Look(parts.Parts):
+        def ask(self, needs, addr, n=1):
+            got = super().ask(needs, addr, n)
+            if addr & 0x801F == 0x8000 | parts.R.E_TXFIFO:
+                seen.append((addr >> 5 & 3, got[0]))
+            return got
+    t = Look(Board(), lambda *_: None)
+    checks = [(n, a) for n, (name, a) in enumerate(parts.plan()) if name == "words"]
+    for n, a in checks:
+        t.words(random.Random(f"hurt {n}"), *a)
+    assert len(checks) == 16 and seen == [(e, level) for _ in range(4) for e in range(4) for _ in "ab" for level in range(5)]
+
+
 def test_the_verdict():
     good = lambda *wrong: parts.good([w.split() for w in wrong])[1]                          # noqa: E731
     assert good() == set()

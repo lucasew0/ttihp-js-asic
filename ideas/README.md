@@ -98,6 +98,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 110 | Can a real computer talk to the chip, and how fast? Its own clock, 20 ns in the pads, the ways a Raspberry Pi chip talks SPI, messages that break off. No chip fault. Writing is right even at clk/3; reading at our manual's clk/8 is wrong at a quarter of the clock phases if MISO is taken when SCK rises, and always with the usual PIO program; half a bit later it is right. Proved that a broken message leaves nothing behind. Manual corrected, each sentence with a test. verify/computer/ |
 | 112 | Does everything run that we tell others to run? Every command of our texts (about 300), typed in a fresh copy of the repository without other people's programs. 18 stopped without saying which outside program is missing, 3 ended as if all were well without having checked anything, 4 used our chip instead of the changed one when called by hand. All repaired, and a test keeps it so. verify/stranger/ |
 | 114 | One gate of the chip is broken: what can it still do? The engines test each other, and the pattern of wrong answers names the broken part. In 73 % of the broken chips that were noticed at least three engines and everything else still work, and 27,324 times a program of ours was promised to run on a broken chip, and it ran every time. Simulation. verify/hurt/ |
+| 116 | One gate is not broken but late by a clock. Half of 2,044 such faults are noticed by our checks; of the 369 that spoil a program 49 passed the factory checks, a new kind of question finds 8 more, with the questions of 114 only 10 are left. Repairs a question of 114 that never filled its queue (114b). verify/silicon/, verify/hurt/ |
 
 ## Verification ideas we kept
 
@@ -140,3 +141,4 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | none | Writing programs from examples | several entries have it |
 | none | Skipping instructions by a mask | no test ever ran out of program space |
 | none | Standing in for a device that is pulled out | already shown by others |
+| none | Queues joined (as the RP2040's PIO): an engine that only listens gets its unused send queue | 1.0 to 1.5 % more logic for four more words |

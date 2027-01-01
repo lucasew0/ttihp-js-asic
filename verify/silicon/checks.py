@@ -56,7 +56,7 @@ def checks(seed="silicon", count=24):
     yield check("registers", seed, 0)
     yield check("inputs", seed, 0)
     for k in range(count):
-        for kind in ("random", "busy", "listen", "slow")[:4 if k < 4 else 3]:
+        for kind in ("random", "wide", "busy", "listen", "slow")[:5 if k < 4 else 4]:
             yield check(kind, seed, k)
 
 

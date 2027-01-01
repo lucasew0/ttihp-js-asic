@@ -3109,3 +3109,41 @@ The chip's own 78 tests: 78 of 78 pass. 50 fresh made-up jobs, merged v0.1 again
 **Limits.** Simulation. Up to 16 bits: Ethernet's and FlexRay's sums are longer. The pin is also high by accident now and then in the middle of a message (one bit in 65,536 with 16 bits), so a program must look at the end only. IN tokens with a wrong sum still get a broken answer in the USB device: their five bits are compared by the byte-engine.
 
 `python -m pytest sum` (2 min), `python sum/reply.py` (10 s), `python sum/proofs.py` (10 s), `python sum/usbsum.py`.
+
+### One gate is only slow. Do our checks notice? (Dec 31 2026) keep, 116-slow.patch
+
+**Idea.** Ideas 37 and 114 break a gate for good. A chip from the factory can also be right and late: a thin wire, a weak transistor. Then every answer is right with a slow clock and some are wrong at 60 MHz, and programs that ask "does the gate still work" need not see it.
+The worst case is easy to simulate: one output becomes 1 (or 0) a whole clock too late, every time. The literature calls it a transition fault, and testing for it with a processor's own programs is known too (among others by groups in Turin and Montpellier). We asked it of our own checks.
+
+**Built.** `silicon/faults.py --slow` and `hurt/breaks.py --slow`. A second simulator, one chip at a time and written another way, agrees on 120 chips to the clock.
+
+| 2,044 late outputs, drawn at random | |
+|---|---|
+| noticed by the factory checks of `silicon/`, 12 rounds of them (24 rounds notice 93 % of the stuck ones) | 1,015 |
+| noticed by the questions of `hurt/` | 1,078 |
+| spoil at least one of 17 real programs on every one of its pins and clocks | 369 |
+| of these unnoticed by `silicon/` / by both | 49 / 15 |
+
+**So a late gate hides much better than a broken one.** Half of them are harmless in everything we tried: the output has settled long before anybody looks. Of those that spoil a program, one in eight passes the factory checks. Most lie on the way from an engine's program counter to the next instruction: our random programs were 12 instructions long,
+so the upper address bits hardly ever changed on the clock on which it counts.
+
+**A new kind of question,** `wide`: random programs that jump about in all 31 words of an engine's store, and a byte program with six times as many branches. 12 rounds of it notice 39 late gates that nothing noticed before; 12 more rounds of the old random programs only 27. Unnoticed spoilers: 41 instead of 49, 10 with both. `silicon/checks.py` asks it now, a good chip passes at any pace of its host,
+and a test plants one: bit 4 of an engine's address rises a clock late, `wide` sees it, the older kinds don't.
+
+**The promise of idea 114 holds.** On chips that `hurt/` knows to be late somewhere, a program that needs only parts called good ran in 8,524 of 8,524 cases. What is left are the 28 late chips that `hurt/` itself doesn't notice and that fail a program all the same: run the factory checks as well, then it is 15.
+
+**What is good about it:** the same questions, asked with a faster and faster clock, tell how much room a real chip has, and `hurt/` tells which part gives up first. The board's clock can do that. Not tried, there is no chip yet.
+
+**Also repaired: 114b.** One question of `hurt/` was meant to fill a transmit queue to the last place, but the engine was running and emptied it faster than SPI can fill it. Found in a review by another session, which also wrote the test that counts the words. Now the engine rests while the queue fills. The table of idea 114 on 2,044 new broken chips:
+
+| | |
+|---|---|
+| nobody noticed the fault | 196 |
+| noticed, and at least three engines and everything else but pins are good | 1,386 |
+| noticed, and nothing is left | 60 |
+| a program was promised to run on a chip known as broken, and ran | 14,067 of 14,067 |
+| the fault was not noticed, and at least one of the 17 programs failed | 11 chips |
+
+**Limits.** A whole clock late is the worst case; a real late gate is late by less, and is then noticed by less. One gate at a time, netlist before layout, nothing on the clock or inside the memory. That a late gate is harmless is shown for these programs only.
+
+`python silicon/faults.py NETLIST CELLS WORK VECTORS --slow`, `python hurt/breaks.py NETLIST CELLS WORK --slow`, `python hurt/programs.py NETLIST CELLS WORK TAPES --slow` (AVX-512, half an hour), `python -m pytest silicon hurt`.

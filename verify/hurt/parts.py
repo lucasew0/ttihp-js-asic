@@ -156,11 +156,17 @@ class Parts(Tester):
         self.write(R.glob(R.G_PINSEL + pin), R.pinsel(e, lane))
         self.fill(e, [OUT << 13 | lane << 6 | 4 << 8, IN << 13 | lane << 6, JMP << 13], {R.E_DIV_INT: 1, R.E_DIV_FRAC: 0, R.E_SHIFT: 0xC00 | lsb * 0x300, R.E_CODE: 0,
                                                                                     R.E_LANECFG: 8 << 4 * lane, R.E_SSCFG: 0}, [pin] * 4)
-        self.start(1 << e)
         words = [r.randrange(1 << 16) for _ in range(4)]
-        for flip in (0, 0xFFFF):
+        for flip, rest in ((0, 1), (0xFFFF, 1), (r.randrange(1 << 16), 0)):
+            if rest:
+                self.write(R.glob(R.G_CTRL), 0x10 << e)                             # an engine that runs would empty the queue faster than a host fills it
+                self.ask([E(e)], R.eng(e, R.E_TXFIFO))                              # reads how many words wait: 0, 1, 2, 3, 4
             for w in words:
-                self.write(R.eng(e, R.E_TXFIFO), w ^ flip)
+                self.write(R.eng(e, R.E_TXFIFO), w ^ flip)                          # the last time it does run and waits for every word: late gates show there
+                if rest:
+                    self.ask([E(e)], R.eng(e, R.E_TXFIFO))
+            if rest:
+                self.start(1 << e)
             self.b.clock(900)
             self.state(e, [E(e), P(pin)])
 

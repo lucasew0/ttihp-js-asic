@@ -9,7 +9,6 @@ import random
 
 from braavos import regs as R
 from braavos.byteasm import assemble
-from world import Board
 
 JMP, WAIT, OUT, IN, SET, LD, CTL, NOP = range(8)
 POLY = 0x04C11DB7
@@ -17,10 +16,10 @@ ENGINE_REGS = {R.E_START: 63, R.E_WRAP: 0x3F3F, R.E_DIV_INT: 0xFFFF, R.E_DIV_FRA
                R.E_LANEIN0: 0x1F1F, R.E_LANEIN1: 0x1F1F, R.E_SSCFG: 15, **{R.E_REFLEX + i: 0xFF if i & 1 else 0xFFFF for i in range(8)}}
 
 
-def instruction(r):
+def instruction(r, n=12):
     op = r.choice([JMP, WAIT, OUT, OUT, IN, IN, SET, LD, CTL, CTL])
     if op == JMP:
-        return r.randrange(11) << 8 | r.randrange(2) << 12 | r.randrange(4) << 6 | r.randrange(12)
+        return r.randrange(11) << 8 | r.randrange(2) << 12 | r.randrange(4) << 6 | r.randrange(n)
     timing = r.randrange(4) << 11 | r.choice([0, 0, 0, 1, 2, 7]) << 8
     if op == WAIT:
         return op << 13 | timing | r.randrange(16) << 4 | r.choice([0, 0, 1, 1, 1, 2, 3, 4])
@@ -33,18 +32,18 @@ def instruction(r):
     return op << 13 | timing | r.randrange(256)
 
 
-def engine(r):
-    """(12 random instructions, registers)"""
-    regs = {R.E_START: r.randrange(12), R.E_WRAP: r.randrange(6) << 8 | r.randrange(6, 12), R.E_DIV_INT: r.choice([1, 1, 2, 3, 5]),
+def engine(r, n=12):
+    """(n random instructions, registers)"""
+    regs = {R.E_START: r.randrange(n), R.E_WRAP: r.randrange(n // 2) << 8 | r.randrange(n // 2, n), R.E_DIV_INT: r.choice([1, 1, 2, 3, 5]),
             R.E_DIV_FRAC: r.choice([0, r.randrange(256)]), R.E_SHIFT: r.choice([0xC00, r.randrange(4096)]) | r.randrange(256), R.E_CODE: r.randrange(1 << 14),
             R.E_LANECFG: r.choice([0x8888, 0x8888, 0x1111, r.randrange(1 << 16)]), R.E_SSCFG: r.randrange(16)}
     for slot in range(4):
         regs[R.E_REFLEX + 2 * slot] = r.choice([0, 0x0100, 0x0101, 0x0302, r.randrange(1 << 16)])
         regs[R.E_REFLEX + 2 * slot + 1] = r.choice([0, 0x80]) | r.randrange(128)
-    return [instruction(r) for _ in range(12)] + [0], regs
+    return [instruction(r, n) for _ in range(n)] + [0], regs
 
 
-def byte_program(r, engines, clocks):
+def byte_program(r, engines, clocks, branches=1):
     """Random work on registers, memory and the two engines; then all numbers to memory, and the stop."""
     out = [0x2000 | 7 << 9, 0x3001 | 7 << 9]                                            # r7 = 256
     out += [0x2000 | i << 9 | r.randrange(256) for i in range(1, 7)] + [0x3000 | i << 9 | r.randrange(256) for i in range(1, 7)]
@@ -52,7 +51,7 @@ def byte_program(r, engines, clocks):
     for k in range(n):
         d, s = r.randrange(7) << 9, r.randrange(7) << 6
         port = r.choice(engines) * 32
-        op = r.choice([0, 0, 0, 0, 1, 1, 4, 5, 6, 7, 7, 8, 12, 13, 14, 14])
+        op = r.choice([0, 0, 0, 0, 1, 1, 4, 5, 6, 7, 7, *[8] * branches, 12, 13, 14, 14])
         out.append({0: d | s | r.randrange(8), 1: 0x1000 | d | s | r.randrange(64), 4: 0x4000 | d | 7 << 6 | r.randrange(32), 5: 0x5000 | d | 7 << 6 | r.randrange(32),
                     6: 0x6000 | d | port + r.choice([R.E_STATUS, R.E_RXFIFO, R.E_RXFIFO, R.E_FLAGS, R.E_PC, R.E_YCNT]),
                     7: 0x7000 | d | port + r.choice([R.E_TXFIFO, R.E_TXFIFO, R.E_FLAGS]), 8: 0x8000 | r.randrange(7) << 8 | r.randrange(4) % (n - k),
@@ -141,7 +140,7 @@ class Tester:
             for e in range(4):
                 self.queue(e)
 
-    def random(self, r):
+    def random(self, r, n=12):
         """One random run"""
         self.wash()
         place = r.sample(range(4), 4)
@@ -153,7 +152,7 @@ class Tester:
             select[pin] = R.pinsel(busy[k % 2], k // 2)
         self.write(R.glob(R.G_PINSEL), *select)
         for e in busy:
-            program, regs = engine(r)
+            program, regs = engine(r, n)
             self.write(R.BANK_BASE + 32 * e, *program)
             for a, v in regs.items():
                 self.write(R.eng(e, a), v)
@@ -168,7 +167,7 @@ class Tester:
                 self.write(R.eng(e, a), v)
             self.write(R.eng(e, R.E_LANEIN0), look[0] | look[1] << 8, look[2] | look[3] << 8)
             self.write(R.glob(crc), 31 | 1 << 6 | e << 7 | 1 << 9, POLY & 0xFFFF, POLY >> 16, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF)
-        self.write(0, *byte_program(r, busy, r.randrange(300, 900)))
+        self.write(0, *byte_program(r, busy, r.randrange(300, 900), 1 if n == 12 else 6))
         self.write(R.glob(R.G_CTRL), 0x400)
         self.write(R.glob(R.G_CTRL), 0x10F)
         self.b.clock(1600)
@@ -181,6 +180,9 @@ class Tester:
         for crc in (R.CRC0, R.CRC1):
             self.read(R.glob(crc + 5), 2, "sign")
 
+    def wide(self, r):
+        """The same with programs that jump all over an engine's store and more branches: for gates that are only late."""
+        self.random(r, 31)
 
     def busy(self, r):
         """What random programs seldom reach: full queues, the mailbox, the timer, the CRC units as calculators, calls, slow ticks.

@@ -59,7 +59,7 @@ class Real(world.Board):
         return run(steps, self.reset, self.pins, self.wait, self.spi_bytes)
 
 
-@pytest.mark.parametrize("kind", ["registers", "inputs", "random", "busy", "listen", "slow"])
+@pytest.mark.parametrize("kind", ["registers", "inputs", "random", "wide", "busy", "listen", "slow"])
 def test_good_chip(kind):
     """The numbers do not depend on when the host asks."""
     chip = Real(kind)
@@ -69,7 +69,7 @@ def test_good_chip(kind):
 
 def test_the_stop_matters():
     """Control: when the host stops the engines instead of the byte-engine, the numbers of the pins are chance."""
-    steps, changed = check("random", "test", 0), 0
+    steps = check("random", "test", 0)
     at = max(i for i, s in enumerate(steps) if s[0] == "spi" and s[1].startswith("020000"))
     load = bytes.fromhex(steps[at][1])
     stop = load.rindex(b"\x72\x80\xf0\x01")                     # out r1, GCTRL; halt
@@ -88,4 +88,18 @@ def test_broken_chip(tmp_path, file, old, new):
     assert old in text
     open(path, "w").write(text.replace(old, new, 1))
     chip = Real(1, files)
-    assert any(chip.play(check(kind, "test", k)) for k in range(4) for kind in ("inputs", "random", "busy", "listen"))
+    assert any(chip.play(check(kind, "test", k)) for k in range(4) for kind in ("inputs", "random", "wide", "busy", "listen"))
+
+
+def test_a_late_gate(tmp_path):
+    """Bit 4 of the address an engine fetches from rises one clock too late. Only `wide` has programs that long."""
+    files = [shutil.copy(f, tmp_path) for f in CHIP]
+    path = os.path.join(tmp_path, "project.v")
+    text = open(path).read()
+    old = "      braavos_store u_store ("
+    assert old in text and ".raddr(e_running[gs] ? e_pc[gs][4:0]" in text
+    text = text.replace(old, "      reg was;\n      always @(posedge clk) was <= e_pc[gs][4];\n" + old, 1)
+    open(path, "w").write(text.replace("? e_pc[gs][4:0]", "? {e_pc[gs][4] & was, e_pc[gs][3:0]}", 1))
+    chip = Real(1, files)
+    assert any(chip.play(check("wide", "test", k)) for k in range(2))
+    assert not any(chip.play(check(kind, "test", k)) for k in range(2) for kind in ("random", "busy", "listen"))

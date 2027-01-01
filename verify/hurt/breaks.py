@@ -1,7 +1,7 @@
-"""python hurt/breaks.py NETLIST.v CELLS.lib WORK [--count 4088] [--seed 1] [--rounds 4]: is the verdict of parts.py right?
+"""python hurt/breaks.py NETLIST.v CELLS.lib WORK [--count 4088] [--seed 1] [--rounds 4] [--slow]: is the verdict of parts.py right?
 
 Breaks one gate at a time in the finished netlist (../silicon/faults.py: a cell output stuck at 0 or 1, 512 chips at once), asks all the
-questions and writes WORK/answers.json: which answers were wrong, by the parts they need. Needs a processor with AVX-512."""
+questions and writes WORK/answers.json: which answers were wrong, by the parts they need. --slow: outputs that change a whole clock too late instead. Needs a processor with AVX-512."""
 
 import argparse
 import json
@@ -39,15 +39,16 @@ def record(work, share, rounds):
         json.dump([sorted(n) for n in needs], f)
 
 
-def chip(netlist, cells, work):
+def chip(netlist, cells, work, slow=False):
     """(the program that breaks gates, the places where it can), kept in WORK"""
     kept = os.path.join(work, "sites.pkl")
-    if not os.path.exists(kept):
+    exe = os.path.join(work, "slow" if slow else "faults")
+    if not os.path.exists(kept) or not os.path.exists(exe):
         circuit = F.Circuit(F.netlist(netlist, cells, work), F.cells(cells))
-        F.build(circuit, work)
+        F.build(circuit, work, slow)
         with open(kept, "wb") as f:
             pickle.dump([(net, value) for net in circuit.sites() for value in (0, 1)], f)
-    return os.path.join(work, "faults"), pickle.load(open(kept, "rb"))
+    return exe, pickle.load(open(kept, "rb"))
 
 
 def main():
@@ -58,12 +59,13 @@ def main():
     a.add_argument("--seed", type=int, default=1)
     a.add_argument("--rounds", type=int, default=4)
     a.add_argument("--jobs", type=int, default=os.cpu_count())
+    a.add_argument("--slow", action="store_true")
     a.add_argument("--share", type=int)
     a = a.parse_args()
     if a.share is not None:
         return record(a.work, a.share, a.rounds)
     os.makedirs(a.work, exist_ok=True)
-    exe, sites = chip(a.netlist, a.cells, a.work)
+    exe, sites = chip(a.netlist, a.cells, a.work, a.slow)
     for k in range(0, SHARES, a.jobs):
         for p in [subprocess.Popen([sys.executable, *sys.argv, "--share", str(s)]) for s in range(k, min(k + a.jobs, SHARES))]:
             assert p.wait() == 0

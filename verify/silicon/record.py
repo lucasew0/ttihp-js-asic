@@ -59,6 +59,6 @@ if __name__ == "__main__":
     for kind in ("registers", "inputs"):
         record(os.path.join(folder, kind + ".vec"), f"{kind} {sys.argv[2]} 0")
     for k in range(first, last):
-        for kind in ("random", "busy", "listen", "slow") if k < 4 else ("random", "busy", "listen"):
+        for kind in ("random", "wide", "busy", "listen", "slow")[:5 if k < 4 else 4]:
             got = record(os.path.join(folder, f"{kind}{k:03}.vec"), f"{kind} {sys.argv[2]} {k}")
             assert [w for how, w in got if how == "read"][-1] == [0], f"{kind} still running"

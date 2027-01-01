@@ -3276,15 +3276,3 @@ buses (I2C, SMBus, 1-Wire, an open-collector interrupt), not for a fast line whe
 receiver's own timing must allow for the delay. One length per engine, shared by its four lanes. On the combined chip there is also a half-clock-early sample of the pin (for half-clock mode) that goes around the filter and its guards watch the raw pin, so a plain port has a hole; the port that filters that path too is `steady-on-combined.patch`. The
 50 ns figure is the I2C spec's; at 60 MHz that is a length of about 3. Credit: the I2C-bus
 specification's spike suppression and the STM32 digital noise filter (the idea, not their code).
-
-## Does the signed-driver lock leak its key through the chip's power (Jan 1 2027): a finding; a secret start does not close it, 121-sidekey.patch
-
-**Idea.** The signed-driver lock (`signed/`, ideas 58, 68, 69) believes a lesson only if it carries a signature made with the chip's key: a SPECK32/64 chained checksum, a CBC-MAC. A chained checksum keeps a forger out, but a chip that computes one draws a little more or less current as its state turns over, and a probe on the supply can measure that. Hence the question of a side channel: does the key show in the power?
-
-**How it was asked.** In simulation, with a first-order model of the switching — the Hamming weight of the cipher's state after each step (Kocher and others 1999; Brier, Clavier and Olivier 2004). No real chip was measured. On that model a correlation attack reads the first round key out of a few hundred modelled traces, because the attacker knows the first words of a lesson and so the cipher's input. `signed/test_leak.py` shows it on the same round keys the chip uses — the first round byte stands out over six random keys — with a control that can fail (a model built from unrelated numbers stays at the noise floor). So the lock is not constant-power.
-
-**A repair that does not work.** Starting the CBC-MAC from a secret value (an IV) instead of 0, 0 was tried, and does NOT close the leak: the first thing that happens to the start is an XOR with a word the attacker knows, exactly as AES whitens with its key in the first step, so the start leaks in the same way and can be learned first — after which it is the known start again. The secret start only makes the attack one step longer. `test_leak.py` states this as a third check (the start's own value leaks just as the key does). Masking would be the full repair.
-
-**What would bound it.** The practical defence is to limit how many traces an attacker can take. The lock already pauses about 0.1 s after a wrong signature; going deaf after a handful of refusals until the host loads the chip again — the host counting them — would hold the count to hundreds, about a minute's worth, instead of letting it run free.
-
-**Limits.** Simulation and a first-order model only: no real power was measured, no higher-order or template analysis, and nothing here bears on timing (that was idea 73) or on glitches. No chip change is made: this is a finding, with a defence to build if it is wanted.

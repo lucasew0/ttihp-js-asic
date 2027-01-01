@@ -13,9 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harmless partner paths again", run: "cores/fetch.sh && python -m pytest -q -rs harmless partner paths again" }
-          - { name: "cable teach crowd", run: "cores/fetch.sh && python -m pytest -q -rs cable teach crowd" }
-          - { name: "faults first8 unseen", run: "python -m mutate --seed 47 --limit 48 --layers first8,unseen --out /tmp/r.json; echo BEGIN; cat /tmp/r.json; echo; echo END" }
+          - { name: "faults proofs", run: "python -m mutate --seed 47 --limit 48 --layers proofs --out /tmp/r.json; echo BEGIN; cat /tmp/r.json; echo; echo END" }
+          - { name: "fetchahead and half", run: "python -m fetchahead && python -m half" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
@@ -26,5 +25,6 @@ jobs:
         run: |
           sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
           pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis pytest numpy
+          yowasp-yosys -V                       # the first call builds its cache, which takes a while
       - name: Run
         run: cd verify && ${{ matrix.run }}

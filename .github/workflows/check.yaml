@@ -1,0 +1,55 @@
+# Repeats on GitHub what takes long: the 640 protocols on the gates of the finished layout, and the planted faults
+name: check
+on:
+  push:
+    branches: [combined-undo-twins-margin-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  gates640:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: 52809931057
+          github-token: ${{ github.token }}
+          path: logs
+      - name: Install
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y verilator sigrok-cli
+          pip install -r test/requirements.txt z3-solver yowasp-yosys hypothesis pytest
+      - name: Four protocols at once on the gates
+        run: |
+          N=$(find "$PWD/logs" -path '*wokwi/final/nl/*.nl.v' | head -1); ls -la "$N"; sha256sum "$N"; verilator --version
+          cp "$N" /tmp/netlist.nl.v; rm -rf logs
+          time VERIFY_GATES=/tmp/netlist.nl.v python verify/four/run.py --once --save /tmp/gates.jsonl
+          echo BEGIN; cat /tmp/gates.jsonl; echo END
+  faults:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        layers: ["first8,unseen", "fuzz", "undo,lookup", "twin,feeder", "proofs", "long"]
+    name: faults ${{ matrix.layers }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
+          pip install -r test/requirements.txt z3-solver yowasp-yosys hypothesis pytest
+      - name: Plant faults
+        run: |
+          cd verify
+          python -m mutate --seed 47 --limit 48 --layers ${{ matrix.layers }} --out /tmp/r.json
+          echo BEGIN; cat /tmp/r.json; echo; echo END

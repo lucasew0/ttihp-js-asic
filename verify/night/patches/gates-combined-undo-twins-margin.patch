@@ -1,4 +1,4 @@
-From 5a0cfe9f656026272c5df8489b905d1ef9f38f31 Mon Sep 17 00:00:00 2001
+From f2ff5a83c7be97884d23f7a16231ddf4ebe60f55 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 18:20:37 +0000
 Subject: [PATCH] Random tests on the finished gates: a faster netlist, a
@@ -10,9 +10,9 @@ Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
  verify/fuzz/design.py   |  2 +
  verify/fuzz/harness.cpp |  5 ++-
  verify/fuzz/sram_fast.v |  3 ++
- verify/gates/netlist.py | 94 +++++++++++++++++++++++++++++++++++++++++
+ verify/gates/netlist.py | 96 +++++++++++++++++++++++++++++++++++++++++
  verify/gates/rounds.py  | 54 +++++++++++++++++++++++
- 5 files changed, 157 insertions(+), 1 deletion(-)
+ 5 files changed, 159 insertions(+), 1 deletion(-)
  create mode 100644 verify/gates/netlist.py
  create mode 100644 verify/gates/rounds.py
 
@@ -65,10 +65,10 @@ index 0bfdbe3..3ad7cab 100644
      if (A_REN) A_DOUT <= mem[A_ADDR];
 diff --git a/verify/gates/netlist.py b/verify/gates/netlist.py
 new file mode 100644
-index 0000000..c4cea95
+index 0000000..5b93d30
 --- /dev/null
 +++ b/verify/gates/netlist.py
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,96 @@
 +"""Make a finished-gates netlist run in Verilator, with a random state at power-up.
 +
 +    python -m gates.netlist NETLIST.v CELLS.v OUT_DIR
@@ -147,6 +147,8 @@ index 0000000..c4cea95
 +    text = re.sub(r"^ *sg13cmos5l_dfrbpq_\d (.*?;\n)", flop, text, flags=re.M | re.S)
 +    for cell, mine in (("dlhq", "gate_latch_storage"), ("dllrq", "gate_latch_low"), ("lgcp", "gate_clock")):
 +        text, count[mine] = re.subn(rf"^ *sg13cmos5l_{cell}_\d ", f" {mine} ", text, flags=re.M)
++    # Nor does a stray access before the reset reach the SRAM
++    text, count["sram"] = re.subn(r"\.A_MEN\((\w+)\)", r".A_MEN(\1 & gates_top.warm)", text)
 +    used = set(re.findall(r"^ *(sg13cmos5l_\w+) ", text, re.M))
 +    lib = open(cells).read()
 +    body = "`timescale 1ns/1ps\n"

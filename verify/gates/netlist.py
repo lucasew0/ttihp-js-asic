@@ -76,6 +76,8 @@ def convert(netlist, cells, out):
     text = re.sub(r"^ *sg13cmos5l_dfrbpq_\d (.*?;\n)", flop, text, flags=re.M | re.S)
     for cell, mine in (("dlhq", "gate_latch_storage"), ("dllrq", "gate_latch_low"), ("lgcp", "gate_clock")):
         text, count[mine] = re.subn(rf"^ *sg13cmos5l_{cell}_\d ", f" {mine} ", text, flags=re.M)
+    # Nor does a stray access before the reset reach the SRAM
+    text, count["sram"] = re.subn(r"\.A_MEN\((\w+)\)", r".A_MEN(\1 & gates_top.warm)", text)
     used = set(re.findall(r"^ *(sg13cmos5l_\w+) ", text, re.M))
     lib = open(cells).read()
     body = "`timescale 1ns/1ps\n"

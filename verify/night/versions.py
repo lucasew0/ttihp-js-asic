@@ -13,6 +13,9 @@ SUITES = {
     "flgt": ("flgt/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_learn", "test_guard", "test_slow_divider"]),
     # the second combined chip: undo, twins, checksums and lookups instead of the learner
     "undotwins": ("undotwins/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_guard", "test_slow_divider", "test_parts"]),
+    # the same with its restart faults repaired: 26efc2d, the team's pick among our chips since Dec 31
+    "margin": ("margin/test", OLD + ["test_stuffing", "test_half", "test_half_in", "test_guard", "test_slow_divider", "test_parts",
+                                     "test_nottoday"]),
 }
 if os.path.exists(os.path.join(ROOT, "suites.json")):       # more versions: {name: [directory of its tests, [modules]]}
     SUITES |= json.load(open(os.path.join(ROOT, "suites.json")))

@@ -52,7 +52,8 @@ KINDS |= {f"{c}-programs": ("fuzz -k test_calculations", 2, 800, 110) for c in N
 KINDS |= {f"{c}-restart": ("fuzz -k test_restart", 2, 400, 60) for c in NEW}
 # Every other batch is one of the longer tests, most of them on the newest chips
 ROUND = [k for other in [f"{c}-{k}" for k in (*SAME[1:], "programs", "restart") for c in CHIPS] + ["half-chip", *SAME[1:]] for k in (other, None)]
-often = [k for k in ("margin-parts", "flgt-chip", "chip", "twins-parts", "margin-chip", "flgt-parts", "twins-chip") if k in KINDS]
+often = [k for k in ("margin-parts", "chip", "margin-chip", "flgt-chip", "margin-parts", "twins-parts", "margin-chip", "flgt-parts",
+                     "margin-programs", "twins-chip") if k in KINDS]      # margin is the chip the team picked
 ROUND = [often[i // 2 % len(often)] if k is None else k for i, k in enumerate(ROUND) if k is None or k in KINDS]
 SLOTS = [tuple(ROUND), ("gates", "dirty"), ()]       # (): the other versions
 if not versions.LIST:

@@ -3234,3 +3234,43 @@ and one hand-written check for each of the other kinds, so that rc, w1c, wo and 
 **Limits.** Simulation, the golden Verilog. Reads and writes over the host port only; it does not prove a register right in every state, only that its access and reset are as the manual says. The descriptions in words (the "Meaning" column) are not checked here.
 
 `python -m pytest fields`, `python fields/parse.py`, `python fields/check.py`.
+
+### A lane that does not jump at a spike (Jan 1 2027) keep, 123-steady.patch, chip change
+
+**Idea.** Real buses are noisy. An I2C or SMBus front-end must ignore a spike of up to 50 ns on the
+line (the bus spec calls for it), and parts like the STM32 give every input a short digital noise
+filter. Our lanes took the synchronised pin straight, so a single-clock glitch on a wire was read as
+data. Idea 123 gives each lane an optional filter: the level the engine sees changes only after the
+pin has held the new level for a set number of clocks, so a shorter pulse is ignored.
+
+**How** (`verify/steady/`). A new per-engine register FILTER at +0x1A: bits 3:0 switch the filter on
+per lane, bits 6:4 give a length of 0 to 7. For a lane that is on, a small counter watches the raw
+synchronised input; the filtered value is adopted only once the input has differed for length+1
+clocks, so a pulse of up to `length` clocks never reaches the engine and a change that lasts longer
+arrives length+1 clocks late. A lane that is off tracks the pin exactly, so switching the filter on
+later is glitch-free and, with every lane off (the state after reset), the engine sees the pin just as
+before. The filtered value feeds everything that reads the lane: the edge and clock-recovery logic,
+`jmp pin`, `wait`, and the receivers.
+
+| what | result |
+|---|---|
+| a pulse of 1 to `length` clocks, over lengths 1-7 and both idle levels | never reaches the engine |
+| a change held longer than `length` | reaches the engine, length+1 clocks late |
+| a 400-clock random stream against the model | the same on every clock (the two sync flops aside) |
+
+**Checked.** The filtered input is brought out of a copy of the chip and watched clock by clock, then
+compared with `model.py`: equal everywhere. With the filter off the whole fuzz suite passes, and 50
+fresh made-up jobs on the combined chip give the same result as merged v0.1 (the chip's own name
+aside), so nothing changes for who does not use it. Control: with the filter off a one-clock pulse does
+reach the engine, so the suppression above is the filter's doing and not the bench's. 20 tests, a few
+seconds.
+
+**Cost.** About 2.05 % more logic (424,903 to 433,634 um2 in a rough Yosys mapping): four lanes on each
+of four engines, a held bit and a three-bit counter each. Off by default. No layout yet; it is a small,
+optional add, not put forward for the submission chip on its own.
+
+**Limits.** Simulation. The filter delays a filtered lane by length+1 clocks, so it is for slow noisy
+buses (I2C, SMBus, 1-Wire, an open-collector interrupt), not for a fast line where a clock matters; a
+receiver's own timing must allow for the delay. One length per engine, shared by its four lanes. The
+50 ns figure is the I2C spec's; at 60 MHz that is a length of about 3. Credit: the I2C-bus
+specification's spike suppression and the STM32 digital noise filter (the idea, not their code).

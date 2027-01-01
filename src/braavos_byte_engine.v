@@ -11,7 +11,7 @@
 `default_nettype none
 
 module braavos_byte_engine #(
-    parameter DEPTH = 3
+    parameter DEPTH = 4
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -34,7 +34,7 @@ module braavos_byte_engine #(
 );
   reg [8:0]  pc;            // address of q[0], the next instruction to run
   reg [15:0] q [0:DEPTH-1];
-  reg [1:0]  have;          // words in q
+  reg [2:0]  have;          // words in q
   reg        f1, f2;        // a fetch granted one, two clocks ago that is still wanted (reads take two clocks)
   reg        d1, d2;        // the same for a load or IN
   reg        data;          // the request on the bus is a load, store, IN or OUT, not a fetch
@@ -47,7 +47,7 @@ module braavos_byte_engine #(
   wire [15:0] ir = q[0];
 
   wire [8:0] pc1 = pc + 9'd1;
-  assign pc_o = (~fast & have != 2'd0) ? pc1 : pc;       // slow: counted on when the word arrives, as in v0.1
+  assign pc_o = (~fast & have != 3'd0) ? pc1 : pc;       // slow: counted on when the word arrives, as in v0.1
 
   wire [3:0] op  = ir[15:12];
   wire [2:0] rd  = ir[11:9];
@@ -111,7 +111,7 @@ module braavos_byte_engine #(
   wire       goes_on = on | ~fast;                 // slow: an instruction already asked for still runs after a stop
   wire       granted = bus_req & bus_gnt;
   wire       mem_op  = (op[3:2] == 2'b01);
-  wire       go      = goes_on & (have != 2'd0) & ~(bus_req & data) & ~loading & ~(op == 4'd11 && ((events & i8) == 8'd0 || !(fast | slept)));
+  wire       go      = goes_on & (have != 3'd0) & ~(bus_req & data) & ~loading & ~(op == 4'd11 && ((events & i8) == 8'd0 || !(fast | slept)));
   wire       jump    = go & ((op == 4'd8 && br_taken) || op == 4'd9 || op == 4'd10);
 
   // a write to a word that may have been fetched already
@@ -127,19 +127,19 @@ module braavos_byte_engine #(
                     op == 4'd9 ? ir[8:0] : vs[8:0];
 
   wire       fetched = granted & ~data;
-  wire [1:0] have_n  = flush ? 2'd0 : have + {1'b0, f2} - {1'b0, go};
-  wire [2:0] ahead   = flush ? 3'd0 : {1'b0, have_n} + {2'd0, f1} + {2'd0, fetched};   // words from pc_n on, had or coming
-  wire [1:0] slot    = have - {1'b0, go};                                  // where the arriving word goes
+  wire [2:0] have_n  = flush ? 3'd0 : have + {2'b0, f2} - {2'b0, go};
+  wire [2:0] ahead   = flush ? 3'd0 : have_n + {2'd0, f1} + {2'd0, fetched};   // words from pc_n on, had or coming
+  wire [2:0] slot    = have - {2'b0, go};                                  // where the arriving word goes
 
   wire _unused = &{bus_rvalid, 1'b0};       // reads take two clocks, always
 
   // slow: nothing in the queue, on its way or on the bus, so the last instruction is over and done with
-  wire       quiet   = (have == 2'd0) & ~f1 & ~f2 & ~loading & ~(bus_req & bus_gnt) & ~(bus_req & data);
+  wire       quiet   = (have == 3'd0) & ~f1 & ~f2 & ~loading & ~(bus_req & bus_gnt) & ~(bus_req & data);
 
   integer i;
   always @(posedge clk) begin
     if (rst) begin
-      pc <= 9'd0; have <= 2'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
+      pc <= 9'd0; have <= 3'd0; f1 <= 1'b0; f2 <= 1'b0; d1 <= 1'b0; d2 <= 1'b0; data <= 1'b0; loading <= 1'b0;
       fz <= 1'b0; fc <= 1'b0; fn <= 1'b0; ld_rd <= 3'd0;
       bus_req <= 1'b0; bus_we <= 1'b0; bus_addr <= 16'd0; bus_wdata <= 16'd0;
       halted <= 1'b0; slept <= 1'b0;
@@ -148,7 +148,7 @@ module braavos_byte_engine #(
     end else begin
       halted <= 1'b0;
 
-      slept <= (have != 2'd0) & (op == 4'd11) & ~go;
+      slept <= (have != 3'd0) & (op == 4'd11) & ~go;
 
       // queue
       pc   <= pc_n;
@@ -158,7 +158,7 @@ module braavos_byte_engine #(
       d1   <= granted & data & ~bus_we;
       d2   <= d1;
       for (i = 0; i < DEPTH; i = i + 1)
-        if (f2 && slot == i[1:0]) q[i] <= bus_rdata;
+        if (f2 && slot == i[2:0]) q[i] <= bus_rdata;
         else if (go && i < DEPTH - 1) q[i] <= q[(i + 1) % DEPTH];
 
       // bus: the program's own access first, then the next fetch

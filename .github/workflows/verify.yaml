@@ -1,0 +1,51 @@
+# Everything in verify/ on this trial, side by side
+name: verify
+on:
+  push:
+    branches: [combined-trials-queue-of-four]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "prove", run: "python -m prove" }
+          - { name: "fetchahead half late", run: "python -m fetchahead && python -m half && python -m pytest late -q" }
+          - { name: "isolate", run: "python -m isolate" }
+          - { name: "fuzz parts chip", run: "python -m pytest -q fuzz -k 'test_parts or test_chip or test_bit_engine'" }
+          - { name: "fuzz rest", run: "python -m pytest -q fuzz -k 'not test_parts and not test_chip and not test_bit_engine and not test_new_programs'" }
+          - { name: "fuzz new programs", run: "python -m pytest -q fuzz -k test_new_programs" }
+          - { name: "fuzz other seeds", run: "FUZZ_RANDOM=1 python -m pytest -q fuzz" }
+          - { name: "four", run: "python four/run.py && python four/run.py --fast" }
+          - { name: "heldout", run: "python heldout/table.py | tail -50 && python heldout/listen.py" }
+          - { name: "unseen undo", run: "python -m pytest -q unseen && python -m pytest -q undo" }
+          - { name: "lookup twin feeder", run: "python -m pytest -q lookup twin feeder" }
+          - { name: "links", run: "python undo/link.py --seeds 200 --first c1fb5f1_ | tail -12" }
+          - { name: "teach", run: "python -m pytest -q teach && python teach/study.py formats --count 320 --seed readme1" }
+          - { name: "crowd harmless", run: "python -m pytest -q crowd && python -m pytest -q harmless" }
+          - { name: "cable", run: "python -m pytest -q cable" }
+          - { name: "cores partner", run: "python -m pytest -q cores/test_cores.py cores/test_hostile.py && python -m pytest -q partner" }
+          - { name: "paths again", run: "python -m pytest -q paths && python -m pytest -q again" }
+          - { name: "demos", run: "cd ../demos && python all.py" }
+          - { name: "nottoday radio bet spec", run: "for d in nottoday radio bet spec; do ls $d; python -m pytest -q $d || [ $? = 5 ] || exit 1; done" }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
+          pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis pytest numpy
+          yowasp-yosys -V; verify/cores/fetch.sh
+      - name: Run
+        run: |
+          export VERIFY_SRC=$PWD/src; cd verify
+          ${{ matrix.run }}

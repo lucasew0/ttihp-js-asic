@@ -32,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "src")
 REGS = dict(z="fz", c="fc", n="fn", dest="ld_rd", req="bus_req", we="bus_we", addr="bus_addr", data="bus_wdata",
             halted="halted")
-DEPTH = 3
+DEPTH = 4
 
 
 def load(src):
@@ -271,7 +271,7 @@ BREAK = {
     "a word on its way survives a jump": (r"f2   <= f1 & ~flush", "f2   <= f1"),
     "an instruction runs a clock before the loaded value is there": (r"data\) & ~loading ", "data) & ~(loading & ~d2) "),
     "one address too few is watched for the host": (r"host_gap < DEPTH", "host_gap < DEPTH-1"),
-    "a WAITEV never counts as having stood there": (r"slept <= \(have != 2'd0\)", "slept <= (have != 2'd1)"),
+    "a WAITEV never counts as having stood there": (r"slept <= \(have != 3'd0\)", "slept <= (have != 3'd1)"),
     "a stop is overheard": (r"on      = run & ~halted", "on      = run | ~halted"),
 }
 

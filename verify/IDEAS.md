@@ -3160,7 +3160,7 @@ on 64 examples, and with three from the registers and numbers at hand. The resul
 |---|---|
 | looked at, one of each kind | 83, 23,969 words |
 | with at least one shorter way | 81 |
-| instructions less | 405 (1.7 %) |
+| instructions less (with `--code-is-not-data`) | 405 (1.7 %) |
 | most in one program | 13 of 343 |
 
 **So by hand we were within 1.7 % of what this search can see**, mostly habits: `ldi r2, 16; add r2, r1` is `addi r2, r1, 16`. But some ways nobody here would have written:
@@ -3172,10 +3172,12 @@ on 64 examples, and with three from the registers and numbers at hand. The resul
 | `mov r6, r1; shri r6, 8; andi r6, 1; cmpi r6, 0` | `lui r7, 1; and r1, r7` | r7 had a low byte of 0, and nobody needs r1 any more |
 | `mov r1, r7; xor r1, r6; and r1, r2` | `xor r6, r7; and r2, r6` | the USB device of 117, our tightest program: one word of 436 |
 
-**Checked.** Random programs run in the golden model before and after, every access in the same order with the same numbers. `-p shorter.along` puts the shorter ways into every program that a bench loads, with a `nop` for each instruction saved, so that nothing moves and no clock changes: 326 tests of 17 benches are right that way, 333 instructions less in 94 programs, a real Linux kernel as the other end among them. Controls: a way that is wrong for one value in 65,536 passes examples and is refused by the solver; if more is needed behind,
+**Checked.** Random programs run in the golden model before and after, every access in the same order with the same numbers. `-p shorter.along` puts the shorter ways into every program that a bench loads, with a `nop` for each instruction saved, so that nothing moves and no clock changes: 326 tests of 17 benches are right that way, 333 instructions less in 94 programs (the benches run under `--code-is-not-data`), a real Linux kernel as the other end among them. Controls: a way that is wrong for one value in 65,536 passes examples and is refused by the solver; if more is needed behind,
 or less is known before, nothing gets shorter.
 
 **A bug, found by a review and repaired (`119b`, use only with it).** The store of proved answers was keyed on the values of only the registers the OLD instructions touch. A shorter way can read ANOTHER register, so an answer proved where (say) r6 held 0x180 could be reused where r6 held something else. On 219 real programs 49 of about 1,250 uses were wrong this way. The key now holds every register, so each answer is proved for its own place: 0 of 31,175 runs then differ. A test that fails before the fix and passes after guards it. A plain run from a program's start reaches these places almost never, so the check starts right before the place with registers drawn from the analysis of idea 100.
+
+**A second gap, repaired (`119c`).** A program may read its own instructions as data with an `ld` from code, so shortening an instruction could change what a later `ld` reads: in `ldi r1, 0xAB; ld r2, [r0+0]` the first word is of no use and would become a `nop`, but the `ld` reads it. The tool now leaves any word an `ld` may read unchanged (the memory repeats every 512 words, so every copy is covered). Most programs have an `ld` whose address the analysis cannot pin down, and then nothing there is changed; with `--code-is-not-data` the author promises such reads never meet an instruction, and known addresses are still checked (`kin/`, which hands on and adds up its own code, must not promise it). The 405 and 333 above are with that promise; without it the tool changes far less. 7 more tests, one failing before the fix.
 
 **Limits.** Only instructions that calculate, in a row, without a jump into them: loads, ports and branches stay where they are. Three-instruction answers are not searched completely. It says nothing about a better plan for the whole program. Programs where pauses matter must be tested again when words really go; we have not rewritten any, the contest's firmware is unchanged.
 

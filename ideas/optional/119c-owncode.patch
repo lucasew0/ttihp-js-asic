@@ -1,0 +1,137 @@
+From b68586231c5ecf8ab5deb5586d9b673ee528caa5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 04:44:51 +0000
+Subject: [PATCH] idea 119c: the shortener leaves a word an LD may read
+ unchanged
+
+A review found a second gap: a program can read its own instructions as data (an LD from
+code), so shortening one could change what a later LD reads. read_as_data() finds every word an
+LD may read (the memory repeats every 512 words) and those windows are not shortened. An opt-in
+--code-is-not-data lets the author promise such reads never meet an instruction (kin/ hands on
+its own code, so it may not). Credit: the review and its 7 tests.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgaJpR3nYZ9JYReib1E
+---
+ verify/shorter/along.py        |  2 +-
+ verify/shorter/shorter.py      | 42 +++++++++++++++++++++++++++-------
+ verify/shorter/test_shorter.py | 17 ++++++++++++++
+ 3 files changed, 52 insertions(+), 9 deletions(-)
+
+diff --git a/verify/shorter/along.py b/verify/shorter/along.py
+index 082daeb..eecc6ee 100644
+--- a/verify/shorter/along.py
++++ b/verify/shorter/along.py
+@@ -18,7 +18,7 @@ def assemble(text, origin=0, consts=None):
+     key = tuple(words), origin, tuple(sorted(labels.items()))
+     if key not in seen:
+         try:
+-            seen[key] = shorten(words, origin, lambda w: of_text(text, w, origin), search)
++            seen[key] = shorten(words, origin, lambda w: of_text(text, w, origin), search, promise=True)          # the benches themselves show whether it is kept
+         except KeyError:                                # a text that is only a piece of a program
+             seen[key] = [], words
+     return list(seen[key][1]), labels
+diff --git a/verify/shorter/shorter.py b/verify/shorter/shorter.py
+index 2c05e02..1a5594c 100644
+--- a/verify/shorter/shorter.py
++++ b/verify/shorter/shorter.py
+@@ -1,4 +1,7 @@
+-"""python shorter/shorter.py FILE.json...: is there a shorter way to do the same?
++"""python shorter/shorter.py [--code-is-not-data] FILE.json...: is there a shorter way to do the same?
++
++A word that the program may read as data stays as it is. Most programs read their memory at places that the analysis can't tell, and then nothing is changed; with --code-is-not-data the
++author promises that these reads never meet an instruction (kin/, which hands on and adds up its own code, may not say so).
+ 
+ Takes every one to four instructions of a byte-engine program that only calculate, tries ALL ways to do it with fewer (nothing, one, two; three only from the registers and numbers at hand), and
+ proves the ones that are right for examples with a solver, for every value that the registers can have there. Massalin's superoptimizer (1987) did this for the 68000; `needless/` says which
+@@ -175,12 +178,34 @@ class Search:
+         return self.known[self.key(*w)]
+ 
+ 
+-def shorten(words, origin, flow_of, search, longest=4):
+-    """([(address, old, new)], the program with the new instructions and a `nop` for every one that it saves: as long as before, and as slow)"""
++def read_as_data(flow, promise=False):
++    """The words of the program that one of its own LDs may read: they must stay as they are, or the program sees that they are others. The memory answers to 0x0000 to 0x3FFF and repeats
++    every 512 words. Where the analysis can't tell the address, every word counts that it can't rule out, unless somebody promises that such an LD never reads code"""
++    own = set()
++    for a, (r, *_) in flow.before.items():
++        w = flow.word(a)
++        if a in flow.data or w >> 12 != 4:
++            continue
++        v, k = r[w >> 6 & 7], (w & 63) - 2 * (w & 32)
++        if promise and isinstance(v, Bits):
++            continue
++        for x in range(flow.origin, flow.end):
++            for y in range(x % 512, 0x4000, 512):
++                y = y - k & M
++                if y & ~v.may == 0 and y & v.ones == v.ones if isinstance(v, Bits) else y in v:
++                    own.add(x)
++                    break
++    return own
++
++
++def shorten(words, origin, flow_of, search, longest=4, promise=False):
++    """([(address, old, new)], the program with the new instructions and a `nop` for every one that it saves: as long as before, and as slow). `promise`: no LD whose
++    address the analysis can't tell reads an instruction"""
+     words, done = list(words), []
++    own = read_as_data(flow_of(words), promise)
+     while True:
+         flow = flow_of(words)
+-        some = list(windows(flow, longest))
++        some = [w for w in windows(flow, longest) if own.isdisjoint(range(w[0], w[0] + len(w[1]) + bool(w[4])))]
+         search.ask([w[1:] for w in some])
+         better = [(len(way) - len(found[0]), a, way, *found) for a, way, *rest in some for found in [search[(way, *rest)]] if found]
+         if not better:
+@@ -195,9 +220,9 @@ def shorten(words, origin, flow_of, search, longest=4):
+         done.append((a, way, tuple(new)))
+ 
+ 
+-def of_file(path, search):
++def of_file(path, search, promise=False):
+     p = json.load(open(path))
+-    return p, *shorten(p["words"], p["origin"], lambda words: of_text(p["text"], words, p["origin"]), search)
++    return p, *shorten(p["words"], p["origin"], lambda words: of_text(p["text"], words, p["origin"]), search, promise=promise)
+ 
+ 
+ def show(w):
+@@ -215,9 +240,10 @@ def show(w):
+ 
+ if __name__ == "__main__":
+     search, total = Search(os.environ.get("MEMORY")), [0, 0, 0]
+-    for path in sys.argv[1:]:
++    promise = "--code-is-not-data" in sys.argv
++    for path in [x for x in sys.argv[1:] if x[:2] != "--"]:
+         try:
+-            p, done, _ = of_file(path, search)
++            p, done, _ = of_file(path, search, promise)
+         except KeyError:                        # a text that is only a piece of a program
+             continue
+         saved = sum(len(old) - len(new) for _, old, new in done)
+diff --git a/verify/shorter/test_shorter.py b/verify/shorter/test_shorter.py
+index 21892ad..a256552 100644
+--- a/verify/shorter/test_shorter.py
++++ b/verify/shorter/test_shorter.py
+@@ -92,3 +92,20 @@ def test_an_answer_is_good_only_where_the_same_is_known():
+     for w in some:
+         search.ask([w])
+     assert search[some[0]][0] == [0x1788] and search[some[1]] is None and search[some[2]] is None
++
++
++SELF = "ldi r1, 0xAB\n{}ld r2, [{}]\nout r2, 0x0C\nhalt\n{}"
++
++
++@pytest.mark.parametrize("text, kept", [
++    (SELF.format("", "r0+0", ""), True),
++    (SELF.format("", "r0+4", ".word 0x22AB"), False),                                                    # the same number, but not in the program
++    (SELF.format("ldi r3, 0\nlui r3, 2\n", "r3+0", ""), True),                                           # the memory repeats every 512 words
++    (SELF.format("ldi r3, 1\nlui r3, 0x3E\n", "r3-1", ""), True),
++    (SELF.format("ldi r3, 0\nlui r3, 0x42\n", "r3+0", ""), False),                                       # no memory there
++    (SELF.format("in r3, 0x0D\n", "r3+0", ""), True),                                                    # anywhere
++    (SELF.format("in r3, 0x0D\nandi r3, 0x0F\n", "r3+16", ""), False)])                                  # behind the program for sure
++def test_a_word_that_the_program_reads_as_data_stays(text, kept):
++    """codex/0068: the first instruction is of no use, but the program looks at it"""
++    words = assemble(text)[0]
++    assert (shorten(words, 0, lambda w: of_text(text, w), search)[1][0] == words[0]) == kept
+-- 
+2.43.0
+

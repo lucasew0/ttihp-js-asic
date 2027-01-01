@@ -92,3 +92,20 @@ def test_an_answer_is_good_only_where_the_same_is_known():
     for w in some:
         search.ask([w])
     assert search[some[0]][0] == [0x1788] and search[some[1]] is None and search[some[2]] is None
+
+
+SELF = "ldi r1, 0xAB\n{}ld r2, [{}]\nout r2, 0x0C\nhalt\n{}"
+
+
+@pytest.mark.parametrize("text, kept", [
+    (SELF.format("", "r0+0", ""), True),
+    (SELF.format("", "r0+4", ".word 0x22AB"), False),                                                    # the same number, but not in the program
+    (SELF.format("ldi r3, 0\nlui r3, 2\n", "r3+0", ""), True),                                           # the memory repeats every 512 words
+    (SELF.format("ldi r3, 1\nlui r3, 0x3E\n", "r3-1", ""), True),
+    (SELF.format("ldi r3, 0\nlui r3, 0x42\n", "r3+0", ""), False),                                       # no memory there
+    (SELF.format("in r3, 0x0D\n", "r3+0", ""), True),                                                    # anywhere
+    (SELF.format("in r3, 0x0D\nandi r3, 0x0F\n", "r3+16", ""), False)])                                  # behind the program for sure
+def test_a_word_that_the_program_reads_as_data_stays(text, kept):
+    """codex/0068: the first instruction is of no use, but the program looks at it"""
+    words = assemble(text)[0]
+    assert (shorten(words, 0, lambda w: of_text(text, w), search)[1][0] == words[0]) == kept

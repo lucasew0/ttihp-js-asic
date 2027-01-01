@@ -18,7 +18,7 @@ def assemble(text, origin=0, consts=None):
     key = tuple(words), origin, tuple(sorted(labels.items()))
     if key not in seen:
         try:
-            seen[key] = shorten(words, origin, lambda w: of_text(text, w, origin), search)
+            seen[key] = shorten(words, origin, lambda w: of_text(text, w, origin), search, promise=True)          # the benches themselves show whether it is kept
         except KeyError:                                # a text that is only a piece of a program
             seen[key] = [], words
     return list(seen[key][1]), labels

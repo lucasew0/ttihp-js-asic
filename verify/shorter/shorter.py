@@ -1,4 +1,7 @@
-"""python shorter/shorter.py FILE.json...: is there a shorter way to do the same?
+"""python shorter/shorter.py [--code-is-not-data] FILE.json...: is there a shorter way to do the same?
+
+A word that the program may read as data stays as it is. Most programs read their memory at places that the analysis can't tell, and then nothing is changed; with --code-is-not-data the
+author promises that these reads never meet an instruction (kin/, which hands on and adds up its own code, may not say so).
 
 Takes every one to four instructions of a byte-engine program that only calculate, tries ALL ways to do it with fewer (nothing, one, two; three only from the registers and numbers at hand), and
 proves the ones that are right for examples with a solver, for every value that the registers can have there. Massalin's superoptimizer (1987) did this for the 68000; `needless/` says which
@@ -175,12 +178,34 @@ class Search:
         return self.known[self.key(*w)]
 
 
-def shorten(words, origin, flow_of, search, longest=4):
-    """([(address, old, new)], the program with the new instructions and a `nop` for every one that it saves: as long as before, and as slow)"""
+def read_as_data(flow, promise=False):
+    """The words of the program that one of its own LDs may read: they must stay as they are, or the program sees that they are others. The memory answers to 0x0000 to 0x3FFF and repeats
+    every 512 words. Where the analysis can't tell the address, every word counts that it can't rule out, unless somebody promises that such an LD never reads code"""
+    own = set()
+    for a, (r, *_) in flow.before.items():
+        w = flow.word(a)
+        if a in flow.data or w >> 12 != 4:
+            continue
+        v, k = r[w >> 6 & 7], (w & 63) - 2 * (w & 32)
+        if promise and isinstance(v, Bits):
+            continue
+        for x in range(flow.origin, flow.end):
+            for y in range(x % 512, 0x4000, 512):
+                y = y - k & M
+                if y & ~v.may == 0 and y & v.ones == v.ones if isinstance(v, Bits) else y in v:
+                    own.add(x)
+                    break
+    return own
+
+
+def shorten(words, origin, flow_of, search, longest=4, promise=False):
+    """([(address, old, new)], the program with the new instructions and a `nop` for every one that it saves: as long as before, and as slow). `promise`: no LD whose
+    address the analysis can't tell reads an instruction"""
     words, done = list(words), []
+    own = read_as_data(flow_of(words), promise)
     while True:
         flow = flow_of(words)
-        some = list(windows(flow, longest))
+        some = [w for w in windows(flow, longest) if own.isdisjoint(range(w[0], w[0] + len(w[1]) + bool(w[4])))]
         search.ask([w[1:] for w in some])
         better = [(len(way) - len(found[0]), a, way, *found) for a, way, *rest in some for found in [search[(way, *rest)]] if found]
         if not better:
@@ -195,9 +220,9 @@ def shorten(words, origin, flow_of, search, longest=4):
         done.append((a, way, tuple(new)))
 
 
-def of_file(path, search):
+def of_file(path, search, promise=False):
     p = json.load(open(path))
-    return p, *shorten(p["words"], p["origin"], lambda words: of_text(p["text"], words, p["origin"]), search)
+    return p, *shorten(p["words"], p["origin"], lambda words: of_text(p["text"], words, p["origin"]), search, promise=promise)
 
 
 def show(w):
@@ -215,9 +240,10 @@ def show(w):
 
 if __name__ == "__main__":
     search, total = Search(os.environ.get("MEMORY")), [0, 0, 0]
-    for path in sys.argv[1:]:
+    promise = "--code-is-not-data" in sys.argv
+    for path in [x for x in sys.argv[1:] if x[:2] != "--"]:
         try:
-            p, done, _ = of_file(path, search)
+            p, done, _ = of_file(path, search, promise)
         except KeyError:                        # a text that is only a piece of a program
             continue
         saved = sum(len(old) - len(new) for _, old, new in done)

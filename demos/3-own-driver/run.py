@@ -27,7 +27,7 @@ KINDS = dict(async_="start and stop bit", nrz="a start bit, then levels", manch=
 
 def words(p):
     way = dict(rx="the device talks", tx="the device listens", both="the device asks and the chip answers")[p.dir]
-    return f"{KINDS.get(p.family, KINDS['async_'])}, {p.width} bits a word, {p.count} word{"s" * (p.count > 1)} a message, pulses from {p.pulse:.0f} ns, at rest {'high' if p.idle else 'low'}, {way}"
+    return f"{KINDS.get(p.family, KINDS['async_'])}, {p.width} bits a word, {p.count} word{'s' * (p.count > 1)} a message, pulses from {p.pulse:.0f} ns, at rest {'high' if p.idle else 'low'}, {way}"
 
 
 def one(job):

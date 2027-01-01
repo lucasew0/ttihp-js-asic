@@ -1,0 +1,142 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index b228e3b..5268c25 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -39,7 +39,7 @@ it was never designed for.
+ 
+ The 19 protocol pins are reached through a crossbar: each bit-engine has 4 logical lanes.
+ Every lane picks any input source (any uio, any ui[4:0], or the internal loopback of any
+-uo[5:0]), and every output pin picks which engine/lane drives it. Loopback lets one chip run
++uo[5:0], or whether a checksum is right, section 5), and every output pin picks which engine/lane drives it. Loopback lets one chip run
+ controller and target of a protocol against each other with no external wiring.
+ 
+ External Pmod: series resistors only for push-pull lines; pull-ups (and 3.3 V tolerant
+@@ -156,6 +156,9 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+   8 clocks per byte) and read or seed the value. As an LFSR it serves PRBS and scramblers.
+   Two OUTs in a row are only 6 clocks apart, too soon for two bytes: the value is then wrong and nothing says so.
+   Any 1 instruction between them is enough.
++  With a width of up to 16 the high half of INIT is not used for a start value. Write into it what the unit holds after a message
++  with a right sum. Lane inputs 14 (CRC0) and 15 (CRC1) are high while it holds that, 3 clocks after the clock that sampled a bit.
++  So an engine can answer, or stay silent, without the byte-engine.
+   The second can also search for a flipped bit, one place per clock (`verify/mend`).
+ - Mailbox: host-to-byte-engine and byte-engine-to-host FIFOs (4 x 16 b) plus host IRQ.
+ 
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..2c1ba74 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -39,7 +39,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 7:4 | LANE1 | rw | same |
+ |  |  |  | 11:8 | LANE2 | rw | same |
+ |  |  |  | 15:12 | LANE3 | rw | same |
+-| 0x08 | LANEIN0 | 0x0 | 4:0 | LANE0 | rw | input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4] |
++| 0x08 | LANEIN0 | 0x0 | 4:0 | LANE0 | rw | input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 14 / 15 the sum in CRC0 / CRC1 is right, 16-20 ui[0-4] |
+ |  |  |  | 12:8 | LANE1 | rw | same for lane 1 |
+ | 0x09 | LANEIN1 | 0x0 | 4:0 | LANE2 | rw | same for lane 2 |
+ |  |  |  | 12:8 | LANE3 | rw | same for lane 3 |
+@@ -112,7 +112,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 11 | SEARCH_ON | rw | only in the second unit, reads 0 in the first: address 7 is SEARCH instead of FEED |
+ |  |  |  | 15 | BUSY | ro | a fed byte is still going in |
+ | 0x01 (+1 each, 2) | POLY | 0x0 | 15:0 | BITS | rw | low half, high half |
+-| 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT |
++| 0x03 (+1 each, 2) | INIT | 0x0 | 15:0 | BITS | rw | low half, high half; loaded by CRCINIT. With a width of up to 16 the high half is the right sum: inputs 14 and 15 of the lanes are high while VALUE equals it |
+ | 0x05 (+1 each, 2) | VALUE | 0x0 | 15:0 | BITS | rw | low half, high half |
+ | 0x07 | FEED |  | 7:0 | BYTE | wo | take in one byte, a bit per clock. With SEARCH_ON, bits 13:0 instead say how many places to search: VALUE steps with zeros, a place per clock, until it equals INIT; reads what is left, and bit 15 while it searches |
+ 
+diff --git a/src/braavos_crc.v b/src/braavos_crc.v
+index b564b3f..45e0e11 100644
+--- a/src/braavos_crc.v
++++ b/src/braavos_crc.v
+@@ -10,6 +10,8 @@
+  *   +7 SEARCH [13:0] how many places. Steps VALUE with zeros, one place per clock, until it equals INIT. Put into INIT what
+  *      damage did to the checksum and into VALUE what a flip of the last bit does: the count that is left is then the place
+  *      of the flipped bit, from 1 for the first. 0: nowhere. Bit 15 reads 1 while it searches.
++ * match, an input that every engine can choose (14 for CRC0, 15 for CRC1): with a width of up to 16, VALUE equals INIT hi,
++ *      which such a sum doesn't use. Engines see a bit in it three clocks after the clock that sampled the bit.
+  */
+ `default_nettype none
+ 
+@@ -21,7 +23,8 @@ module braavos_crc #(parameter SEARCH = 1) (
+     input  wire [15:0] csr_wdata,
+     output reg  [15:0] csr_rdata,
+ 
+-    input  wire [3:0]  tx_v, tx_bit, rx_v, rx_bit, init_tx, init_rx
++    input  wire [3:0]  tx_v, tx_bit, rx_v, rx_bit, init_tx, init_rx,
++    output reg         match
+ );
+   reg [11:0] cfg;
+   reg [13:0] left;
+@@ -100,6 +103,8 @@ module braavos_crc #(parameter SEARCH = 1) (
+     end
+   end
+ 
++  always @(posedge clk) match <= ~rst & ~wm1[4] & (crc[15:0] == init[31:16]);
++
+   always @* begin
+     case (csr_addr)
+       3'd0: csr_rdata = {(feed_cnt != 4'd0), 3'd0, cfg};
+diff --git a/src/project.v b/src/project.v
+index 75a5069..527b4bd 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -165,7 +165,8 @@ module tt_um_lucasew0_braavos (
+ 
+   // Input sources for the lane crossbar
+   wire [5:0]  uo_proto;
+-  wire [31:0] src_vec = {11'd0, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
++  wire        sum0, sum1;     // the checksum is the one that it should be
++  wire [31:0] src_vec = {11'd0, ui_s2[4:0], sum1, sum0, uo_proto, uio_s2};
+ 
+   genvar ge;
+   generate
+@@ -216,11 +217,11 @@ module tt_um_lucasew0_braavos (
+   braavos_crc #(.SEARCH(0)) u_crc0 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10010)),
+                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc0_rdata),
+                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
+-                      .init_tx(ini_tx), .init_rx(ini_rx));
++                      .init_tx(ini_tx), .init_rx(ini_rx), .match(sum0));
+   braavos_crc u_crc1 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10100)),
+                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc1_rdata),
+                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
+-                      .init_tx(ini_tx), .init_rx(ini_rx));
++                      .init_tx(ini_tx), .init_rx(ini_rx), .match(sum1));
+ 
+   // ------------------------------------------------------------------
+   // Mailbox: host <-> byte-engine
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..d4c333f 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -27,8 +27,9 @@ def uio(i): return i
+ def uo(i): return 8 + i
+ def ui(i): return 16 + i          # input sources only
+ 
+-# Lane input sources: uio 0-7, uo loopback 8-13, ui 16-20
++# Lane input sources: uio 0-7, uo loopback 8-13, ui 16-20; 14 and 15 are high while CRC0 / CRC1 hold what their INIT hi says
+ LOOP_UO = uo
++SUM0, SUM1 = 14, 15
+ 
+ 
+ def eng(e, off):
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..af06ed4 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -82,7 +82,7 @@ fields = [["LANE0", 3, 0, "rw", "bit 0 open drain, bit 1 invert output, bit 2 in
+ name = "LANEIN0"
+ at = 0x08
+ reset = 0
+-fields = [["LANE0", 4, 0, "rw", "input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4]"], ["LANE1", 12, 8, "rw", "same for lane 1"]]
++fields = [["LANE0", 4, 0, "rw", "input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 14 / 15 the sum in CRC0 / CRC1 is right, 16-20 ui[0-4]"], ["LANE1", 12, 8, "rw", "same for lane 1"]]
+ 
+ [[blocks.engine.regs]]
+ name = "LANEIN1"
+@@ -240,7 +240,7 @@ at = 0x03
+ count = 2
+ stride = 1
+ reset = 0
+-fields = [["BITS", 15, 0, "rw", "low half, high half; loaded by CRCINIT"]]
++fields = [["BITS", 15, 0, "rw", "low half, high half; loaded by CRCINIT. With a width of up to 16 the high half is the right sum: inputs 14 and 15 of the lanes are high while VALUE equals it"]]
+ 
+ [[blocks.crc.regs]]
+ name = "VALUE"

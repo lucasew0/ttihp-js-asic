@@ -3073,3 +3073,39 @@ it may be taken all the same; its text is right. A disturbance just before a pac
 program store is full. A device needs 1.5 kΩ from D+ to 3.3 V, and something that can stand 12 Mbit/s on the board.
 
 `python -m pytest full` (3 min; with `linux/fetch.sh` also the kernel), `python full/kernel.py`, `python full/full.py`.
+
+### The checksum as a pin (Dec 31 2026) keep, 118-sum.patch, CHIP CHANGE
+
+**Idea.** Idea 117 showed where our chip is slow: an answer that may only come if the checksum was right. The bit-engines are quick but know nothing of the sum, the byte-engine knows it but takes its time. So let an engine see it, as one more wire that a lane can choose. Serial chips have had a "checksum right" bit since Zilog's SCC
+in the 1980s, for their processor to read. Here it goes to a program that is standing at the pins.
+
+**Change.** Lane inputs 14 and 15 were free. 14 is high while CRC0 holds the value that it holds after every message with a right sum, 15 the same for CRC1. That value goes into the high half of INIT, which sums of up to 16 bits don't use, so no register is added but one bit a unit. An engine sees it three clocks after the clock that sampled a bit.
+
+| Made-up protocols, a checksum of 5 to 16 bits each (`sum/reply.py`), 40 of them, 320 right messages and 160 damaged | the answer comes | engines busy with it |
+|---|---|---|
+| usual: the receiver calls the byte-engine, which compares the sum and rings back | 37 clocks after the message, 617 ns | receiver, byte-engine |
+| **with the pin** | **6 clocks, 100 ns** | receiver alone |
+
+No damaged message was answered, no right one missed, either way. The byte-engine can do something else meanwhile, 37 clocks only hold when it has nothing else to do.
+
+**The full-speed USB device of 117 with it** (`sum/usbsum.py`):
+
+| | 117 | with the pin |
+|---|---|---|
+| a damaged data packet | the answer begins and breaks off after 9 to 12 bits | silence, as the standard says |
+| one wrong bit that got through (a stuffed bit at the end) | in some packets | none |
+| answers after | 4.8 to 6.4 bit times | 4.8 to 6.2 (6.5 allowed): room for the pads of a real board |
+| words of program | 436, none left | 415, 21 left |
+
+The sender looks three clocks after both lines went low. If a stuffed bit was the last one, the receiver takes one bit more two clocks later, and the sum is wrong again: too late to matter. All tests of 117 that make sense here pass, the unchanged Linux kernel too, and 150 more random conversations with all kinds of trouble (39,430 answers).
+
+**Also good for** an address of 16 bits, or any pattern: with the polynomial 1 the unit simply holds the bits, and the engine itself knows whether it is meant (the reflex table compares 8).
+
+**Proved** (`sum/proofs.py`), in every state of the chip: as long as no lane chooses 14 or 15, every register and every wire between the blocks is what it is without the patch.
+The chip's own 78 tests: 78 of 78 pass. 50 fresh made-up jobs, merged v0.1 against the same chip with the patch: 33 right on both, the same verdict and the same reason in all 50.
+
+**Costs** 0.47 % more logic (426,900 against 424,903 µm²). Rough layout, slow corner: 675,019 µm² against 670,524 (+0.67 %), 3.41 ns to spare instead of 3.72.
+
+**Limits.** Simulation. Up to 16 bits: Ethernet's and FlexRay's sums are longer. The pin is also high by accident now and then in the middle of a message (one bit in 65,536 with 16 bits), so a program must look at the end only. IN tokens with a wrong sum still get a broken answer in the USB device: their five bits are compared by the byte-engine.
+
+`python -m pytest sum` (2 min), `python sum/reply.py` (10 s), `python sum/proofs.py` (10 s), `python sum/usbsum.py`.

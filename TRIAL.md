@@ -9,3 +9,6 @@ The repaired second combined chip (branch `combined-undo-twins-margin`) with two
 The golden model in `verify/model` has both, so the proofs and the random programs cover them together. `verify/trial` holds the patches as they were made, one by one;
 the proofs of each part use them to compare with the chip before it. Nothing is built for the project's page here.
 `.github/workflows/verify.yaml` runs the tests, `trials.yaml` lays the chip out up to the last step before the final wiring, with four settings.
+
+**This branch** also lets the synthesis use clock gates (`SYNTH_CLOCKGATE_*` in `src/config.json`) and builds the whole layout (`gds.yaml`). The Verilog is the same as on
+`combined-trials-swift-sum`. Of the settings tried before the final wiring, this one had the most time to spare inside the chip and at the hold checks.

@@ -1,29 +1,32 @@
 """Proof: the byte-engine always GOES ON -- it never silently stalls.
 
 The block-level proofs in prove/ show what each instruction *does* (one clock from any state
-agrees with model.byte_engine). They say nothing about *progress*: that a running engine keeps
-retiring instructions instead of sitting forever in a transient state. A silent stall -- the engine
-RUN but stuck, PC frozen, with nothing it is legitimately waiting for -- passes every functional
-proof. (Exactly the kind of fault that has only ever been caught by fuzzing, not by a proof.)
+agrees with model.byte_engine). Because the model tracks the phase, the full equivalence proof
+(`python -m prove --only byte`) already refutes a wrong next-phase, including the stalls planted in
+the controls here. What no proof states is *progress* as a property in its own right: that a running
+engine keeps retiring instructions instead of sitting forever in a transient state, and within how
+many clocks -- independent of trusting the model itself to go on. That is the gap this fills, and
+progress is exactly what only fuzzing (undo, feeder) had ever reached, never a proof.
 
-This closes that gap with one-step liveness lemmas on the RTL block alone. The byte-engine is the
-six-state machine S_FETCH(0) S_FWAIT(1) S_EXEC(2) S_MEM(3) S_MWAIT(4) S_WAITEV(5). The only states
-that may legitimately persist are:
+The byte-engine is the six-state machine S_FETCH(0) S_FWAIT(1) S_EXEC(2) S_MEM(3) S_MWAIT(4)
+S_WAITEV(5). The only states that may legitimately persist are:
   * a HALTED fetch (op HALT set hlt; the engine is meant to be stopped),
   * a fetch/fwait/mem/mwait blocked on a bus that has not answered yet (bounded by the arbiter --
     its responsibility, not the engine's), and
   * S_WAITEV with its awaited event absent ((events & i8) == 0) -- an intended wait.
-In every OTHER situation the engine must move within one clock. The lemmas below prove each edge;
-`no_silent_stall` proves the whole thing in one shot: given a responsive bus and no legitimate
-event-wait, a running, non-halted engine always advances (state changes, PC advances, or it raises
-a fresh bus request) in a single clock. By the same argument prove/engine.py uses -- one clock from
-an arbitrary state covers all time -- this holds for any number of clocks: the engine can only ever
-be at rest in one of the three intended ways above, never in a silent stall.
+The one-step lemmas below prove each edge. `no_silent_stall` puts them together, but only under a
+*responsive bus*: given a grant and a read answer every clock and no legitimate event-wait, a
+running, non-halted engine advances (state changes, PC advances, or it raises a fresh bus request)
+in one clock. That hypothesis is generous -- handed an answer every clock, a fault that waits for a
+read it never asked for looks alive. So it is a sanity net, not the whole story. within.py closes
+the engine with the *real* arbiter of project.v (the host wins the bus; a read answer comes two
+clocks after a grant and only then) and proves the true statement: a running engine retires an
+instruction at least every BOUND clocks, and that bound is tight. Start there for the real guarantee.
 
 Proved on the base chip (src/). The controls in test_onward.py plant a frozen S_EXEC and a broken
 S_WAITEV wake; each must make the matching lemma FAIL, so the proof is known to bite. On the clock
--gated variant (idea 107 `asleep`) the same `no_silent_stall` would catch a gate that suppresses a
-wake -- the documented `slept` liveness concern -- without any change to these lemmas.
+-gated variant (idea 107 `asleep`) the same lemmas (and within.py) hold, and each of the six lines
+of the gate's `live` condition, left out, is caught -- the documented `slept` liveness concern.
 """
 
 import os

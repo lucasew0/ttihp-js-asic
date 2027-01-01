@@ -145,8 +145,7 @@ class Search:
 
     @staticmethod
     def key(way, before, need, have=0):
-        read = {k for w in way for k in ((w >> 9 & 7), (w >> 6 & 7 if w >> 12 < 2 else 0))}
-        what = [repr(tidy(v)) if isinstance(v, Bits) else sorted(v) for k, v in enumerate(before[0]) if k in read]
+        what = [repr(tidy(v)) if isinstance(v, Bits) else sorted(v) for v in before[0]]         # of every register: the shorter way may read one that `way` doesn't
         return json.dumps([way, what, before[1], sorted(need), have])
 
     def ask(self, some):

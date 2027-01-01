@@ -81,3 +81,14 @@ def test_examples_alone_would_not_do(monkeypatch):
 def test_a_nop_for_every_one():
     n, new = short("in r1, 0x0D\nshli r1, 8\nshri r1, 8\nout r1, 0x0C\nhalt")
     assert n == 1 and new.count(NOP) == 1
+
+
+def test_an_answer_is_good_only_where_the_same_is_known():
+    """ldi r3, 0x88; lui r3, 1 is addi r3, r6, 8 if r6 is 0x180. Where r6 is something else, or unknown, the answer must not be used again"""
+    def known(r6):
+        return [frozenset({0})] + [Bits()] * 5 + [r6, Bits()], (None, None, None)
+    search, way = Search(), (0x2688, 0x3601)
+    some = [(way, known(frozenset({0x180})), frozenset({3, 6}), 0), (way, known(frozenset({0xC0})), frozenset({3, 6}), 0), (way, known(Bits()), frozenset({3, 6}), 0)]
+    for w in some:
+        search.ask([w])
+    assert search[some[0]][0] == [0x1788] and search[some[1]] is None and search[some[2]] is None

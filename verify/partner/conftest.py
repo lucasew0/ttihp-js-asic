@@ -12,5 +12,6 @@ sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "..", "fuzz")]
 def pytest_collection_modifyitems(items):
     if not os.path.isdir(os.path.join(HERE, "..", "cores", "ip", "swd")):
         for i in items:
-            i.add_marker(pytest.mark.skip(reason="get the cores first: cores/fetch.sh"))
+            if str(i.path).startswith(HERE + os.sep):           # pytest hands over the tests of the other folders too
+                i.add_marker(pytest.mark.skip(reason="get the cores first: cores/fetch.sh"))
     assert shutil.which("sigrok-cli"), "apt install sigrok-cli"

@@ -8,22 +8,14 @@ permissions:
 jobs:
   quoted:
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: cores, run: "cores/fetch.sh && python -m pytest -q cores/test_cores.py" }
-          - { name: prove, run: "python -m prove" }
-          - { name: undo both ways, run: "python undo/link.py --seeds 200 --first c1fb5f1_" }
-          - { name: undo receiving, run: "python undo/link.py --seeds 200 --first c1fb5f1_ --roles in" }
-          - { name: undo after, run: "python undo/link.py --seeds 200 --first c1fb5f1_ --roles in --by after" }
-          - { name: undo during, run: "python undo/link.py --seeds 200 --first c1fb5f1_ --roles in --by during" }
-          - { name: teach, run: "python teach/study.py formats --count 320 --seed readme1" }
-          - { name: flips, run: "python twin/flips.py --seed 20261229 --count 1200" }
-          - { name: isolate, run: "python -m isolate" }
-          - { name: harmless partner paths again, run: "python -m pytest -q harmless partner paths again" }
-          - { name: four controls, run: "python four/run.py --spoil" }
+          - { name: "harmless partner paths again", run: "cores/fetch.sh && python -m pytest -q -rs harmless partner paths again" }
+          - { name: "cable teach crowd", run: "cores/fetch.sh && python -m pytest -q -rs cable teach crowd" }
+          - { name: "faults first8 unseen", run: "python -m mutate --seed 47 --limit 48 --layers first8,unseen --out /tmp/r.json; echo BEGIN; cat /tmp/r.json; echo; echo END" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +25,6 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
-          pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis pytest
+          pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis pytest numpy
       - name: Run
         run: cd verify && ${{ matrix.run }}

@@ -20,7 +20,11 @@ from braavos.byteasm import assemble as basm  # noqa: E402
 
 NAMES = T.NAMES + ["DEAF", "STOP", "SIGN", "SIGN2"]
 CHIP_KEY = [0x1918, 0x1110, 0x0908, 0x0100]          # for the tests, from the paper on SPECK
-KEYS = 1 + len(NAMES)
+CHIP_IV = [0xACE1, 0x2B7F]                           # the secret start of the CBC-MAC: loaded with the key, never on the wire
+#                                                      (a model of the chip's switching recovers the key when this start is 0, 0 and
+#                                                       the attacker knows the first words; a secret start removes that known input.
+#                                                       In practice the owner picks a fresh random pair; these two are only for the tests.)
+KEYS = 1 + len(NAMES) + len(CHIP_IV)    # first round key's word, after the names and the two secret IV words
 assert KEYS < 32
 
 CHECK = """
@@ -35,8 +39,8 @@ learn:  li   r6, BUF
         ld   r1, [r3+1]
         st   r1, [r0+SIGN2]
         st   r0, [r3]                   ; (a lesson of an odd length is filled up with a 0)
-        ldi  r1, 0
-        ldi  r2, 0
+        ld   r1, [r0+IV0]               ; start the CBC-MAC from the secret IV, not 0, 0
+        ld   r2, [r0+IV1]
 two_:   ld   r3, [r6]
         xor  r1, r3
         ld   r3, [r6+1]
@@ -96,8 +100,9 @@ def round_keys(key):
     return out
 
 
-def signature(key, words):
-    x, y, keys = 0, 0, round_keys(key)
+def signature(key, words, iv=None):
+    iv = CHIP_IV if iv is None else iv
+    x, y, keys = iv[0], iv[1], round_keys(key)
     words = list(words) + [0] * (len(words) % 2)
     for a, b in zip(words[::2], words[1::2]):
         x, y = speck(keys, x ^ a, y ^ b)
@@ -111,10 +116,11 @@ def sign(key, lesson):
     return seal(body + signature(key, body))
 
 
-def image(key, change=(), more=()):
+def image(key, change=(), more=(), iv=None):
     """`more`: names of further words that the program keeps"""
+    iv = CHIP_IV if iv is None else iv
     e0, e1 = R.eng(0, 0) & 0xFF, R.eng(1, 0) & 0xFF
-    kept = [*NAMES, *more]
+    kept = [*NAMES, *more, "IV0", "IV1"]
     names = {n: 1 + i for i, n in enumerate(kept)} | {"KEYS": 1 + len(kept)}
     assert names["KEYS"] < 32
     ports = dict(STATUS=e0 + R.E_STATUS, FLAGS=e0 + R.E_FLAGS, RX=e0 + R.E_RXFIFO, CTRL1=e1, START1=e1 + R.E_START, WRAP1=e1 + 2, DIV1=e1 + R.E_DIV_INT, FRAC1=e1 + 4,
@@ -127,6 +133,7 @@ def image(key, change=(), more=()):
         text = text.replace(old, new)
     text = text.format(magic=MAGIC, rest=HEAD + 4, head=HEAD, own=R.uo(T.SCRATCH), pull=assemble("pull").words[0])
     data = [0] * len(kept) + round_keys(key)[::-1]
+    data[names["IV0"] - 1], data[names["IV1"] - 1] = iv        # the secret CBC-MAC start, stored with the key
     code, labels = basm(text.replace(".space", "\n".join(f".word {w}" for w in data)), origin=0, consts={**names, **ports})
     assert len(code) <= ports["BUF"], len(code)
     return code, {**labels, **ports, **names}, len(code)

@@ -1,0 +1,83 @@
+# Random tests against the golden model on the finished gates of a layout that GitHub built, with a random state at power-up.
+# The tests are those of the chip's own branch; verify/night/patches/gates-*.patch makes them run on gates.
+# Starts when this file changes: another run number or a new FIRST_SEED is another round.
+name: gates
+on:
+  push:
+    branches: [claude/project-thread-5qgu1c]
+    paths: [.github/workflows/gates.yaml]
+permissions:
+  actions: read
+  contents: read
+env:
+  CHIP: 313e508            # combined-undo-twins-margin; its src/ is that of 26efc2d
+  LAYOUT_RUN: 52809931057  # the gds run of 26efc2d
+  MINUTES: 90
+  FIRST_SEED: 1000000
+  PDK_ROOT: /home/runner/pdk
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: tools }
+      - uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - uses: actions/download-artifact@v8
+        with:
+          name: GDS_logs
+          run-id: ${{ env.LAYOUT_RUN }}
+          github-token: ${{ github.token }}
+          path: logs
+      - name: The finished netlist, without the cells that only fill space
+        run: |
+          N=$(find logs -path '*wokwi/final/nl/*.nl.v'); ls -la "$N"; sha256sum "$N"
+          cp "$N" nl.v; rm -rf logs
+          cd tools/verify && python3 -m gates.netlist ../../nl.v \
+            "$PDK_ROOT"/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_stdcell.v ../../gates
+      - uses: actions/upload-artifact@v7
+        with: { name: gates, path: gates, retention-days: 7 }
+
+  random:
+    needs: prepare
+    name: ${{ matrix.test.kind }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        test:       # scale: about ten cases a round
+          - { kind: test_chip, scale: 0.07, seeds: 0 }
+          - { kind: test_parts, scale: 0.1, seeds: 100000 }
+          - { kind: test_restart, scale: 0.05, seeds: 200000 }
+          - { kind: test_start_stop, scale: 0.17, seeds: 300000 }
+          - { kind: test_calculations, scale: 0.025, seeds: 400000 }
+          - { kind: test_two_writers, scale: 0.34, seeds: 500000 }
+          - { kind: test_mailboxes, scale: 0.34, seeds: 600000 }
+          - { kind: test_memories, scale: 0.17, seeds: 700000 }
+          - { kind: test_start_meets_halt, scale: 1, seeds: 800000, minutes: 1 }     # not random: every moment around a HALT
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: tools }
+      - uses: actions/checkout@v7
+        with: { path: chip, ref: combined-undo-twins-margin, fetch-depth: 0 }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - uses: actions/download-artifact@v8
+        with: { name: gates, path: gates }
+      - name: Verilator, Hypothesis, and the patch that makes the tests run on gates
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq verilator && verilator --version
+          pip install -q hypothesis==6.179.0 pytest==9.2.0 z3-solver
+          cd chip && git checkout -q "$CHIP" && git diff --exit-code --stat 26efc2d HEAD -- src
+          git apply ../tools/verify/night/patches/gates-combined-undo-twins-margin.patch
+      - name: Random tests
+        env:
+          VERIFY_GATES: ${{ github.workspace }}/gates
+        run: |
+          cd chip/verify
+          python -m gates.rounds ${{ matrix.test.kind }} ${{ matrix.test.scale }} ${{ matrix.test.minutes || env.MINUTES }} $((FIRST_SEED + ${{ matrix.test.seeds }}))

@@ -1,0 +1,207 @@
+From 99d29bdc6bcc425b2ce2c299917122d63c4ab503 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 18:20:37 +0000
+Subject: [PATCH] Random tests on the finished gates: a faster netlist, a
+ random power-up, rounds for a while [skip ci]
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
+---
+ verify/fuzz/design.py   |  2 +
+ verify/fuzz/harness.cpp |  5 ++-
+ verify/gates/netlist.py | 94 +++++++++++++++++++++++++++++++++++++++++
+ verify/gates/rounds.py  | 48 +++++++++++++++++++++
+ 4 files changed, 148 insertions(+), 1 deletion(-)
+ create mode 100644 verify/gates/netlist.py
+ create mode 100644 verify/gates/rounds.py
+
+diff --git a/verify/fuzz/design.py b/verify/fuzz/design.py
+index 2322549..0cf4813 100644
+--- a/verify/fuzz/design.py
++++ b/verify/fuzz/design.py
+@@ -21,6 +21,8 @@ HAS_TWINS = "tw_on" in open(CHIP[0]).read()
+ EXTRAS = "tx_sum" in open(CHIP[1]).read()               # feeder, KEEP and UNDO, checksum bits in the engine
+ if "VERIFY_GATES" in os.environ:        # the netlist of a finished layout instead of the Verilog that it was made from
+     CHIP = [os.environ["VERIFY_GATES"], os.path.join(ROOT, "verify", "gates", "cells.v"), CHIP[-1]]
++    if os.path.isdir(os.environ["VERIFY_GATES"]):      # written by gates/netlist.py: much faster, and it can start at random
++        TOP, CHIP = "gates_top", [os.path.join(os.environ["VERIFY_GATES"], f) for f in ("netlist.v", "cells.v")] + CHIP[-1:]
+ 
+ # The same examples every time by default, so that a result can be repeated; FUZZ_RANDOM=1 explores
+ # FUZZ_FIRST=1 stops at the first failure without looking for the smallest one (for mutation testing)
+diff --git a/verify/fuzz/harness.cpp b/verify/fuzz/harness.cpp
+index 702be97..9d00371 100644
+--- a/verify/fuzz/harness.cpp
++++ b/verify/fuzz/harness.cpp
+@@ -3,11 +3,14 @@
+ #include ROOT
+ #include "verilated.h"
+ #include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ extern "C" {
+ // Storage that nothing resets (FIFO words, program stores, SRAM) starts at 0, as in the golden model.
+ // That every control register is reset is proved in prove/, and gate-level simulation starts at random.
+-void *make() { auto c = new VerilatedContext; c->randReset(0); auto m = new MODEL{c}; m->clk = 0; m->eval(); return m; }
++// VERIFY_POWERUP = seed: everything that has no value of its own starts at random (finished gates, see gates/netlist.py).
++void *make() { auto c = new VerilatedContext; const char *r = getenv("VERIFY_POWERUP"); c->randReset(r ? 2 : 0);
++  if (r) c->randSeed(atoi(r)); auto m = new MODEL{c}; m->clk = 0; m->eval(); return m; }
+ void destroy(void *p) { auto m = static_cast<MODEL *>(p); auto c = m->contextp(); delete m; delete c; }
+ void settle(void *p) { static_cast<MODEL *>(p)->eval(); }
+ void clock_(void *p) { auto m = static_cast<MODEL *>(p); m->clk = 1; m->eval(); m->clk = 0; m->eval(); }
+diff --git a/verify/gates/netlist.py b/verify/gates/netlist.py
+new file mode 100644
+index 0000000..c4cea95
+--- /dev/null
++++ b/verify/gates/netlist.py
+@@ -0,0 +1,94 @@
++"""Make a finished-gates netlist run in Verilator, with a random state at power-up.
++
++    python -m gates.netlist NETLIST.v CELLS.v OUT_DIR
++
++The combinational cells are IHP's own. Flops, latches and clock gates are IHP's functions written without
++UDPs, which Verilator lacks. Control flops start at a random value (the simulator picks it from a seed).
++Storage that nothing resets (FIFO words, program stores) starts at 0 as in the golden model, because the
++model could not know what a program that reads unwritten storage should see."""
++
++import os
++import re
++import sys
++
++STORAGE = re.compile(r"mem[0-3]\[\d+\]|\.word\[\d+\]")
++DUMB = re.compile(r"^ *sg13cmos5l_(?:fill|decap|antennanp)\w* .*?;\n", re.M | re.S)
++
++MINE = """
++module gates_top (
++    input wire [7:0] ui_in, output wire [7:0] uo_out, input wire [7:0] uio_in, output wire [7:0] uio_out,
++    output wire [7:0] uio_oe, input wire ena, input wire clk, input wire rst_n);
++  tt_um_lucasew0_braavos chip (.ui_in(ui_in), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
++                               .uio_oe(uio_oe), .ena(ena), .clk(clk), .rst_n(rst_n));
++  // Control flops that start at random can write a word of storage before the reset reaches them. In silicon that
++  // storage starts at random anyway; the golden model starts it at 0, so here nothing is stored in the first clocks.
++  reg [2:0] age;
++  initial age = 3'd0;
++  `ifdef RANDOM_MEM
++  wire warm = 1'b1;     // storage starts at random and takes whatever comes, like silicon
++  `else
++  wire warm = age[2];
++  `endif
++  always @(posedge clk) if (!warm) age <= age + 3'd1;
++endmodule
++module ihp_mux2 (output z, input a, b, s);
++  assign z = s ? b : a;
++endmodule
++module ihp_mux4 (output z, input a, b, c, d, s0, s1);
++  assign z = s1 ? (s0 ? d : c) : (s0 ? b : a);
++endmodule
++module gate_dff (output reg Q, input CLK, D, RESET_B);
++  always @(posedge CLK or negedge RESET_B) if (!RESET_B) Q <= 1'b0; else Q <= D;
++endmodule
++module gate_dff_storage (output reg Q, input CLK, D, RESET_B);
++  `ifndef RANDOM_MEM
++  initial Q = 1'b0;
++  `endif
++  always @(posedge CLK or negedge RESET_B) if (!RESET_B) Q <= 1'b0; else if (gates_top.warm) Q <= D;
++endmodule
++module gate_latch_storage (output reg Q, input D, GATE);
++  `ifndef RANDOM_MEM
++  initial Q = 1'b0;
++  `endif
++  always_latch if (GATE) Q = D;
++endmodule
++module gate_latch_low (output reg Q, input D, GATE_N, RESET_B);
++  always_latch if (!RESET_B) Q = 1'b0; else if (!GATE_N) Q = D;
++endmodule
++module gate_clock (output GCLK, input CLK, GATE);
++  reg en;
++  always_latch if (!CLK) en = GATE & gates_top.warm;    // only the program stores have clock gates
++  assign GCLK = CLK & en;
++endmodule
++"""
++
++
++def convert(netlist, cells, out):
++    text = DUMB.sub("", open(netlist).read())
++    count = {}
++
++    def flop(m):
++        q = re.search(r"\.Q\((.*?)\)\s*[,)]", m.group(0), re.S).group(1)
++        kind = "gate_dff_storage" if STORAGE.search(q) else "gate_dff"
++        count[kind] = count.get(kind, 0) + 1
++        return f" {kind} " + m.group(1)
++
++    text = re.sub(r"^ *sg13cmos5l_dfrbpq_\d (.*?;\n)", flop, text, flags=re.M | re.S)
++    for cell, mine in (("dlhq", "gate_latch_storage"), ("dllrq", "gate_latch_low"), ("lgcp", "gate_clock")):
++        text, count[mine] = re.subn(rf"^ *sg13cmos5l_{cell}_\d ", f" {mine} ", text, flags=re.M)
++    used = set(re.findall(r"^ *(sg13cmos5l_\w+) ", text, re.M))
++    lib = open(cells).read()
++    body = "`timescale 1ns/1ps\n"
++    for c in sorted(used):
++        m = re.search(rf"^module {c}\b.*?^endmodule", lib, re.M | re.S)
++        cell = re.sub(r"\bspecify\b.*?\bendspecify\b", "", m.group(0), flags=re.S)
++        assert not re.search(r"ihp_(?!mux)|delayed_", cell), c
++        body += re.sub(r"\b(ihp_mux[24]) \(", r"\1 u (", cell) + "\n"
++    os.makedirs(out, exist_ok=True)
++    open(os.path.join(out, "netlist.v"), "w").write(text)
++    open(os.path.join(out, "cells.v"), "w").write(body + MINE)
++    return count
++
++
++if __name__ == "__main__":
++    print(convert(*sys.argv[1:4]))
+diff --git a/verify/gates/rounds.py b/verify/gates/rounds.py
+new file mode 100644
+index 0000000..5d25161
+--- /dev/null
++++ b/verify/gates/rounds.py
+@@ -0,0 +1,48 @@
++"""Random tests on the finished gates for a while, several at once, every round with new programs and a new random power-up.
++
++    VERIFY_GATES=DIR python -m gates.rounds KIND SCALE MINUTES FIRST_SEED
++
++DIR is written by gates/netlist.py. No round starts after MINUTES. A line per round says how to repeat it; one failure ends with exit code 1."""
++
++import os
++import re
++import subprocess
++import sys
++import threading
++import time
++
++VERIFY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++
++
++def main(kind, scale, minutes, seed, at_once=os.cpu_count()):
++    end, seeds, lock, failed, cases = time.time() + 60 * float(minutes), iter(range(int(seed), int(seed) + 10**5)), threading.Lock(), [], []
++
++    def worker():
++        while time.time() < end:
++            with lock:
++                s = next(seeds)
++            own = dict(FUZZ_RANDOM="1", FUZZ_SCALE=scale, VERIFY_POWERUP=str(s))
++            args = ["-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--tb=short", "--hypothesis-show-statistics", f"--hypothesis-seed={s}",
++                    "fuzz", "-k", kind]
++            t = time.time()
++            r = subprocess.run([sys.executable, *args], cwd=VERIFY, env=dict(os.environ, **own), capture_output=True, text=True)
++            n = sum(map(int, re.findall(r"(\d+) passing", r.stdout)))
++            with lock:
++                cases.append(n)
++                print("passed" if r.returncode == 0 else "FAILED", kind, "cases", n, f"{time.time() - t:.0f} s:",
++                      " ".join(f"{k}={v}" for k, v in own.items()), "python", " ".join(args), flush=True)
++                if r.returncode:
++                    failed.append(s)
++                    print(r.stdout[-12000:], r.stderr[-3000:], flush=True)
++
++    workers = [threading.Thread(target=worker) for _ in range(at_once)]
++    for w in workers:
++        w.start()
++    for w in workers:
++        w.join()
++    print(f"{kind}: {len(cases)} rounds, {sum(cases)} cases passed, failed rounds {failed}")
++    return bool(failed)
++
++
++if __name__ == "__main__":
++    sys.exit(main(*sys.argv[1:5]))
+-- 
+2.43.0
+

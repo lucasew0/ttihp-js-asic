@@ -101,7 +101,7 @@ class Sim:
                     s.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         for f in ("destroy", "settle", "clock_"):
             getattr(self._lib, f).argtypes = [ctypes.c_void_p]
-        d["_p"] = self._lib.make()
+        d["_pid"], d["_p"] = os.getpid(), self._lib.make()
         self._lib.state_size.argtypes, self._lib.state_size.restype = [ctypes.c_void_p], ctypes.c_uint32
         self._lib.edge.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         self._lib.clocks.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
@@ -145,5 +145,5 @@ class Sim:
         self._lib.settle(self._p)
 
     def __del__(self):
-        if self.__dict__.get("_p"):
+        if self.__dict__.get("_p") and self._pid == os.getpid():        # a forked child has its parent's model but not Verilator's threads, and would wait for them for ever
             self._lib.destroy(self._p)

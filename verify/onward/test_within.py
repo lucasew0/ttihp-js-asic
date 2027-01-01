@@ -29,6 +29,23 @@ def planted(tmp_path, what):
     return read(tmp_path, ORIG.replace(old, new))
 
 
+def test_the_arbiter_is_as_assumed():
+    within.arbiter()
+
+
+@pytest.mark.parametrize("old, new", [
+    ("be_gnt = be_req & ~h_req;", "be_gnt = be_req;"),                              # the engine doesn't wait for the host
+    ("rd1 <= b_req & ~b_we; rd2 <= rd1;", "rd1 <= b_req; rd2 <= rd1;"),             # a store is answered too
+    ("rd_by_be1 <= b_by_be;", "rd_by_be1 <= h_req;"),                               # the host's answers go to the engine and its own to the host
+])
+def test_another_arbiter_is_noticed(tmp_path, old, new):
+    shutil.copytree(within.SRC, tmp_path / "src")
+    text = (tmp_path / "src" / "project.v").read_text()
+    assert text.count(old) == 1
+    (tmp_path / "src" / "project.v").write_text(text.replace(old, new))
+    assert not within.holds(within.arbiter, str(tmp_path / "src"))
+
+
 def test_the_host_leaves_time_between_two_requests():
     within.host()
 

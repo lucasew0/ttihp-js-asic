@@ -2,7 +2,8 @@
 
 onward.py asks one clock at a time and is handed a grant and an answer on every clock. On such a bus an engine that waits
 for an answer it never asked for looks alive. Here the engine is closed with the arbiter of project.v: the host comes first,
-and an answer comes two clocks after a read was granted, and only then. Three steps:
+and an answer comes two clocks after a read was granted, and only then. Four steps:
+0. arbiter: these rules are what the wiring and the registers of project.v do.
 1. host: after the host port has asked it doesn't ask again for APART clocks, whatever arrives at its pins. So it can delay the
    engine, not starve it.
 2. kept: which states the engine and its bus can be in (`usual`), true after a reset and kept by every clock and by a restart.
@@ -59,6 +60,19 @@ def usual(s):
                   z3.Implies(st == S_MEM, s["bus_req"] == 1),
                   z3.Implies(s["bus_req"] == 1, z3.Or(st == S_MEM, st == S_FETCH)),
                   z3.Implies(z3.And(st == S_FETCH, s["bus_req"] == 1), s["bus_we"] == 0))
+
+
+def arbiter(src=None):
+    """The rules that `Loop` closes the engine with, read off the top level with every block taken out."""
+    from prove import top
+    r = top.load(src or SRC, top.BLOCKS + top.MEMORIES)
+    i, o, s, n = r.inputs, r.outputs, r.state, r.next
+    asked1, asked2 = (lambda x: x["rd1"] & x["rd_by_be1"]), (lambda x: x["rd2"] & x["rd_by_be2"])
+    grant = i["u_be.bus_req"] & ~i["u_host.bus_req"]
+    valid(z3.And(o["u_be.bus_gnt"] == grant, o["u_be.bus_rvalid"] == asked2(s)))
+    valid(z3.And(asked1(n) == grant & ~i["u_be.bus_we"], asked2(n) == asked1(s)), [s["rst"] == 0])
+    valid(z3.And(asked1(n) == 0, asked2(n) == 0), [s["rst"] == 1])
+    valid(o["u_be.rst"] == 1, [s["rst"] == 1])
 
 
 def host(src=None, apart=APART):

@@ -12,8 +12,8 @@ permissions:
 env:
   CHIP: 313e508            # combined-undo-twins-margin; its src/ is that of 26efc2d
   LAYOUT_RUN: 52809931057  # the gds run of 26efc2d
-  MINUTES: 75
-  FIRST_SEED: 2000000
+  MINUTES: 90
+  FIRST_SEED: 3000000
   PDK_ROOT: /home/runner/pdk
 
 jobs:
@@ -50,9 +50,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test:       # scale: about ten cases a round. This time only the two kinds that met a stray word, with the same seeds
+        test:       # scale: about ten cases a round
           - { kind: test_chip, scale: 0.07, seeds: 0 }
           - { kind: test_parts, scale: 0.1, seeds: 100000 }
+          - { kind: test_restart, scale: 0.05, seeds: 200000 }
+          - { kind: test_start_stop, scale: 0.17, seeds: 300000 }
+          - { kind: test_calculations, scale: 0.025, seeds: 400000 }
+          - { kind: test_two_writers, scale: 0.34, seeds: 500000 }
+          - { kind: test_mailboxes, scale: 0.34, seeds: 600000 }
+          - { kind: test_memories, scale: 0.17, seeds: 700000 }
+          - { kind: test_start_meets_halt, scale: 1, seeds: 800000, minutes: 1 }     # not random: every moment around a HALT
     steps:
       - uses: actions/checkout@v7
         with: { path: tools }

@@ -35,7 +35,9 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb numpy`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
 `VERIFY_V01=1` for the chip as it was at a477263. `VERIFY_GATES=netlist.nl.v` runs `fuzz/` and the other tests that look at the
-chip from outside on the gates of a finished layout, without delays (`gates/cells.v`).
+chip from outside on the gates of a finished layout, without delays (`gates/cells.v`). `python -m gates.netlist NETLIST CELLS DIR`
+turns such a netlist into one that runs much faster and starts in a random state, and `VERIFY_GATES=DIR python -m gates.rounds test_chip 1 60 1` then runs new random
+programs on it for an hour, several at once.
 
 ## How the proofs work
 

@@ -1,4 +1,10 @@
-"""The chip as a DShot transmitter: the byte-engine alone drives one wire with a DShot frame.
+"""A FIRST, OFF-SPEC DShot transmitter: the byte-engine alone drives one wire with a DShot frame.
+
+Superseded by quad.py. A review showed this sender's bit is 488 clocks, no DShot speed (22% longer
+than the slowest, DShot150's 400), so a receiver with the data-sheet's fixed windows -- motor.py --
+refuses every frame (test_quad.py::test_the_strict_esc_refuses_the_slow_frame). It is kept only as
+that control. The real transmitter is quad.py, on the bit-engine, cycle-exact at DShot150 to 1200.
+
 
 The byte-engine reads a throttle from memory, works out the 12-bit value and its 4-bit CRC, and
 shifts the 16-bit frame out most significant bit first. Each bit is a pulse: the wire goes high, a

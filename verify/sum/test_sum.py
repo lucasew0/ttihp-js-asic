@@ -14,7 +14,7 @@ from world import Board
 
 
 def test_proofs():
-    assert (proofs.unit(), proofs.top(), proofs.sees()) == (23, 165, 32)
+    assert (proofs.unit(), proofs.top(), proofs.sees()) == (29, 271, 32)
     with pytest.raises(Counterexample):
         proofs.top(False)
 

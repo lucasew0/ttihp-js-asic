@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - { name: "prove", run: "python -m prove" }
-          - { name: "fetchahead half late", run: "python -m fetchahead && python -m half && python -m late" }
+          - { name: "fetchahead half late", run: "python -m fetchahead && python -m half && python -m pytest late -q" }
           - { name: "isolate", run: "python -m isolate" }
           - { name: "swift", run: "python -m pytest -q swift" }
           - { name: "sum", run: "python -m pytest -q sum" }

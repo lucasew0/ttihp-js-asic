@@ -20,7 +20,8 @@ p.add_argument("--src", default=os.path.join(os.path.dirname(__file__), "..", ".
 p.add_argument("--jobs", type=int)
 
 CHANNELS = {"bus access": None, "start or stop": None, "chip-internal wires": None,          # and what a mix may have: the register that shows it
-            "twins": "tw_on", "feeder": "u_feed.run", "learner": "l_speak", "checksum words": "g_eng_0_.u_eng.sum_bad"}
+            "twins": "tw_on", "feeder": "u_feed.run", "learner": "l_speak", "checksum words": "g_eng_0_.u_eng.sum_bad",
+            "checksum verdicts": "u_crc0.match"}
 SHARED = ("grd_on", "grd_go")           # one bit for each engine
 
 
@@ -74,6 +75,9 @@ def isolated(src, e, without=None):
     if has("checksum words"):           # `out sum` and `in sum` ask a checksum unit
         word = r.inputs[f"g_store_{e}_.u_store.rdata"]
         assume.append(z3.Not(z3.And(z3.Extract(15, 14, word) == 1, z3.Extract(0, 0, word) == 1)))
+    if has("checksum verdicts"):        # sources 14 and 15 say whether a checksum is right
+        for s in [r.state[f"{eng}cfg_in{k}"] for k in range(4)] + [z3.Extract(4, 0, r.state[f"grd_{e}_"]) for _ in "1" if "grd_on" in r.state]:
+            assume.append(z3.And(s != 14, s != 15))
     apart = []                          # a copy obeys its original, and a pair that differs is stopped
     if has("twins"):
         for n in ("tw_on", "tw_new", "tw_bad"):

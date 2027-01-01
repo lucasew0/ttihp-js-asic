@@ -42,12 +42,13 @@ def test_reading_and_the_board():
 
 
 def test_nothing_is_left_of_a_message():
-    assert forgets.prove() == 23
+    port = dict(commands=(0x03, 0x0B, 0x13, 0x1B), silent=False, writes=(0x02, 0x0A, 0x12, 0x1A))      # all that this host port knows; MISO greets
+    assert forgets.prove(**port) == 23
     with pytest.raises(Counterexample):
-        forgets.prove(quiet_clock=False)
+        forgets.prove(quiet_clock=False, **port)
     for needed in ("command", "address", "high byte", "word that was fetched", "word that is sent"):          # each part of the induction is used
         with pytest.raises(Counterexample):
-            forgets.prove(without=needed)
+            forgets.prove(without=needed, **port)
 
 
 def test_a_computer_that_starts_again():

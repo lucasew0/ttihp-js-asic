@@ -156,8 +156,8 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
   from another project, [Vernier](https://github.com/conboy/vernier).
 - **Other people's circuits** at the other end of the wire, unchanged.
 - **Proofs** that the Verilog and a readable Python model agree, and that no engine can disturb another.
-- **We broke the chip on purpose.** Of 47 small faults planted in the Verilog the proofs caught 45, random programs 36, the first eight tests 19. One of the two that got past the proofs
-  showed a real hole in them, now closed.
+- **We broke the chip on purpose.** Of 45 small faults planted in the Verilog the proofs caught 43, random programs 35, the first eight tests 17. The two that got past the proofs were caught by tests. An earlier round
+  showed a real hole in the proofs, now closed.
 - **Controls that must fail**: a lost pulse, a moved edge, another device's program. Of the 45 recordings with one lost pulse sigrok refused 42; [why not the other three](docs/protocols.md#45-protocols-that-we-did-not-choose).
 
 [More, with commands and times](verify/README.md).

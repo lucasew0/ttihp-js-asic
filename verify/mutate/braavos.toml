@@ -49,7 +49,7 @@ only."braavos_fifo.v" = ["test_bit_engine", "test_parts", "test_mailboxes", "tes
 only."braavos_byte_engine.v" = ["test_calculations", "'test_start_stop or test_restart'", "test_chip"]
 only."braavos_store.v" = ["'test_memories or test_two_writers'", "test_chip"]
 failed = '^FAILED .* - (AssertionError|assert )'
-limit = 600
+limit = 2400
 
 # Only the proofs that speak about the file. The program store is made of latches, which they do not cover.
 [layers.proofs]

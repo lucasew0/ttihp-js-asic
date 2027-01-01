@@ -117,7 +117,7 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 | Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [14 tests](../verify/cores/test_cores.py) |
 | Does the Verilog do what the model says? | a solver, for every state and input | 55 of 55 proofs; the program store is left to random programs |
 | Can one engine disturb another? | a solver | proved: only through named channels |
-| Do the tests notice a broken chip? | 47 faults planted at random | proofs 45, random programs 36, the first eight tests 19 |
+| Do the tests notice a broken chip? | 45 faults planted at random | proofs 43, random programs 35, the first eight tests 17; none got past all of them |
 
 **Controls.** The tests that carry our claims have a version that must fail. We take one pulse out of a recording and the judge has to refuse it; we teach the chip another device's lesson and nothing may be understood.
 A test that cannot fail proves nothing.

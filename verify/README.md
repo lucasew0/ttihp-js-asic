@@ -89,23 +89,25 @@ wrong subtraction in the byte-engine or a counter that steps by two. And a mista
 invisible to both. The fuzz test was strengthened twice during this work after breaks that it missed, and the missed ones
 were then tried again, which flatters its score a little.
 
-On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`, 1950 possible breaks): one of the 48 changed nothing.
+On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`; proofs are the layers `proofs` and `long`): 48 were drawn, one only changed a wire that pleases the linter, and two change nothing. That leaves 45.
+Only a failed comparison counts. A test that hangs or crashes on the broken chip does not.
 
 | Checks | Caught | Score |
 |---|---|---|
-| The chip's first 8 tests | 19 of 47 | 40 % |
-| Fuzzing against the golden model | 36 of 47 | 77 % |
-| Every pair of situations in an engine | 13 of 47 | 28 % |
-| `undo/` | 30 of 47 | 64 % |
-| `lookup/`, `twin/`, `feeder/` | 21, 21 and 23 of 47 | 45, 45 and 49 % |
-| Proofs | 45 of 47 | 96 % |
+| The chip's first 8 tests | 17 of 45, three more hang | 38 % |
+| Fuzzing against the golden model | 35 of 45 | 78 % |
+| Every pair of situations in an engine | 13 of 45 | 29 % |
+| `undo/` | 26 of 45 | 58 % |
+| `lookup/`, `twin/`, `feeder/` | 17, 16 and 17 of 45 | 38, 36 and 38 % |
+| Proofs | 43 of 45 | 96 % |
 
-- **The one that everything let pass was a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
+- **None got past everything.** One of the two that the proofs let pass is in the program store, which they do not cover. In the other the byte-engine waits for an event and never goes on. The proofs say that each
+  instruction does the right thing when it runs, not that it runs at last. Fuzzing, `undo/` and `feeder/` refuse it.
+- The two that change nothing: the carry of an OR, which nobody reads, and the value after reset of a bus that is written before it is used.
+- **An earlier round on the version before found a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
   model and proofs had left the half-clock pins out. The chip was right. `test/test_half_in.py` now tries it, and the model and the proofs
   now cover the half-clock inputs, from the pins to the engine. Of 60 further breaks in and around the half-clock logic they and `half/` refuse all;
   the two half-clock test files alone let 27 pass.
-- One of the two breaks that got past the proofs in this run, in a copied flop, is refused by a proof that the run had not been told to use for that file
-  ("an engine's copies of its pins agree"); the list in `mutate/braavos.toml` now names it.
 
 ## Using this for another chip
 

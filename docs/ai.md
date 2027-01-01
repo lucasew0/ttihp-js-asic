@@ -11,7 +11,7 @@ Claude say so in their last lines (`Co-Authored-By`), so `git log` shows which o
 |---|---|
 | The tests share the chip's mistakes | Judges that the AI did not write: sigrok's decoders, nine public cores, a RISC-V processor, a LoRa receiver |
 | The AI picks protocols that suit the chip | 45 real ones in the order of a hash, and random invented ones with a hash as the seed |
-| A test that cannot fail | Controls that must fail: a lost pulse, a moved edge, another device's program. 47 faults planted in the Verilog |
+| A test that cannot fail | Controls that must fail: a lost pulse, a moved edge, another device's program. 45 faults planted in the Verilog |
 | A judge that is blind where the program is wrong | A second judge from a session that had seen only the rules. It found a real mistake in our first demo |
 | Rare cases that nobody thought of | Proofs for every state and input, and random programs beside a model |
 | A claim that sounds better than it is | Failures are counted and printed; each page says what it does not show |

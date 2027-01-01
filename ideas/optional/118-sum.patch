@@ -11,12 +11,14 @@ index b228e3b..5268c25 100644
  controller and target of a protocol against each other with no external wiring.
  
  External Pmod: series resistors only for push-pull lines; pull-ups (and 3.3 V tolerant
-@@ -156,6 +156,9 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+@@ -156,6 +156,11 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
    8 clocks per byte) and read or seed the value. As an LFSR it serves PRBS and scramblers.
    Two OUTs in a row are only 6 clocks apart, too soon for two bytes: the value is then wrong and nothing says so.
    Any 1 instruction between them is enough.
 +  With a width of up to 16 the high half of INIT is not used for a start value. Write into it what the unit holds after a message
 +  with a right sum. Lane inputs 14 (CRC0) and 15 (CRC1) are high while it holds that, 3 clocks after the clock that sampled a bit.
++  If the end of a message shows only one clock after its last bit, an engine still sees the verdict from before; from two clocks on it is right.
++  SEARCH in the second unit compares all 32 bits of INIT: write 0 into the high half for it, or it finds nothing and doesn't say so.
 +  So an engine can answer, or stay silent, without the byte-engine.
    The second can also search for a flipped bit, one place per clock (`verify/mend`).
  - Mailbox: host-to-byte-engine and byte-engine-to-host FIFOs (4 x 16 b) plus host IRQ.

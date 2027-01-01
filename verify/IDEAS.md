@@ -3106,7 +3106,7 @@ The chip's own 78 tests: 78 of 78 pass. 50 fresh made-up jobs, merged v0.1 again
 
 **Costs** 0.47 % more logic (426,900 against 424,903 µm²). Rough layout, slow corner: 675,019 µm² against 670,524 (+0.67 %), 3.41 ns to spare instead of 3.72.
 
-**Limits.** Simulation. Up to 16 bits: Ethernet's and FlexRay's sums are longer. The pin is also high by accident now and then in the middle of a message (one bit in 65,536 with 16 bits), so a program must look at the end only. IN tokens with a wrong sum still get a broken answer in the USB device: their five bits are compared by the byte-engine.
+**Limits.** Simulation. Up to 16 bits: Ethernet's and FlexRay's sums are longer. The pin is also high by accident now and then in the middle of a message (one bit in 65,536 with 16 bits), so a program must look at the end only. IN tokens with a wrong sum still get a broken answer in the USB device: their five bits are compared by the byte-engine. Two sentences were missing in the patch's manual, found in a review (118b): a verdict is one clock old if the end of a message shows only one clock after its last bit; and the second unit's SEARCH compares all of INIT, so it needs 0 in the high half.
 
 `python -m pytest sum` (2 min), `python sum/reply.py` (10 s), `python sum/proofs.py` (10 s), `python sum/usbsum.py`.
 

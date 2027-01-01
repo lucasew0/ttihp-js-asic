@@ -3147,3 +3147,34 @@ and a test plants one: bit 4 of an engine's address rises a clock late, `wide` s
 **Limits.** A whole clock late is the worst case; a real late gate is late by less, and is then noticed by less. One gate at a time, netlist before layout, nothing on the clock or inside the memory. That a late gate is harmless is shown for these programs only.
 
 `python silicon/faults.py NETLIST CELLS WORK VECTORS --slow`, `python hurt/breaks.py NETLIST CELLS WORK --slow`, `python hurt/programs.py NETLIST CELLS WORK TAPES --slow` (AVX-512, half an hour), `python -m pytest silicon hurt`.
+
+### Is there a shorter way? A search instead of a clever head (Jan 1 2027) keep, 119-shorter.patch, tool
+
+**Idea.** Our byte-engine programs are written by hand and often full to the last word of 512. Massalin's superoptimizer (1987) tried all short programs for the 68000 until one did the same as a given one, and found ways that no one had thought of. Our byte-engine has only 16-bit words and few instructions: 12,000 that calculate.
+So for up to three instructions ALL shorter ways can be tried in a fraction of a second.
+
+**How** (`verify/shorter/`). `needless/` (idea 100) already says which values a register can have at a place, and which registers and flags are still needed behind it. Every one to four instructions of a program that only calculate are a question: does anything shorter do the same? `search.cpp` tries every way with none, one or two instructions
+on 64 examples, and with three from the registers and numbers at hand. The result may end up in another register if the instruction that puts it out can take it from there. What passes the examples goes to a solver (Z3), which proves it for every value or finds the one where it is wrong.
+
+| Our programs | |
+|---|---|
+| looked at, one of each kind | 83, 23,969 words |
+| with at least one shorter way | 81 |
+| instructions less | 404 (1.7 %) |
+| most in one program | 13 of 343 |
+
+**So by hand we were within 1.7 % of what this search can see**, mostly habits: `ldi r2, 16; add r2, r1` is `addi r2, r1, 16`. But some ways nobody here would have written:
+
+| before | after | why |
+|---|---|---|
+| `shri r7, 2; andi r7, 0x7F; ldi r4, 0x80; or r7, r4` | `shri r7, 1; lui r7, 1; shri r7, 1` | put the 1 in while the number is one place too high |
+| `ldi r1, 0xA9; sub r1, r5` | `cmpi r5, 0xA9` | only "equal?" is asked, so the order is free |
+| `mov r6, r1; shri r6, 8; andi r6, 1; cmpi r6, 0` | `lui r7, 1; and r1, r7` | r7 had a low byte of 0, and nobody needs r1 any more |
+| `mov r1, r7; xor r1, r6; and r1, r2` | `xor r6, r7; and r2, r6` | the USB device of 117, our tightest program: one word of 436 |
+
+**Checked.** Random programs run in the golden model before and after, every access in the same order with the same numbers. `-p shorter.along` puts the shorter ways into every program that a bench loads, with a `nop` for each instruction saved, so that nothing moves and no clock changes: 326 tests of 17 benches are right that way, 331 instructions less in 94 programs, a real Linux kernel as the other end among them. Controls: a way that is wrong for one value in 65,536 passes examples and is refused by the solver; if more is needed behind,
+or less is known before, nothing gets shorter.
+
+**Limits.** Only instructions that calculate, in a row, without a jump into them: loads, ports and branches stay where they are. Three-instruction answers are not searched completely. It says nothing about a better plan for the whole program. Programs where pauses matter must be tested again when words really go; we have not rewritten any, the contest's firmware is unchanged.
+
+`python -m pytest shorter` (2.5 min), `PYTHONPATH=. python -m pytest -p shorter.along full` lists them for any bench.

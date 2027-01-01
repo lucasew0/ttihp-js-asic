@@ -129,7 +129,7 @@ A test that cannot fail proves nothing.
 
 [Everything, with commands and times](../verify/README.md).
 
-**Gates.** The chip that is made is not the Verilog but the gates that the tools made of it. On the netlist of a finished layout of the version before the last repair the 640 invented protocols, four at once, came out as before: 640 of 640. That run has no
+**Gates.** The chip that is made is not the Verilog but the gates that the tools made of it. On the netlist of the finished layout the 640 invented protocols, four at once, came out as before: 640 of 640. That run has no
 delays; the delays are checked by timing analysis, which leaves [1.5 ns in the slowest corner](layout/README.md).
 
 ## 6. What went wrong

@@ -173,7 +173,7 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 | Clock high for 40 to 60 % of its period, 20 % of the clock kept for the board | no failure in [three corners](docs/layout/clock-high-40-to-60-26efc2d.txt) |
 | Tests on the finished gates, with the real delays of gates and wires | **81 of 81**: [27 tests, three times](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52848555450), with slow and fast gates and the clock high for 45 and 55 % |
 | Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro |
-| Tests on the finished gates, without delays | **27 of 27** in GitHub's build; the 640 protocols from above, four at once: **640 of 640** (local build of the version before the last repair) |
+| Tests on the finished gates, without delays | **27 of 27** in GitHub's build; the 640 protocols from above, four at once: [**640 of 640**](https://github.com/lucasew0/ttihp-js-asic/actions/runs/53064082312) |
 
 The speed is not far above what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
 

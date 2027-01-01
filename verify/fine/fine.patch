@@ -1,0 +1,260 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+index b228e3b..9e8fe7e 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -38,8 +38,8 @@ it was never designed for.
+ | clk, rst_n | system clock (60 MHz target, RP2350 supplied), synchronous reset |
+ 
+ The 19 protocol pins are reached through a crossbar: each bit-engine has 4 logical lanes.
+-Every lane picks any input source (any uio, any ui[4:0], or the internal loopback of any
+-uo[5:0]), and every output pin picks which engine/lane drives it. Loopback lets one chip run
++Every lane picks any input source (any uio, any ui[4:0], the internal loopback of any
++uo[5:0], or one uio pin a little later, 4.6), and every output pin picks which engine/lane drives it. Loopback lets one chip run
+ controller and target of a protocol against each other with no external wiring.
+ 
+ External Pmod: series resistors only for push-pull lines; pull-ups (and 3.3 V tolerant
+@@ -146,6 +146,15 @@ restarts the divider's tick. With UART, CAN or USB this tracks ppm drift across
+   a tick. This works down to 3 clocks per sample (10 Mbit/s Manchester at 60 MHz). DIV_INT must
+   be at most 43690: above that, one and a half ticks overflow the 16-bit counter.
+ 
++### 4.6 A pin in steps finer than a clock
++
++Lane input 21 is one uio pin once more, up to 63 delay cells later (LATE, 0xBE: bit 15 on, 10:8 pin, 5:0 steps). A step is
++0.25 to 0.6 ns, so 63 of them are about a clock on a fast chip and two on a slow one. An engine that samples at clock n sees the pin as it was STEPS cells
++before, and a program that tries one setting after the other on a signal that repeats finds its edges to a step.
++The steps differ from chip to chip and with the temperature. With bit 14 the delay listens to itself, inverted: lane input 21
++then swings with a period of twice the delay, and counting it against the clock gives its length. A swing of less than two
++clocks looks slower than it is (`verify/fine/ruler.py` shows how to read it). Change STEPS only while the pin is quiet.
++
+ ## 5. Mid-plane
+ 
+ - Per engine: TX FIFO and RX FIFO, 4 x 16 b each.
+@@ -215,7 +224,7 @@ A read that breaks off after the address has taken its word out of the FIFO all
+ CSR map: engine e at `e*0x20`: CTRL, START, WRAP, DIV_INT, DIV_FRAC, SHIFT, CODE,
+ LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
+ Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
+-select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
++select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8, LATE at 0xBE.
+ Exact bit fields live in `sw/braavos/regs.py` and the toolchain.
+ 
+ ## 8. Area estimate
+diff --git a/docs/registers.md b/docs/registers.md
+index 560d0a6..89f852d 100644
+--- a/docs/registers.md
++++ b/docs/registers.md
+@@ -39,7 +39,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ |  |  |  | 7:4 | LANE1 | rw | same |
+ |  |  |  | 11:8 | LANE2 | rw | same |
+ |  |  |  | 15:12 | LANE3 | rw | same |
+-| 0x08 | LANEIN0 | 0x0 | 4:0 | LANE0 | rw | input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4] |
++| 0x08 | LANEIN0 | 0x0 | 4:0 | LANE0 | rw | input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4], 21 the pin of LATE |
+ |  |  |  | 12:8 | LANE1 | rw | same for lane 1 |
+ | 0x09 | LANEIN1 | 0x0 | 4:0 | LANE2 | rw | same for lane 2 |
+ |  |  |  | 12:8 | LANE3 | rw | same for lane 3 |
+@@ -98,6 +98,10 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
+ | 0x33 | BYTE_STATUS | 0x0 | 8:0 | PC | ro |  |
+ |  |  |  | 9 | RUN | ro |  |
+ | 0x38 | TIMER |  | 15:0 | CLOCKS | rc | counts clocks; the timer event is the clock in which it reads 0xFFFF |
++| 0x3e | LATE | 0x0 | 5:0 | STEPS | rw | lane input 21 is the pin this many delay cells ago, 0.25 to 0.6 ns each |
++|  |  |  | 10:8 | PIN | rw | which uio |
++|  |  |  | 14 | RING | rw | the delay listens to itself, inverted, and swings |
++|  |  |  | 15 | ON | rw | off: lane input 21 is low and the delay stands still |
+ 
+ ## CRC unit: 0x8090 + 0x10 each, 2 of them
+ 
+diff --git a/info.yaml b/info.yaml
+index 512f4b0..7c0c10e 100644
+--- a/info.yaml
++++ b/info.yaml
+@@ -24,6 +24,7 @@ project:
+     - "braavos_crc.v"
+     - "braavos_byte_engine.v"
+     - "braavos_store.v"
++    - "braavos_delay.v"
+     - "sram_bb.v"
+ 
+ # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+diff --git a/src/project.v b/src/project.v
+index 75a5069..b07b2b9 100644
+--- a/src/project.v
++++ b/src/project.v
+@@ -35,6 +35,16 @@ module tt_um_lucasew0_braavos (
+     uio_s1 <= uio_in; uio_s2 <= uio_s1;
+   end
+ 
++  // One of the two-way pins once more, a little later, in steps finer than a clock: lane input 21, register LATE
++  reg  [5:0] late_by;
++  reg  [2:0] late_pin;
++  reg        late_on, late_ring, late_s1, late_s2;
++  wire       late;
++  braavos_delay u_delay (.on(late_on), .ring(late_ring), .steps(late_by), .pin(uio_in[late_pin]), .late(late));
++  always @(posedge clk) begin
++    late_s1 <= late; late_s2 <= late_s1;
++  end
++
+   // ------------------------------------------------------------------
+   // Host port
+   // ------------------------------------------------------------------
+@@ -165,7 +175,7 @@ module tt_um_lucasew0_braavos (
+ 
+   // Input sources for the lane crossbar
+   wire [5:0]  uo_proto;
+-  wire [31:0] src_vec = {11'd0, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
++  wire [31:0] src_vec = {10'd0, late_s2, ui_s2[4:0], 2'd0, uo_proto, uio_s2};
+ 
+   genvar ge;
+   generate
+@@ -252,6 +262,7 @@ module tt_um_lucasew0_braavos (
+       for (pi = 0; pi < 14; pi = pi + 1) pinsel[pi] <= 5'd0;
+       be_run   <= 1'b0;
+       host_irq <= 1'b0;
++      {late_on, late_ring, late_pin, late_by} <= 11'd0;
+       timer    <= 16'd0;
+     end else begin
+       timer <= timer + 16'd1;
+@@ -267,6 +278,7 @@ module tt_um_lucasew0_braavos (
+         if (ca >= 8'h82 && ca <= 8'h8F) pinsel[pidx] <= b_wdata[4:0];
+         if (ca == 8'hB2) host_irq <= b_wdata[0];
+         if (ca == 8'hB8) timer <= b_wdata;
++        if (ca == 8'hBE) {late_on, late_ring, late_pin, late_by} <= {b_wdata[15:14], b_wdata[10:8], b_wdata[5:0]};
+       end
+     end
+   end
+@@ -287,6 +299,7 @@ module tt_um_lucasew0_braavos (
+     else if (ca == 8'hB2) csr_rd = {15'd0, host_irq};
+     else if (ca == 8'hB3) csr_rd = {6'd0, be_run, be_pc};
+     else if (ca == 8'hB8) csr_rd = timer;
++    else if (ca == 8'hBE) csr_rd = {late_on, late_ring, 3'd0, late_pin, 2'd0, late_by};
+   end
+ 
+   // Read pipeline: data returns two cycles after the request
+diff --git a/sw/braavos/regs.py b/sw/braavos/regs.py
+index b8d90dc..ab4c080 100644
+--- a/sw/braavos/regs.py
++++ b/sw/braavos/regs.py
+@@ -19,7 +19,7 @@ MAX_DIV_HALF = 43690    # largest E_DIV_INT in half mode: one and a half ticks m
+ # Global CSRs
+ G_CTRL, G_ID, G_PINSEL = 0x80, 0x81, 0x82
+ CRC0, CRC1 = 0x90, 0xA0
+-MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8
++MBOX, MBOX_STAT, HOST_IRQ, BE_STAT, TIMER, LATE = 0xB0, 0xB1, 0xB2, 0xB3, 0xB8, 0xBE
+ CHIP_ID = 0xC401
+ 
+ # Pin numbers for the crossbar
+@@ -27,8 +27,12 @@ def uio(i): return i
+ def uo(i): return 8 + i
+ def ui(i): return 16 + i          # input sources only
+ 
+-# Lane input sources: uio 0-7, uo loopback 8-13, ui 16-20
++# Lane input sources: uio 0-7, uo loopback 8-13, ui 16-20, 21 the uio pin that LATE names, some delay cells ago
+ LOOP_UO = uo
++LATE_PIN = 21
++
++
++def late(pin, steps, ring=False): return 0x8000 | ring << 14 | pin << 8 | steps
+ 
+ 
+ def eng(e, off):
+diff --git a/sw/braavos/spec.toml b/sw/braavos/spec.toml
+index d289821..120e641 100644
+--- a/sw/braavos/spec.toml
++++ b/sw/braavos/spec.toml
+@@ -82,7 +82,7 @@ fields = [["LANE0", 3, 0, "rw", "bit 0 open drain, bit 1 invert output, bit 2 in
+ name = "LANEIN0"
+ at = 0x08
+ reset = 0
+-fields = [["LANE0", 4, 0, "rw", "input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4]"], ["LANE1", 12, 8, "rw", "same for lane 1"]]
++fields = [["LANE0", 4, 0, "rw", "input of lane 0: 0-7 uio, 8-13 loopback of uo[0-5], 16-20 ui[0-4], 21 the pin of LATE"], ["LANE1", 12, 8, "rw", "same for lane 1"]]
+ 
+ [[blocks.engine.regs]]
+ name = "LANEIN1"
+@@ -212,6 +212,12 @@ name = "TIMER"
+ at = 0x38
+ fields = [["CLOCKS", 15, 0, "rc", "counts clocks; the timer event is the clock in which it reads 0xFFFF"]]
+ 
++[[blocks.global.regs]]
++name = "LATE"
++at = 0x3E
++reset = 0
++fields = [["STEPS", 5, 0, "rw", "lane input 21 is the pin this many delay cells ago, 0.25 to 0.6 ns each"], ["PIN", 10, 8, "rw", "which uio"], ["RING", 14, 14, "rw", "the delay listens to itself, inverted, and swings"], ["ON", 15, 15, "rw", "off: lane input 21 is low and the delay stands still"]]
++
+ [blocks.crc]
+ base = 0x90
+ count = 2
+diff --git a/sw/c/braavos_regs.h b/sw/c/braavos_regs.h
+index bb23063..0e5205e 100644
+--- a/sw/c/braavos_regs.h
++++ b/sw/c/braavos_regs.h
+@@ -200,6 +200,15 @@
+ #define BRAAVOS_GLOBAL_TIMER (0x80b8u)
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_SHIFT 0u
+ #define BRAAVOS_GLOBAL_TIMER_CLOCKS_MASK 0xffffu
++#define BRAAVOS_GLOBAL_LATE (0x80beu)
++#define BRAAVOS_GLOBAL_LATE_STEPS_SHIFT 0u
++#define BRAAVOS_GLOBAL_LATE_STEPS_MASK 0x003fu
++#define BRAAVOS_GLOBAL_LATE_PIN_SHIFT 8u
++#define BRAAVOS_GLOBAL_LATE_PIN_MASK 0x0700u
++#define BRAAVOS_GLOBAL_LATE_RING_SHIFT 14u
++#define BRAAVOS_GLOBAL_LATE_RING_MASK 0x4000u
++#define BRAAVOS_GLOBAL_LATE_ON_SHIFT 15u
++#define BRAAVOS_GLOBAL_LATE_ON_MASK 0x8000u
+ 
+ /* CRC unit */
+ #define BRAAVOS_CRC_CFG(i) (0x8090u + 0x10u * (i))
+diff --git a/test/Makefile b/test/Makefile
+index c464b09..66a4c74 100644
+--- a/test/Makefile
++++ b/test/Makefile
+@@ -6,7 +6,7 @@ SIM ?= icarus
+ FST ?= -fst # Use more efficient FST format
+ TOPLEVEL_LANG ?= verilog
+ SRC_DIR = $(PWD)/../src
+-PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v sram_bb.v
++PROJECT_SOURCES = project.v braavos_host_spi.v braavos_bit_engine.v braavos_fifo.v braavos_crc.v braavos_byte_engine.v braavos_store.v braavos_delay.v sram_bb.v
+ 
+ # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
+ # SIM also skips the macro's blackbox declaration in src/sram_bb.v.
+diff --git a/src/braavos_delay.v b/src/braavos_delay.v
+new file mode 100644
+index 0000000..66cfc8d
+--- /dev/null
++++ b/src/braavos_delay.v
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (c) 2026 BRAAVOS team
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * One pin, 0 to 63 steps later. A step is one delay cell, 0.25 to 0.6 ns by process, voltage and temperature: six parts
++ * of 1, 2, 4, 8, 16 and 32 cells, each with a way around it. With `ring` the delay listens to itself instead and swings
++ * as fast as it is long, so that a program can measure the steps against the clock.
++ */
++`default_nettype none
++
++module braavos_delay (
++    input  wire       on,
++    input  wire       ring,
++    input  wire [5:0] steps,
++    input  wire       pin,
++    output wire       late
++);
++`ifdef SCL_sg13cmos5l_stdcell
++  wire [6:0] w;
++  assign w[0] = on & (ring ? ~late : pin);
++  assign late = w[6];
++  genvar i, k;
++  generate
++    for (i = 0; i < 6; i = i + 1) begin : part
++      wire [(1 << i):0] c;
++      assign c[0] = w[i];
++      for (k = 0; k < (1 << i); k = k + 1) begin : cells
++        (* keep *) sg13cmos5l_dlygate4sd3_1 d (.A(c[k]), .X(c[k + 1]));
++      end
++      (* keep *) sg13cmos5l_mux2_1 m (.A0(w[i]), .A1(c[1 << i]), .S(steps[i]), .X(w[i + 1]));
++    end
++  endgenerate
++`else
++  // a simulator that only knows clocks sees no delay and no ring; verify/fine puts both outside the chip
++  assign late = on & ~ring & pin;
++  wire _unused = &{1'b0, steps};
++`endif
++endmodule

@@ -3178,3 +3178,33 @@ or less is known before, nothing gets shorter.
 **Limits.** Only instructions that calculate, in a row, without a jump into them: loads, ports and branches stay where they are. Three-instruction answers are not searched completely. It says nothing about a better plan for the whole program. Programs where pauses matter must be tested again when words really go; we have not rewritten any, the contest's firmware is unchanged.
 
 `python -m pytest shorter` (2.5 min), `PYTHONPATH=. python -m pytest -p shorter.along full` lists them for any bench.
+
+### A clock of 17 ns, a pin in steps of 0.4 (Jan 1 2027) works, simulation: 120-fine.patch (after 119)
+
+**Idea.** Everything in our chip happens once a clock, 16.7 ns. Much of what a wire tells is finer. Another contest entry, Vernier (danieltyukov), places its output edges with calibrated delay lines; FPGAs have such a delay in every input pin, and memory controllers use them to look at fast data at the right moment. What does our chip gain from one, and how cheap can it be?
+
+**The chip change** (`verify/fine/fine.patch`): a chain of 63 delay cells in six parts, 1, 2, 4, 8, 16 and 32, each with a way around it, and one register, LATE. Lane input 21 is then any two-way pin as it was 0 to 63 cells ago, a cell is 0.25 to 0.6 ns. Nothing measures or stores anything: a signal that repeats is looked at again and again with other settings, as a sampling oscilloscope does.
+**The chip knows its own cells:** one more bit and the delay listens to itself, inverted. It then swings, an engine counts 512 swings, and the crystal says how long they were. So heat, voltage and the factory don't matter.
+
+| | |
+|---|---|
+| more logic | 0.39 % |
+| rough layout | fits the same tiles, 3.91 ns to spare in the slowest corner (3.72 before) |
+| for who doesn't use it | proved: every register and wire as before; the chip's own tests 78 of 78; 50 new made-up jobs as the chip without it |
+| all 64 delays as the chip works them out, 2,000 simulated chips from -40 to 125 degrees | half of the chips to 0.33 ns or better, the worst 0.75 |
+
+**First use: a cable to a hand's breadth** (`ruler.py`). Idea 66 finds the length of a cable from the echoes of ordinary messages, in steps of 1.7 m, one clock. With 64 messages and 64 settings, and the same for the moment when the edge leaves our own pin, 24 cables of 0.5 to 40 m, any protocol, any chip between the corners, a receiver that switches anywhere between 40 and 60 % of the voltage, edges that take 3 ns and more:
+
+| error | half of them | worst |
+|---|---|---|
+| straight away | 4 cm | 18 cm |
+| after measuring one cable of known length | 1.1 cm | 4 cm |
+
+**Second use: 60 Mbit/s, a bit on every clock** (`double.py`). A device that answers on both edges of a 30 MHz clock, as fast memories do, its answer 4 to 50 ns late and 4 to 9 ns of every 16.7 unsteady. The chip lets it send words that it knows, tries the settings and stays in the middle of the good ones. Then 300 words in a row, without a pause, into the byte-engine's memory
+(ten words in exactly 160 clocks): 78 of 78 frames right, from 26 devices. Without the delay 57 of 78: whoever looks once a clock has no choice when.
+
+**Checked.** The simulator of our benches knows no time between two clocks, so there the delay lies outside the chip. iverilog with cells that take their time says the same for all 64 settings in three corners (`cells.py`). Without the knowledge that a swing of less than two clocks looks slower than it is, cold chips would be wrong by nanoseconds: the cold corner is in the tests.
+
+**Limits.** Simulation. The cable is ideal but for loss and rounding; real pads add noise, and how evenly real cells are made is a guess (3 %). The pin must not change while a setting is changed. The layout needs one more line that tells the timing tools to leave this path alone (`fine.sdc`); without it they try to repair a delay that is meant. Nothing claimed as new: time measurement by delay lines and read levelling are common.
+
+`python -m pytest fine` (5 min), `python fine/ruler.py 3`, `python fine/double.py 0 1`, `python fine/proofs.py`.

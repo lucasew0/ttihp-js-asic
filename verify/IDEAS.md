@@ -140,7 +140,7 @@ The two it gains are clocked receives with 20 to 22 ns pulses. Too few to change
 
 ## Half-clock edges: a very short reset (Dec 26 2026)
 
-Codex pointed out that `braavos_halfedge` can come out of reset inverted if reset is high at one rising edge and gone before the next
+A review pointed out that `braavos_halfedge` can come out of reset inverted if reset is high at one rising edge and gone before the next
 falling edge. True for the block alone (reproduced). It cannot happen in the chip: its reset comes from a flop, so it always lasts over
 a falling edge. 191,189 half-clock checks with one-clock resets from a flop: none wrong. Anyone who reuses the block must keep that.
 
@@ -2789,7 +2789,7 @@ and three layouts made on our own computer: merged v0.1 5,111, half-clock chip 5
 
 **Limits.** "The same as our source", not "right": for that there are the model and the tests. The cells do what the kit's tables say. Speed is the business of timing analysis, and so is that a clock gate's enable is settled in time. The memory macro is only asked the same questions. Registers start from any content, so nothing is said about power-up that a reset would not repair anyway. For another chip the few lines at the top of `chip.py` have to change.
 
-**Corrected the same day (108b-shared.patch).** A friend's Codex, reading `same.py`, found a hole: if two registers of the source share one in the netlist, both were taken to hold the same value and only their steps were compared, never how they begin. Two registers that hold different values for ever would have slipped through, as a circuit of two registers shows (`test_same.py`). Now such pairs must be equal after a reset, pins that only one side has count as a difference, two more pins of the memory are compared, and the control asks for "it differs" and doesn't take a crash for it. Found and repaired in another thread of ours; the five builds were compared again with it, 17 pins of the memory more in each (5,020 to 5,590 values): none different, no pair of registers in one.
+**Corrected the same day (108b-shared.patch).** A review, reading `same.py`, found a hole: if two registers of the source share one in the netlist, both were taken to hold the same value and only their steps were compared, never how they begin. Two registers that hold different values for ever would have slipped through, as a circuit of two registers shows (`test_same.py`). Now such pairs must be equal after a reset, pins that only one side has count as a difference, two more pins of the memory are compared, and the control asks for "it differs" and doesn't take a crash for it. Found and repaired in another thread of ours; the five builds were compared again with it, 17 pins of the memory more in each (5,020 to 5,590 values): none different, no pair of registers in one.
 
 **Added the same day (108c-lost.patch).** With sleeping registers (idea 107) synthesis drops the names of the 112 bits of r1 to r7, and the comparison reported 45 differences that were none. `lost.py` gives each nameless
 register the name of the source's register that takes the same values when a load writes it. That is only a guess, which the solver then checks like everything else. Written in another thread of ours for the combined chip,

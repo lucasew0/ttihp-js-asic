@@ -106,6 +106,6 @@ SELF = "ldi r1, 0xAB\n{}ld r2, [{}]\nout r2, 0x0C\nhalt\n{}"
     (SELF.format("in r3, 0x0D\n", "r3+0", ""), True),                                                    # anywhere
     (SELF.format("in r3, 0x0D\nandi r3, 0x0F\n", "r3+16", ""), False)])                                  # behind the program for sure
 def test_a_word_that_the_program_reads_as_data_stays(text, kept):
-    """codex/0068: the first instruction is of no use, but the program looks at it"""
+    """A review: the first instruction is of no use, but the program looks at it"""
     words = assemble(text)[0]
     assert (shorten(words, 0, lambda w: of_text(text, w), search)[1][0] == words[0]) == kept

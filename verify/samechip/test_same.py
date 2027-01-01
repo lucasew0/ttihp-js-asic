@@ -1,4 +1,4 @@
-"""Tiny circuits for same.py itself: what it must not call the same (the first four are from Codex's report 0063)."""
+"""Tiny circuits for same.py itself: what it must not call the same (the first four are from a review)."""
 import same
 
 R = {"type": "$_FF_", "connections": {"Q": [3], "D": [2]}}

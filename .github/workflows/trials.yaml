@@ -1,0 +1,86 @@
+# Lays the same chip out with several settings, up to the last step before detailed routing (under two hours),
+# and prints what decides the rest: wires over the limit, and timing. The placer's result changes with every
+# small change of a setting, and a crowded one can't be routed within the six hours of a job.
+name: trials
+on:
+  push:
+    branches: [combined-trials-swift-sum]
+permissions:
+  contents: read
+env:
+  PDK: ihp-sg13cmos5l
+
+jobs:
+  trial:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: d65, set: '{"PL_TARGET_DENSITY_PCT": 65}' }
+          - { name: gates-d65, set: '{"PL_TARGET_DENSITY_PCT": 65, "SYNTH_CLOCKGATE_MIN_WIDTH": 4, "SYNTH_CLOCKGATE_POSEDGE_ICG": "sg13cmos5l_lgcp_1/GATE/CLK/GCLK"}' }
+          - { name: gates-d60, set: '{"PL_TARGET_DENSITY_PCT": 60, "SYNTH_CLOCKGATE_MIN_WIDTH": 4, "SYNTH_CLOCKGATE_POSEDGE_ICG": "sg13cmos5l_lgcp_1/GATE/CLK/GCLK"}' }
+          - { name: gates-d55, set: '{"PL_TARGET_DENSITY_PCT": 55, "SYNTH_CLOCKGATE_MIN_WIDTH": 4, "SYNTH_CLOCKGATE_POSEDGE_ICG": "sg13cmos5l_lgcp_1/GATE/CLK/GCLK"}' }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: TinyTapeout/tt-support-tools
+          ref: main
+          path: tt
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Change the settings
+        env:
+          SET: ${{ matrix.set }}
+        run: |
+          python - <<'P'
+          import json, os, re
+          text = open('src/config.json').read()
+          for key, value in json.loads(os.environ['SET']).items():
+              line = f'"{key}": {json.dumps(value)},'
+              text, n = re.subn(rf'"{key}": [^,\n]*,', line, text)
+              if not n:
+                  text = text.replace('"CLOCK_PERIOD":', line + '\n  "CLOCK_PERIOD":', 1)
+              assert json.loads(text)[key] == value
+          open('src/config.json', 'w').write(text)
+          P
+          git diff src/config.json
+      - name: Tools
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y librsvg2-bin pngquant
+          pip install -r tt/requirements.txt
+          ./tt/tt_tool.py --create-user-config --pdk $PDK
+          pip install librelane==3.1.0
+      - name: Layout up to the last step before detailed routing
+        run: |
+          grep -n "run-tag wokwi" tt/*.py
+          sed -i 's/--run-tag wokwi/--run-tag wokwi --to OpenROAD.STAMidPNR-3/' tt/*.py
+          ./tt/tt_tool.py --harden --pdk $PDK > harden.log 2>&1 || true
+          tail -n 25 harden.log; ls runs/wokwi
+          ls -d runs/wokwi/*-project-resizertimingpostgrt
+      - name: Wires over the limit
+        if: always()
+        run: |
+          for d in runs/wokwi/*-globalrouting runs/wokwi/*-repairdesignpostgrt runs/wokwi/*-resizertimingpostgrt; do
+            echo "== $d"; cat $d/*.log | awk '/Final congestion report/{f=1} f' | grep '^Metal.*%.*/\|^Total ' | tail -5
+            grep -h 'Total wirelength' $d/*.log | tail -1
+          done
+          grep -h 'legalized HPWL\|RSZ-0032\|RSZ-0038\|RSZ-0040' runs/wokwi/*/*.log
+      - uses: TinyTapeout/ciel-action@v1
+        if: always()
+        with:
+          pdk_name: ihp-sg13cmos5l
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: /home/runner/pdk
+      - name: Timing
+        if: always()
+        run: |
+          P=$(realpath "/home/runner/pdk/$PDK"); S=$(ls -d runs/wokwi/*-project-resizertimingpostgrt)
+          for c in slow fast; do
+            docker run --rm -v "$PWD:/w" -v "$P:/pdk:ro" -w /w -e STEP=/w/$S -e PDK_DIR=/pdk -e CORNER=$c \
+              ghcr.io/librelane/librelane:3.1.0 openroad -exit -no_splash test/early.tcl
+          done

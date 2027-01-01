@@ -46,9 +46,11 @@ module tt_um_lucasew0_braavos (
   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
   reg         rd_by_f1, rd_by_f2;     // the same for the feeder
 
+  wire [31:0] greet;          // see the mailbox
+
   braavos_host_spi u_host (
       .clk(clk), .rst(rst),
-      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
+      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso), .greet(greet),
       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
       .bus_rvalid(bus_rvalid & ~rd_by_be2 & ~rd_by_f2), .bus_rdata(bus_rdata)
   );
@@ -207,8 +209,9 @@ module tt_um_lucasew0_braavos (
 
   // Input sources for the lane crossbar
   wire [5:0]  uo_proto, uo_loop;      // the output-only pins, and the same as heard inside the chip
-  wire [31:0] src_vec = {11'd0, ui_s2[4:0], 2'd0, uo_loop, uio_s2};
-  wire [31:0] src_vec_h = {11'd0, ui_h2[4:0], 2'd0, uo_loop, uio_h2};
+  wire        sum0, sum1;             // the checksum is the one that it should be
+  wire [31:0] src_vec = {11'd0, ui_s2[4:0], sum1, sum0, uo_loop, uio_s2};
+  wire [31:0] src_vec_h = {11'd0, ui_h2[4:0], sum1, sum0, uo_loop, uio_h2};
   wire [3:0]  e_lin_h [0:3];
 
   genvar ge;
@@ -338,12 +341,12 @@ module tt_um_lucasew0_braavos (
                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc0_rdata),
                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
                       .init_tx(ini_tx), .init_rx(ini_rx),
-                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx0), .rx_sum(sum_rx0));
+                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx0), .rx_sum(sum_rx0), .match(sum0));
   braavos_crc u_crc1 (.clk(clk), .rst(rst), .csr_we(csr_we & (ca[7:3] == 5'b10100)),
                       .csr_addr(ca[2:0]), .csr_wdata(b_wdata), .csr_rdata(crc1_rdata),
                       .tx_v(tx_v), .tx_bit(tx_b), .rx_v(rx_v), .rx_bit(rx_b),
                       .init_tx(ini_tx), .init_rx(ini_rx),
-                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx1), .rx_sum(sum_rx1));
+                      .tx_sum_v(txs_v), .rx_sum_v(rxs_v), .tx_sum(sum_tx1), .rx_sum(sum_rx1), .match(sum1));
 
   // ------------------------------------------------------------------
   // Feeder: SRAM to and from the engines' queues, CSR 0xC0 to 0xCF
@@ -404,6 +407,12 @@ module tt_um_lucasew0_braavos (
   braavos_fifo u_b2h (.clk(clk), .rst(rst), .push(b2h_push), .wdata(b_wdata), .pop(b2h_pop), .clear(1'b0),
                       .rdata(b2h_head), .empty(b2h_empty), .full(b2h_full), .level(b2h_lvl));
   reg host_irq;
+
+  // What the host hears before its data: two bits and two levels (0 to 4 words) in each byte
+  assign greet = {~h2b_full, ~|h2b_lvl[2:1], tx_lvl[5:0],           // 11: 3 words or more fit into the mailbox, 10: one or two, 00: none
+                       |e_irq, be_run, tx_lvl[11:6],
+                       b2h_lvl[2] | b2h_lvl[1], b2h_lvl[2] | b2h_lvl[0], rx_lvl[5:0],   // words from the byte-engine, 3 means 3 or 4
+                       1'b0, host_irq, rx_lvl[11:6]};
 
   // ------------------------------------------------------------------
   // Global CSRs

@@ -57,6 +57,7 @@ class Crc:
     feed: int = 0           # byte being fed, and bits left
     feed_left: int = 0
     left: int = 0           # places still to be searched
+    match: int = 0          # a clock ago the sum was what the high half of init says; lanes can listen to it
     can_search: int = 0     # patch 33
     settings = 0x1FFF       # no annotation: the same for all; 0x7FF on a chip whose engines do not know the checksum
 
@@ -79,6 +80,7 @@ class Crc:
         """tx, rx: (valid, bit) of each engine as 4-bit masks; init_*, sum_*: 4-bit masks."""
         c = self.cfg
         width, reflected = field_(c, 0, 5) + 1, bit(c, 5)
+        self.match = (bit(c, 4) ^ 1) & pick((self.crc & 0xFFFF) == (self.init >> 16), 1, 0)
         tap = pick(self.tap_v, 1, 0)
         feeding = pick(self.feed_left != 0, 1, 0) & (tap ^ 1)
         lsb_first = bit(c, 10)

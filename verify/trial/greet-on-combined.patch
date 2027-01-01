@@ -1,0 +1,122 @@
+diff --git a/src/braavos_host_spi.v b/src/braavos_host_spi.v
+--- a/src/braavos_host_spi.v
++++ b/src/braavos_host_spi.v
+@@ -3,6 +3,9 @@
+  * BRAAVOS host port: SPI target (mode 0), oversampled by clk (SCK <= clk/4).
+  *   0x02 aH aL  dH dL  dH dL ...   write 16-bit words, address auto-increments
+  *   0x03 aH aL  xx     dH dL ...   read 16-bit words after one dummy byte
++ *   0x12, 0x13                     the same, but every word at the same address: fills or empties a queue. A word
++ *                                  leaves the queue when the host takes its first bit, not before
++ * While the host sends the command, the address and the dummy byte, MISO tells how full the queues are (greet).
+  * Only the first word of a read burst has side effects (FIFO pops); later words are
+  * prefetched speculatively, so read FIFOs one word per transaction.
+  * Inputs must already be synchronised to clk.
+@@ -16,6 +19,7 @@
+     input  wire        csn,
+     input  wire        mosi,
+     output wire        miso,
++    input  wire [31:0] greet,         // four bytes, the first one on top; each byte is taken at one moment
+ 
+     output reg         bus_req,
+     output reg         bus_we,
+@@ -38,6 +42,9 @@
+   wire rise = sck & ~sck_d;
+   wire fall = ~sck & sck_d;
+   wire [7:0] byte_in = {sr_in[6:0], mosi};
++  wire is_read = (cmd == 8'h03) || (cmd == 8'h13);
++  wire is_write = (cmd == 8'h02) || (cmd == 8'h12);
++  wire stay = cmd[4];
+   wire _unused = &{sr_in[7], cur[15:8], 1'b0};
+ 
+   assign miso = sr_out[7];
+@@ -56,7 +63,7 @@
+       if (csn) begin
+         bit_cnt <= 3'd0;
+         bidx    <= 4'd0;
+-        sr_out  <= 8'd0;
++        sr_out  <= greet[31:24];
+       end else begin
+         if (rise) begin
+           sr_in   <= byte_in;
+@@ -68,32 +75,44 @@
+               4'd1: addr[15:8] <= byte_in;
+               4'd2: begin
+                 addr[7:0] <= byte_in;
+-                if (cmd == 8'h03) begin
+-                  bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
+-                  addr <= {addr[15:8], byte_in} + 16'd1;
++                if (is_read) begin
++                  // a queue is looked at when byte 3 has said how full it is, not before: a word may come in between
++                  bus_req <= !stay; bus_we <= 1'b0; bus_addr <= {addr[15:8], byte_in}; bus_spec <= 1'b0;
++                  addr <= {addr[15:8], byte_in} + {15'd0, ~stay};
+                 end
+               end
+               default: begin
+-                if (cmd == 8'h02) begin
++                if (is_write) begin
+                   if (bidx[0]) hi_byte <= byte_in;           // 3, 5, 7 ...: high byte
+                   else begin                                  // 4, 6, 8 ...: low byte, write
+                     bus_req <= 1'b1; bus_we <= 1'b1; bus_addr <= addr;
+                     bus_wdata <= {hi_byte, byte_in};
+-                    addr <= addr + 16'd1;
++                    addr <= addr + {15'd0, ~stay};
+                   end
+                 end
+               end
+             endcase
+           end
++          // A queue: the word on its way is taken with its first bit, the next one is looked at with its ninth
++          if (is_read && stay && bidx >= 4'd4 && bit_cnt == 3'd0) begin
++            bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= bidx[0];
++          end
+         end
+         if (fall) begin
+-          if (bit_cnt == 3'd0 && cmd == 8'h03 && bidx >= 4'd4) begin
++          if (bit_cnt == 3'd0 && bidx < 4'd4) begin
++            sr_out <= (bidx == 4'd0) ? greet[31:24] : (bidx == 4'd1) ? greet[23:16] : (bidx == 4'd2) ? greet[15:8] : greet[7:0];
++            if (bidx == 4'd3 && is_read && stay) begin
++              bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= 1'b1;
++            end
++          end else if (bit_cnt == 3'd0 && is_read) begin
+             if (!bidx[0]) begin
+               // next byte is a high byte: take the prefetched word, fetch the following one
+               cur    <= rbuf;
+               sr_out <= rbuf[15:8];
+-              bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= 1'b1;
+-              addr   <= addr + 16'd1;
++              if (!stay) begin
++                bus_req <= 1'b1; bus_we <= 1'b0; bus_addr <= addr; bus_spec <= 1'b1;
++                addr   <= addr + 16'd1;
++              end
+             end else begin
+               sr_out <= cur[7:0];
+             end
+diff --git a/src/project.v b/src/project.v
+--- a/src/project.v
++++ b/src/project.v
+@@ -46,9 +46,11 @@
+   reg         rd_by_be2;      // the read returning now was issued by the byte-engine
+   reg         rd_by_f1, rd_by_f2;     // the same for the feeder
+ 
++  wire [31:0] greet;          // see the mailbox
++
+   braavos_host_spi u_host (
+       .clk(clk), .rst(rst),
+-      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso),
++      .sck(ui_s2[7]), .csn(ui_s2[6]), .mosi(ui_s2[5]), .miso(h_miso), .greet(greet),
+       .bus_req(h_req), .bus_we(h_we), .bus_addr(h_addr), .bus_wdata(h_wdata), .bus_spec(h_spec),
+       .bus_rvalid(bus_rvalid & ~rd_by_be2 & ~rd_by_f2), .bus_rdata(bus_rdata)
+   );
+@@ -405,6 +407,12 @@
+                       .rdata(b2h_head), .empty(b2h_empty), .full(b2h_full), .level(b2h_lvl));
+   reg host_irq;
+ 
++  // What the host hears before its data: two bits and two levels (0 to 4 words) in each byte
++  assign greet = {~h2b_full, ~|h2b_lvl[2:1], tx_lvl[5:0],           // 11: 3 words or more fit into the mailbox, 10: one or two, 00: none
++                       |e_irq, be_run, tx_lvl[11:6],
++                       b2h_lvl[2] | b2h_lvl[1], b2h_lvl[2] | b2h_lvl[0], rx_lvl[5:0],   // words from the byte-engine, 3 means 3 or 4
++                       1'b0, host_irq, rx_lvl[11:6]};
++
+   // ------------------------------------------------------------------
+   // Global CSRs
+   // ------------------------------------------------------------------

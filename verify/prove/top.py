@@ -73,7 +73,8 @@ def glue(src, lo, hi):
         feeder_read = staticmethod(lambda a: i["u_feed.csr_rdata"])
         byte_pc = staticmethod(lambda: i["u_be.pc_o"])
     for f in ("u_h2b", "u_b2h"):
-        assume.append((r.inputs[f + ".empty"] == 1) == (r.inputs[f + ".level"] == 0))
+        level = r.inputs[f + ".level"]                      # never more than four words (prove/parts.py: FIFO)
+        assume += [(r.inputs[f + ".empty"] == 1) == (level == 0), (r.inputs[f + ".full"] == 1) == (level == 4), z3.ULE(level, 4)]
 
     ahead = "sram_by_be" in r.state         # the chip keeps twice who asked: the same whenever the memory is written
     stray = lambda at: z3.If(at["sram_wen"] == 1, at["sram_by_be"] ^ at["rd_by_be1"], z3.BitVecVal(0, 1))
@@ -100,8 +101,10 @@ def glue(src, lo, hi):
         events = (sum(eng(k, "rx_avail") << k for k in range(4)) | (any_("tx_space") << 4)
                   | ((i["u_h2b.empty"] ^ 1) << 5) | ((any_("irq") | i["u_feed.done"] | pick(g.twin_differ != 0, 1, 0)) << 6) | (is_(g.timer, 0xFFFF) << 7))
         box = is_(a, C.MAILBOX)
+        sums = i["u_crc0.match"] | (i["u_crc1.match"] << 1)
+        greeting = C.greet(*([eng(k, n) for k in range(4)] for n in ("tx_level", "rx_level")), i["u_h2b.level"], i["u_b2h.level"], any_("irq"), g.byte_run, g.host_irq)
         out_pairs = [
-            ("uo_out", g.pins[2] | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
+            ("greeting", greeting, o["u_host.greet"]), ("uo_out", g.pins[2] | (g.host_irq << 6) | (i["u_host.miso"] << 7), o["uo_out"]),
             ("host sck", bit(g.ui2, 7), o["u_host.sck"]), ("host csn", bit(g.ui2, 6), o["u_host.csn"]),
             ("host mosi", bit(g.ui2, 5), o["u_host.mosi"]),
             ("host valid", g.read2 & ((g.by_byte2 | g.by_feeder2) ^ 1), o["u_host.bus_rvalid"]), ("host data", data, o["u_host.bus_rdata"]),
@@ -134,8 +137,8 @@ def glue(src, lo, hi):
             mine = is_(a >> 5, at)
             running = eng(k, "running")
             out_pairs += [
-                (e + "lane_in", g.lanes(eng(k, "lane_in_sel"), uo), o[e + "lane_in"]),
-                (e + "lane_in_h", g.lanes_earlier(eng(k, "lane_in_sel"), uo), o[e + "lane_in_h"]),
+                (e + "lane_in", g.lanes(eng(k, "lane_in_sel"), uo, sums), o[e + "lane_in"]),
+                (e + "lane_in_h", g.lanes_earlier(eng(k, "lane_in_sel"), uo, sums), o[e + "lane_in_h"]),
                 (e + "instr", i[f"g_store_{k}_.u_store.rdata"], o[e + "instr"]),
                 (e + "csr_we", wr & mine, o[e + "csr_we"]), (e + "csr_re", rd & mine, o[e + "csr_re"]),
                 (e + "csr_addr", a & 31, o[e + "csr_addr"]), (e + "csr_wdata", b.data, o[e + "csr_wdata"]),

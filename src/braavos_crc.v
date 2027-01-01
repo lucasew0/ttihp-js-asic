@@ -10,6 +10,9 @@
  *   +7 SEARCH [13:0] how many places. Steps VALUE with zeros, one place per clock, until it equals INIT. Put into INIT what
  *      damage did to the checksum and into VALUE what a flip of the last bit does: the count that is left is then the place
  *      of the flipped bit, from 1 for the first. 0: nowhere. Bit 15 reads 1 while it searches.
+ * match, an input that every lane can choose (14 for CRC0, 15 for CRC1): with a width of up to 16, VALUE equals INIT hi,
+ *      which such a sum doesn't use (but SEARCH does, write 0 there for it). Engines see a bit in it three clocks after the
+ *      clock that sampled the bit.
  */
 `default_nettype none
 
@@ -25,7 +28,8 @@ module braavos_crc #(parameter SEARCH = 1) (
     // The checksum as it goes over the wire, for the engine and direction that this unit follows.
     // A strobe moves on to the next bit, which is there on the second clock after it.
     input  wire [3:0]  tx_sum_v, rx_sum_v,
-    output wire [3:0]  tx_sum, rx_sum
+    output wire [3:0]  tx_sum, rx_sum,
+    output reg         match
 );
   reg [12:0] cfg;
   reg [13:0] left;
@@ -109,6 +113,8 @@ module braavos_crc #(parameter SEARCH = 1) (
       end
     end
   end
+
+  always @(posedge clk) match <= ~rst & ~wm1[4] & (crc[15:0] == init[31:16]);
 
   always @* begin
     case (csr_addr)

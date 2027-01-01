@@ -82,7 +82,7 @@ def _generic(src, module, cls, regs, step, assume=(), extra=None, lists=(), para
 def crc(src, off=False, without=False):
     """`off`: a unit that can search, against the model of one that can't, as long as nobody switches the search on.
     `without`: the unit built without the search (CRC0)."""
-    regs = dict(cfg="cfg", poly="poly", init="init", crc="crc", tap_v="tap_v", tap_bit="tap_bit", tap_init="tap_ini", tap_sum="tap_sum",
+    regs = dict(cfg="cfg", poly="poly", init="init", crc="crc", tap_v="tap_v", tap_bit="tap_bit", tap_init="tap_ini", tap_sum="tap_sum", match="match",
                 feed="feed_sr", feed_left="feed_cnt")
     cls, where, params = Crc, (), ()
     if without:
@@ -119,7 +119,7 @@ def host(src):
                 next_addr="addr", fetched="rbuf", current="cur", req="bus_req", we="bus_we", addr="bus_addr", data="bus_wdata",
                 spec="bus_spec")
     return _generic(src, "braavos_host_spi", HostPort, regs, lambda m, i: m.step(
-        i["sck"], i["csn"], i["mosi"], i["bus_rvalid"], i["bus_rdata"]),
+        i["sck"], i["csn"], i["mosi"], i["bus_rvalid"], i["bus_rdata"], i["greet"]),
         extra=lambda m, r: [("miso", m.miso, r.outputs["miso"])])
 
 

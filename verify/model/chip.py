@@ -93,13 +93,13 @@ class Glue:
         return self.drive([pick(r, 15, x) for r, x in zip(reset, outs)],
                           [pick(r, 0, x & (self.held(k) ^ 15)) for k, (r, x) in enumerate(zip(reset, oes))])
 
-    def lanes(self, select, uo):
-        """The four lane inputs of an engine; sources: uio 0-7, uo 8-13, ui[4:0] 16-20, else 0"""
-        return self.selected(select, self.uio2, uo, self.ui2)
+    def lanes(self, select, uo, sums=0):
+        """The four lane inputs of an engine; sources: uio 0-7, uo 8-13, the checksums are right 14-15, ui[4:0] 16-20, else 0"""
+        return self.selected(select, self.uio2, uo | (sums << 6), self.ui2)
 
-    def lanes_earlier(self, select, uo):
+    def lanes_earlier(self, select, uo, sums=0):
         """The same half a clock before. The chip hears its own output-only pins on whole clocks only."""
-        return self.selected(select, self.uio_early2, uo, self.ui_early2)
+        return self.selected(select, self.uio_early2, uo | (sums << 6), self.ui_early2)
 
     @staticmethod
     def selected(select, uio, uo, ui):
@@ -257,6 +257,14 @@ class Access:
         return self.valid & self.we & pick(self.addr >> 5 == (PROGRAMS << 9) | k, 1, 0)
 
 
+def greet(tx, rx, to_byte, to_host, irq, byte_runs, host_irq):
+    """What the host hears before its data, four bytes: how many words each queue holds, and in two bits how the mailbox stands"""
+    room = pick(to_byte == 4, 0, pick(to_byte <= 1, 3, 2))
+    waiting = pick(to_host == 4, 3, to_host)
+    two = lambda top, levels: (top << 6) | (levels[1] << 3) | levels[0]
+    return (two(room, tx[:2]) << 24) | (two((irq << 1) | byte_runs, tx[2:]) << 16) | (two(waiting, rx[:2]) << 8) | two(host_irq, rx[2:])
+
+
 class Chip:
     def __init__(self, fixes=False, search=0, ahead=0):
         self.fixes, self.search, self.ahead = fixes, search, ahead     # search: CRC1 can look for a flipped bit; ahead: the byte-engine can fetch ahead
@@ -335,6 +343,8 @@ class Chip:
                   | (int(any(f.level < 4 for f in self.tx)) << 4) | (int(self.to_byte.level > 0) << 5)
                   | (int(any(e.s.irq for e in self.engines) or any(self.feeder.done) or g.twin_differ > 0) << 6) | (int(g.timer == 0xFFFF) << 7))
         a, wr, rd = b.addr & 255, b.writes_register(), b.reads_register()
+        greeting = greet([f.level for f in self.tx], [f.level for f in self.rx], self.to_byte.level, self.to_host.level,
+                         int(any(e.s.irq for e in self.engines)), g.byte_run, g.host_irq)
 
         self.feeder.step(wr and a >> 4 == FEEDER >> 4, a & 15, b.data, free, space, avail, heads, returned & by_feeder, data,
                          tx_level=[f.level for f in self.tx], rx_level=[f.level for f in self.rx])
@@ -343,6 +353,7 @@ class Chip:
         taps, seen = [], []
         running = [e.s.run for e in self.engines]
         tx_sum, rx_sum = (self.crcs[0].sums()[i] | self.crcs[1].sums()[i] for i in (0, 1))
+        sums = self.crcs[0].match | (self.crcs[1].match << 1)
         for k, e in enumerate(self.engines):
             sel = e.cfg.in0 | (e.cfg.in1 << 5) | (e.cfg.in2 << 10) | (e.cfg.in3 << 15)
             at = g.answers_to(k)
@@ -350,7 +361,7 @@ class Chip:
             tx, rx = self.tx[k], self.rx[k]
             state = (e.s.pc, e.s.run, e.s.irq, tx.level, rx.level, rx.head & 511 if rx.level else 0)
             pins, register, words = (e.lane_out(), sel), self.engine_read(k, a & 31), rx.level
-            act = e.step(word[k], g.lanes(sel, uo), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4), tx_sum >> at & 1, rx_sum >> at & 1),
+            act = e.step(word[k], g.lanes(sel, uo, sums), E.Fifos(tx.head, int(tx.level == 0), int(rx.level == 4), tx_sum >> at & 1, rx_sum >> at & 1),
                          wr & mine, a & 31, b.data, g.starts(k), (g.g_stop >> at) & 1)
             answer = put >> at & 1
             tx.step((wr and mine and a & 31 == 12) or answer, data if answer else b.data, act.tx_pop, clear >> at & 1 | act.undo & 1)
@@ -393,7 +404,7 @@ class Chip:
         halted, byte_reset, run = self.byte.halted, g.byte_reset, g.byte_run
         sck, csn, mosi = bit(g.ui2, 7), bit(g.ui2, 6), bit(g.ui2, 5)
         grant = self.byte.req & (b.by_host ^ 1)
-        self.host.step(sck, csn, mosi, returned & ((by_byte | by_feeder) ^ 1), data)
+        self.host.step(sck, csn, mosi, returned & ((by_byte | by_feeder) ^ 1), data, greeting)
         if byte_reset:
             self.byte = ByteEngine()
         else:

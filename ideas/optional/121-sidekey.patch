@@ -1,105 +1,37 @@
-diff --git a/verify/signed/signed.py b/verify/signed/signed.py
-index 25eeacd..007bfdc 100644
---- a/verify/signed/signed.py
-+++ b/verify/signed/signed.py
-@@ -20,7 +20,11 @@ from braavos.byteasm import assemble as basm  # noqa: E402
- 
- NAMES = T.NAMES + ["DEAF", "STOP", "SIGN", "SIGN2"]
- CHIP_KEY = [0x1918, 0x1110, 0x0908, 0x0100]          # for the tests, from the paper on SPECK
--KEYS = 1 + len(NAMES)
-+CHIP_IV = [0xACE1, 0x2B7F]                           # the secret start of the CBC-MAC: loaded with the key, never on the wire
-+#                                                      (a model of the chip's switching recovers the key when this start is 0, 0 and
-+#                                                       the attacker knows the first words; a secret start removes that known input.
-+#                                                       In practice the owner picks a fresh random pair; these two are only for the tests.)
-+KEYS = 1 + len(NAMES) + len(CHIP_IV)    # first round key's word, after the names and the two secret IV words
- assert KEYS < 32
- 
- CHECK = """
-@@ -35,8 +39,8 @@ learn:  li   r6, BUF
-         ld   r1, [r3+1]
-         st   r1, [r0+SIGN2]
-         st   r0, [r3]                   ; (a lesson of an odd length is filled up with a 0)
--        ldi  r1, 0
--        ldi  r2, 0
-+        ld   r1, [r0+IV0]               ; start the CBC-MAC from the secret IV, not 0, 0
-+        ld   r2, [r0+IV1]
- two_:   ld   r3, [r6]
-         xor  r1, r3
-         ld   r3, [r6+1]
-@@ -96,8 +100,9 @@ def round_keys(key):
-     return out
- 
- 
--def signature(key, words):
--    x, y, keys = 0, 0, round_keys(key)
-+def signature(key, words, iv=None):
-+    iv = CHIP_IV if iv is None else iv
-+    x, y, keys = iv[0], iv[1], round_keys(key)
-     words = list(words) + [0] * (len(words) % 2)
-     for a, b in zip(words[::2], words[1::2]):
-         x, y = speck(keys, x ^ a, y ^ b)
-@@ -111,10 +116,11 @@ def sign(key, lesson):
-     return seal(body + signature(key, body))
- 
- 
--def image(key, change=(), more=()):
-+def image(key, change=(), more=(), iv=None):
-     """`more`: names of further words that the program keeps"""
-+    iv = CHIP_IV if iv is None else iv
-     e0, e1 = R.eng(0, 0) & 0xFF, R.eng(1, 0) & 0xFF
--    kept = [*NAMES, *more]
-+    kept = [*NAMES, *more, "IV0", "IV1"]
-     names = {n: 1 + i for i, n in enumerate(kept)} | {"KEYS": 1 + len(kept)}
-     assert names["KEYS"] < 32
-     ports = dict(STATUS=e0 + R.E_STATUS, FLAGS=e0 + R.E_FLAGS, RX=e0 + R.E_RXFIFO, CTRL1=e1, START1=e1 + R.E_START, WRAP1=e1 + 2, DIV1=e1 + R.E_DIV_INT, FRAC1=e1 + 4,
-@@ -127,6 +133,7 @@ def image(key, change=(), more=()):
-         text = text.replace(old, new)
-     text = text.format(magic=MAGIC, rest=HEAD + 4, head=HEAD, own=R.uo(T.SCRATCH), pull=assemble("pull").words[0])
-     data = [0] * len(kept) + round_keys(key)[::-1]
-+    data[names["IV0"] - 1], data[names["IV1"] - 1] = iv        # the secret CBC-MAC start, stored with the key
-     code, labels = basm(text.replace(".space", "\n".join(f".word {w}" for w in data)), origin=0, consts={**names, **ports})
-     assert len(code) <= ports["BUF"], len(code)
-     return code, {**labels, **ports, **names}, len(code)
 diff --git a/verify/signed/test_leak.py b/verify/signed/test_leak.py
 new file mode 100644
-index 0000000..cf4bca0
+index 0000000..6bcd22c
 --- /dev/null
 +++ b/verify/signed/test_leak.py
-@@ -0,0 +1,73 @@
-+"""A property the signed lock has to keep: its power must not hand over the key.
+@@ -0,0 +1,86 @@
++"""A finding about the signed-driver lock: its power can give the key away. No chip change — a model, on the
++same round keys the chip uses.
 +
-+The signature is a SPECK32/64 CBC-MAC. A model of the chip's switching (the Hamming weight of the state that
-+changes each clock) lets a correlation attack read the first round key out of a few hundred traces WHEN the
-+MAC starts from 0, 0 and the attacker knows the first words of the lesson. Starting it from a secret IV
-+(`signed.CHIP_IV`, loaded with the key and never put on the wire) takes that known input away.
++The signature is a SPECK32/64 chained checksum (CBC-MAC) that starts from 0, 0. A chip that computes one
++draws a little more or less current as its state turns over, and a first-order model of that — the Hamming
++weight of the state after each step — lets a correlation attack read the first round key, because the attacker
++knows the first words of a lesson and so knows the cipher's input (Kocher and others 1999; Brier, Clavier and
++Olivier 2004). No real chip was measured.
 +
-+The test measures, on the algorithm (the same round keys the chip uses), how strongly the first round output
-+correlates with the model for the CORRECT low byte of the first round key. Knowing the key, the defender asks
-+only "is the leak there?"; it searches for no key and peels off no round, so it is a property test, not an
-+extractor. With the secret IV the correlation sits at the noise floor (the key does not leak); two controls
-+that can fail show the leak it removes: the old 0, 0 start, and a secret start the attacker happens to know
-+(so it is the secrecy that protects, not merely a non-zero constant)."""
++A secret start value (an IV) was considered as a repair and does NOT close the leak: the first thing that
++happens to the start is an XOR with a word the attacker knows, exactly as AES whitens with its key in the first
++step, so the start leaks in the same way and can be learned first — after which it is the known start again.
++The secret start only makes the attack one step longer. The practical defence is to bound how many traces an
++attacker can take (the lock already pauses ~0.1 s after a wrong signature; going deaf after a handful of tries
++until the host reloads the chip would bound it), and the full fix is masking. This test states the finding and
++its limit; it searches for no key (it works with the known correct byte) and recovers nothing."""
 +
 +import numpy as np
 +import pytest
-+from signed import CHIP_IV, round_keys  # noqa: E402  (conftest sets the paths)
++from signed import round_keys  # noqa: E402  (conftest sets the paths)
 +
 +HW = np.bitwise_count(np.arange(65536, dtype=np.uint16)).astype(float)
-+FLOOR = 0.20     # a correlation this small is noise: the byte does not leak
-+STRONG = 0.50    # a correlation this large singles the byte out: it leaks
++FLOOR = 0.20     # a correlation this small is noise
++STRONG = 0.50    # a correlation this large singles a value out
 +
 +
 +def _ror(x, n):
 +    return (x >> n | x << (16 - n)) & 0xFFFF
-+
-+
-+def _first_round_x(words, keys, iv):
-+    """The activity model: Hamming weight of the first round output over one block of each message."""
-+    a = np.asarray(words)
-+    x = (np.full(len(a), iv[0], dtype=np.int64) ^ a[:, 0]) & 0xFFFF
-+    y = (np.full(len(a), iv[1], dtype=np.int64) ^ a[:, 1]) & 0xFFFF
-+    x = ((x >> 7 | x << 9) + y & 0xFFFF) ^ keys[0]
-+    return HW[x]
 +
 +
 +def _corr(h, t):
@@ -108,15 +40,24 @@ index 0000000..cf4bca0
 +    return abs((h @ t) / (np.sqrt((h ** 2).sum()) * np.sqrt((t ** 2).sum()) + 1e-9))
 +
 +
-+def _leak_signal(key, iv_real, attacker_knows_iv, n=2000, seed=0):
-+    """How strongly the trace correlates with the model for the correct low byte of the first round key."""
++def _first_round_x(words, keys, iv=(0, 0)):
++    """The activity model: Hamming weight of the first round output over one block of each message."""
++    a = np.asarray(words)
++    x = (np.full(len(a), iv[0], dtype=np.int64) ^ a[:, 0]) & 0xFFFF
++    y = (np.full(len(a), iv[1], dtype=np.int64) ^ a[:, 1]) & 0xFFFF
++    x = ((x >> 7 | x << 9) + y & 0xFFFF) ^ keys[0]
++    return HW[x]
++
++
++def _leak_signal(key, n=2000, seed=0):
++    """How strongly the trace correlates with the model for the correct low byte of the first round key,
++    on the chip's 0, 0 start (what the attacker, who knows the first word, can build)."""
 +    rng = np.random.default_rng(seed)
 +    ks = round_keys(key)
 +    words = rng.integers(0, 65536, size=(n, 2))
-+    trace = _first_round_x(words, ks, iv_real)
-+    iv_seen = iv_real if attacker_knows_iv else (0, 0)             # secret start: the attacker has to guess 0
-+    s = (_ror((words[:, 0] ^ iv_seen[0]) & 0xFFFF, 7) + ((words[:, 1] ^ iv_seen[1]) & 0xFFFF)) & 0xFFFF
-+    model = HW[(s ^ ks[0]) & 0xFF]                                # the model at the known correct byte
++    trace = _first_round_x(words, ks)
++    s = (_ror(words[:, 0], 7) + words[:, 1]) & 0xFFFF
++    model = HW[(s ^ ks[0]) & 0xFF]
 +    return _corr(model, trace)
 +
 +
@@ -124,18 +65,28 @@ index 0000000..cf4bca0
 +
 +
 +@pytest.mark.parametrize("i,key", list(enumerate(KEYS)))
-+def test_a_secret_start_hides_the_key(i, key):
-+    """With the secret IV the attacker can not know, the first round byte sits at the noise floor."""
-+    assert _leak_signal(key, CHIP_IV, False, seed=i) < FLOOR
++def test_the_key_leaks_from_the_zero_start(i, key):
++    """The finding: with the lock's 0, 0 start the first round key stands out of the modelled power."""
++    assert _leak_signal(key, seed=i) > STRONG
 +
 +
 +@pytest.mark.parametrize("i,key", list(enumerate(KEYS)))
-+def test_control_the_old_zero_start_leaks_it(i, key):
-+    """Before the repair the MAC started from 0, 0: the byte leaks (so this test can fail)."""
-+    assert _leak_signal(key, [0, 0], False, seed=i) > STRONG
++def test_control_an_unrelated_model_is_at_the_noise_floor(i, key):
++    """Control that can fail: a model built from numbers unrelated to the trace correlates at the noise
++    floor, so the detector is not simply always firing."""
++    rng = np.random.default_rng(500 + i)
++    ks = round_keys(key)
++    words = rng.integers(0, 65536, size=(2000, 2))
++    trace = _first_round_x(words, ks)
++    junk = HW[rng.integers(0, 256, 2000)]
++    assert _corr(junk, trace) < FLOOR
 +
 +
 +@pytest.mark.parametrize("i,key", list(enumerate(KEYS)))
-+def test_control_a_known_start_leaks_it(i, key):
-+    """A secret start only helps while it stays secret: known, the byte leaks again."""
-+    assert _leak_signal(key, CHIP_IV, True, seed=i) > STRONG
++def test_a_secret_start_does_not_close_it(i, key):
++    """The limit of the secret-start idea: the start is XORed with a word the attacker knows, so it leaks in
++    the same way and can be learned first. Asked with the known correct start, not by searching for it."""
++    rng = np.random.default_rng(100 + i)
++    words, start = rng.integers(0, 65536, size=(2000, 2)), rng.integers(0, 65536, 2)
++    for k in (0, 1):
++        assert _corr(HW[(words[:, k] ^ start[k]) & 0xFF], HW[words[:, k] ^ start[k]]) > STRONG

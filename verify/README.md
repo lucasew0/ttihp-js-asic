@@ -101,8 +101,8 @@ Only a failed comparison counts. A test that hangs or crashes on the broken chip
 | `lookup/`, `twin/`, `feeder/` | 17, 16 and 17 of 45 | 38, 36 and 38 % |
 | Proofs | 43 of 45 | 96 % |
 
-- **None got past everything.** One of the two that the proofs let pass is in the program store, which they do not cover. In the other the byte-engine waits for an event and never goes on. The proofs say that each
-  instruction does the right thing when it runs, not that it runs at last. Fuzzing, `undo/` and `feeder/` refuse it.
+- **None got past everything.** One of the two that the proofs let pass is in the program store, which they do not cover. In the other the byte-engine waits for an event and never goes on. Fuzzing, `undo/` and `feeder/` refuse it.
+  The proofs asked only with fetching ahead on whether an instruction runs at last. They now ask it with fetching ahead off too, and refuse this break as well; the table counts as it was before.
 - The two that change nothing: the carry of an OR, which nobody reads, and the value after reset of a bus that is written before it is used.
 - **An earlier round on the version before found a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
   model and proofs had left the half-clock pins out. The chip was right. `test/test_half_in.py` now tries it, and the model and the proofs

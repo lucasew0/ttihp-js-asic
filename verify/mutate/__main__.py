@@ -155,6 +155,8 @@ def main():
     design = Design(a.design, a.src, a.v01)
     chosen, total = pick(design, a.count, a.seed)
     chosen = chosen[:a.limit]
+    if "PART" in os.environ:
+        chosen = chosen[int(os.environ["PART"])::12]
     rows = json.load(open(a.out)) if os.path.exists(a.out) else []
     if a.report:
         mine = {(m.file, m.start, m.kind) for m in chosen}

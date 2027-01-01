@@ -1,4 +1,4 @@
-# Repeats on GitHub, side by side, the tests whose results the README and the write-up quote
+# Repeats on GitHub: random programs on chips with a planted fault, in twelve parts
 name: check
 on:
   push:
@@ -6,16 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  quoted:
+  fuzz:
     runs-on: ubuntu-26.04
-    timeout-minutes: 300
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: "faults proofs", run: "python -m mutate --seed 47 --limit 48 --layers proofs --out /tmp/r.json; echo BEGIN; cat /tmp/r.json; echo; echo END" }
-          - { name: "fetchahead and half", run: "python -m fetchahead && python -m half" }
-    name: ${{ matrix.name }}
+        part: [control, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    name: fuzz ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -24,7 +22,11 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
-          pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis pytest numpy
-          yowasp-yosys -V                       # the first call builds its cache, which takes a while
-      - name: Run
-        run: cd verify && ${{ matrix.run }}
+          pip install -r test/requirements.txt z3-solver yowasp-yosys hypothesis pytest numpy
+          yowasp-yosys -V
+      - name: Plant faults
+        run: |
+          cd verify
+          if [ ${{ matrix.part }} = control ]; then python -m mutate --control --jobs 2 --layers fuzz --out /tmp/r.json
+          else NO_CONTROL=1 PART=${{ matrix.part }} python -m mutate --seed 47 --limit 48 --jobs 2 --layers fuzz --out /tmp/r.json; fi
+          echo BEGIN; cat /tmp/r.json; echo; echo END

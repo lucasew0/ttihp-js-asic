@@ -94,7 +94,7 @@ fields = [["LANE2", 4, 0, "rw", "same for lane 2"], ["LANE3", 12, 8, "rw", "same
 name = "SSCFG"
 at = 0x0A
 reset = 0
-fields = [["LANE", 1, 0, "rw", "lane that side-set drives"], ["DIFF", 2, 2, "rw", "OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level"],
+fields = [["LANE", 1, 0, "rw", "lane that side-set drives"], ["DIFF", 2, 2, "rw", "OUT TSR drives the neighbour lane (0 and 1, 2 and 3) with the opposite level; OUT 0, 1 and REFLEX do not"],
   ["DPLL_HALF", 3, 3, "rw", "an edge restarts the tick with half a tick (not in a477263)"]]
 
 [[blocks.engine.regs]]

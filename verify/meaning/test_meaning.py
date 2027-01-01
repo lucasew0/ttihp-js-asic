@@ -7,6 +7,7 @@ how many are left but does not yet require zero."""
 import pytest
 
 import check
+import more
 
 
 @pytest.mark.parametrize("name", sorted(check.CHECKS))
@@ -28,3 +29,22 @@ def test_progress_is_recorded():
     print("meaning checks done: %d (+%d LANECFG bits); still to write: %d"
           % (len(check.CHECKS), len(check.LANECFG_BITS), len(left)))
     assert len(check.CHECKS) >= 7
+
+
+@pytest.mark.parametrize("names", sorted(more.MORE))
+def test_the_fields_that_need_a_program_do_what_their_meaning_says(names):
+    assert more.MORE[names]() is True
+
+
+def test_no_field_is_left_over():
+    """Every field that check.py only named is now shown by a check of its own."""
+    shown = set(" ".join(more.MORE).split())
+    assert set(check.TODO) - shown == set()
+    alone = {"LANES.LEVEL", "BYTE_STATUS.RUN", "GCTRL.BYTE_STOP", "STATUS.RUN"}        # read by the checks in check.py
+    assert set(check.COVERED_HERE) - shown == alone
+
+
+def test_diff_is_for_the_queue_only():
+    """SSCFG.DIFF: OUT TSR drives both lanes, OUT 0, 1 and REFLEX only their own."""
+    assert more.diff("tsr") is True
+    assert more.diff("constant") is False

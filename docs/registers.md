@@ -44,7 +44,7 @@ Access: rw reads back as written; ro is read only; wo only acts on a write; rc i
 | 0x09 | LANEIN1 | 0x0 | 4:0 | LANE2 | rw | same for lane 2 |
 |  |  |  | 12:8 | LANE3 | rw | same for lane 3 |
 | 0x0a | SSCFG | 0x0 | 1:0 | LANE | rw | lane that side-set drives |
-|  |  |  | 2 | DIFF | rw | OUT drives the neighbour lane (0 and 1, 2 and 3) with the opposite level |
+|  |  |  | 2 | DIFF | rw | OUT TSR drives the neighbour lane (0 and 1, 2 and 3) with the opposite level; OUT 0, 1 and REFLEX do not |
 |  |  |  | 3 | DPLL_HALF | rw | an edge restarts the tick with half a tick (not in a477263) |
 | 0x0b | STATUS |  | 0 | REFLEX | ro | a reflex slot has matched |
 |  |  |  | 1 | COLLISION | ro | a released or high lane read 0 |

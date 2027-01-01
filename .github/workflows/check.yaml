@@ -1,44 +1,30 @@
-# Repeats on GitHub what takes long: the 640 protocols on the gates of the finished layout, and the planted faults
+# Repeats on GitHub, side by side, the tests whose results the README and the write-up quote
 name: check
 on:
   push:
     branches: [combined-undo-twins-margin-check]
 permissions:
-  actions: read
   contents: read
 jobs:
-  gates640:
+  quoted:
     runs-on: ubuntu-26.04
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-      - uses: actions/download-artifact@v8
-        with:
-          name: GDS_logs
-          run-id: 52809931057
-          github-token: ${{ github.token }}
-          path: logs
-      - name: Install
-        run: |
-          sudo apt-get update -y && sudo apt-get install -y verilator sigrok-cli
-          pip install -r test/requirements.txt z3-solver yowasp-yosys hypothesis pytest
-      - name: Four protocols at once on the gates
-        run: |
-          N=$(find "$PWD/logs" -path '*wokwi/final/nl/*.nl.v' | head -1); ls -la "$N"; sha256sum "$N"; verilator --version
-          cp "$N" /tmp/netlist.nl.v; rm -rf logs
-          time VERIFY_GATES=/tmp/netlist.nl.v python verify/four/run.py --once --save /tmp/gates.jsonl
-          echo BEGIN; cat /tmp/gates.jsonl; echo END
-  faults:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 350
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        layers: ["first8,unseen", "fuzz", "undo,lookup", "twin,feeder", "proofs", "long"]
-    name: faults ${{ matrix.layers }}
+        include:
+          - { name: cores, run: "cores/fetch.sh && python -m pytest -q cores/test_cores.py" }
+          - { name: prove, run: "python -m prove" }
+          - { name: undo both ways, run: "python undo/link.py --seeds 200 --first c1fb5f1_" }
+          - { name: undo receiving, run: "python undo/link.py --seeds 200 --first c1fb5f1_ --roles in" }
+          - { name: undo after, run: "python undo/link.py --seeds 200 --first c1fb5f1_ --roles in --by after" }
+          - { name: undo during, run: "python undo/link.py --seeds 200 --first c1fb5f1_ --roles in --by during" }
+          - { name: teach, run: "python teach/study.py formats --count 320 --seed readme1" }
+          - { name: flips, run: "python twin/flips.py --seed 20261229 --count 1200" }
+          - { name: isolate, run: "python -m isolate" }
+          - { name: harmless partner paths again, run: "python -m pytest -q harmless partner paths again" }
+          - { name: four controls, run: "python four/run.py --spoil" }
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -47,9 +33,6 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
-          pip install -r test/requirements.txt z3-solver yowasp-yosys hypothesis pytest
-      - name: Plant faults
-        run: |
-          cd verify
-          python -m mutate --seed 47 --limit 48 --layers ${{ matrix.layers }} --out /tmp/r.json
-          echo BEGIN; cat /tmp/r.json; echo; echo END
+          pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis pytest
+      - name: Run
+        run: cd verify && ${{ matrix.run }}

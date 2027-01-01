@@ -18,9 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { chip: clock-gates, run: 52981182823 }    # ac12c63, combined-trials-clock-gates
-          - { chip: asleep, run: 52981172816 }         # 6810235, combined-trials-asleep
-          - { chip: alone, run: 52982505236 }          # d7f0b2f, combined-trials-alone
+          - { chip: both-gates, run: 53087201544 }     # 51b345d, combined-trials-swift-sum-gates
     name: timing ${{ matrix.chip }}
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chip: [clock-gates, asleep, alone]
+        chip: [both-gates]
         clock: [{ corner: slow, high: 55 }, { corner: slow, high: 45 }, { corner: fast, high: 55 }]
         tests: [test, test_half, test_half_in, test_parts]
     steps:
@@ -106,8 +104,7 @@ jobs:
       matrix:
         include:
           - { chip: margin, run: 52809931057 }
-          - { chip: clock-gates, run: 52981182823 }
-          - { chip: asleep, run: 52981172816 }
+          - { chip: both-gates, run: 53087201544 }
     name: power ${{ matrix.chip }}
     steps:
       - uses: actions/checkout@v7
@@ -157,10 +154,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { chip: clock-gates, run: 52981182823, commit: dd13eb5 }
-          - { chip: asleep, run: 52981172816, commit: dd13eb5 }
-          - { chip: alone, run: 52982505236, commit: d7f0b2f }
-          - { chip: control, run: 52981172816, commit: '1773146' }    # another source: differences must show, so this one is to fail
+          - { chip: both-gates, run: 53087201544, commit: 51b345d }
+          - { chip: control, run: 53087201544, commit: dd13eb5 }    # another source: differences must show, so this one is to fail
     name: same ${{ matrix.chip }}
     continue-on-error: ${{ matrix.chip == 'control' }}
     steps:

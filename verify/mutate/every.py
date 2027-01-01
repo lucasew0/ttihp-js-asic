@@ -28,7 +28,8 @@ def jobs_for(name, src):
     if name == "project.v":
         return top.jobs(src)
     if name == "braavos_bit_engine.v":
-        return engine.jobs(src, True) + roundtrip.jobs(src, True)
+        whole = [j for j in top.jobs(src) if "their parts" in j[0] or "whole chip" in j[0]]        # what the top level relies on
+        return engine.jobs(src, True) + roundtrip.jobs(src, True) + whole
     word = {"braavos_fifo.v": "FIFO", "braavos_crc.v": "CRC", "braavos_host_spi.v": "host port", "braavos_feeder.v": "feeder"}[name]
     return [j for j in parts.jobs(src) if word in j[0]]
 

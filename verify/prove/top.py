@@ -203,12 +203,17 @@ def reset(src):
 
 def low(src):
     """What pins.parts says about the lanes of an engine is so. run_store is running, by a flop of its own that is always
-    the opposite of run."""
+    the opposite of run. And a lane asks its pin to change half a clock late when its own bit says so, or when half-clock
+    timing is on and the divider's fraction of a clock is a half or more."""
     r = pins.engine(src, cut=["braavos_fifo"])
     o, opposite = r.outputs, lambda at: at["halt_s"] == ~at["run"]
     valid(opposite(r.next.each(lambda t: r.subst(t, {"rst": 1}))))
     valid(z3.And(opposite(r.next), o["run_store"] == o["running"]), [opposite(r.state)])
     valid(z3.And(pins.parts(o, "")))
+    if "lane_late" in o:
+        r = pins.engine(src, cut=["braavos_fifo"], half=True)
+        later = z3.And(r.state["cfg_half"] == 1, z3.UGE(r.state["frac_acc"], 128))
+        valid(z3.And([(z3.Extract(k, k, r.outputs["lane_late"]) == 1) == z3.Or(z3.Extract(k, k, r.state["cfg_late"]) == 1, later) for k in range(4)]))
     return 0
 
 

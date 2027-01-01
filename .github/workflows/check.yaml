@@ -1,4 +1,4 @@
-# Repeats on GitHub: random programs on chips with a planted fault, in twelve parts
+# Repeats on GitHub: every small change of the two big files, against the proofs
 name: check
 on:
   push:
@@ -6,14 +6,30 @@ on:
 permissions:
   contents: read
 jobs:
-  fuzz:
+  every:
     runs-on: ubuntu-26.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        part: [control, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    name: fuzz ${{ matrix.part }}
+        include:
+          - { name: "braavos_bit_engine 0", file: braavos_bit_engine.v, part: 0/8 }
+          - { name: "braavos_bit_engine 1", file: braavos_bit_engine.v, part: 1/8 }
+          - { name: "braavos_bit_engine 2", file: braavos_bit_engine.v, part: 2/8 }
+          - { name: "braavos_bit_engine 3", file: braavos_bit_engine.v, part: 3/8 }
+          - { name: "braavos_bit_engine 4", file: braavos_bit_engine.v, part: 4/8 }
+          - { name: "braavos_bit_engine 5", file: braavos_bit_engine.v, part: 5/8 }
+          - { name: "braavos_bit_engine 6", file: braavos_bit_engine.v, part: 6/8 }
+          - { name: "braavos_bit_engine 7", file: braavos_bit_engine.v, part: 7/8 }
+          - { name: "project 0", file: project.v, part: 0/8 }
+          - { name: "project 1", file: project.v, part: 1/8 }
+          - { name: "project 2", file: project.v, part: 2/8 }
+          - { name: "project 3", file: project.v, part: 3/8 }
+          - { name: "project 4", file: project.v, part: 4/8 }
+          - { name: "project 5", file: project.v, part: 5/8 }
+          - { name: "project 6", file: project.v, part: 6/8 }
+          - { name: "project 7", file: project.v, part: 7/8 }
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -21,12 +37,10 @@ jobs:
           python-version: '3.11'
       - name: Install
         run: |
-          sudo apt-get update -y && sudo apt-get install -y verilator iverilog sigrok-cli
-          pip install -r test/requirements.txt z3-solver yowasp-yosys hypothesis pytest numpy
+          pip install z3-solver yowasp-yosys hypothesis pytest numpy
           yowasp-yosys -V
       - name: Plant faults
         run: |
           cd verify
-          if [ ${{ matrix.part }} = control ]; then python -m mutate --control --jobs 2 --layers fuzz --out /tmp/r.json
-          else NO_CONTROL=1 PART=${{ matrix.part }} python -m mutate --seed 47 --limit 48 --jobs 2 --layers fuzz --out /tmp/r.json; fi
+          python -u -m mutate.every ${{ matrix.file }} --part ${{ matrix.part }} --out /tmp/r.json
           echo BEGIN; cat /tmp/r.json; echo; echo END

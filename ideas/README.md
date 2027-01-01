@@ -101,6 +101,7 @@ works on this branch for 8, 11, 14, 17, 38 and 42, and for 40 after 38 (19 and 2
 | 114 | One gate of the chip is broken: what can it still do? The engines test each other, and the pattern of wrong answers names the broken part. In 73 % of the broken chips that were noticed at least three engines and everything else still work, and 27,324 times a program of ours was promised to run on a broken chip, and it ran every time. Simulation. verify/hurt/ |
 | 119 | Is there a shorter way? A search tries every shorter way to do what each few instructions of our programs do, and a solver proves what it finds: 404 of 23,969 instructions less in 83 programs (1.7 %), so by hand we were close, but some of its ways nobody here had thought of. verify/shorter/ |
 | 116 | One gate is not broken but late by a clock. Half of 2,044 such faults are noticed by our checks; of the 369 that spoil a program 49 passed the factory checks, a new kind of question finds 8 more, with the questions of 114 only 10 are left. Repairs a question of 114 that never filled its queue (114b). verify/silicon/, verify/hurt/ |
+| 122 | Is every row of the register manual (docs/registers.md) true on the chip? A test per register takes its address, reset and access from the table and holds the chip to them, the way idea 106 did for the prose; 121 reset values and 99 read-backs agree, the other access kinds each have a hand-written check, two controls catch a wrong line. Nothing wrong found. verify/fields/ |
 
 ## Verification ideas we kept
 

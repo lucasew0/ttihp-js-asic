@@ -3208,3 +3208,27 @@ or less is known before, nothing gets shorter.
 **Limits.** Simulation. The cable is ideal but for loss and rounding; real pads add noise, and how evenly real cells are made is a guess (3 %). The pin must not change while a setting is changed. The layout needs one more line that tells the timing tools to leave this path alone (`fine.sdc`); without it they try to repair a delay that is meant. Nothing claimed as new: time measurement by delay lines and read levelling are common.
 
 `python -m pytest fine` (5 min), `python fine/ruler.py 3`, `python fine/double.py 0 1`, `python fine/proofs.py`.
+
+### Is every row of the register manual true? (Jan 1 2027) works, nothing wrong found: 122-fields.patch
+
+**Idea.** Idea 106 asked whether every sentence of `docs/architecture.md` is true and found six slips. It left out the table of `docs/registers.md`, the one page a user of the chip reads most: 33 registers, 141 addresses, each with a reset value and an access kind (rw reads back, ro is read only, rc the chip changes, w1c a write of 1 clears, wo only acts, fifo pushes and pops). This test reads that table and holds the chip to it.
+
+**How** (`verify/fields/`). `parse.py` reads the table back into registers and fields, with the numbers as they stand, so a wrong address, reset or access makes a test fail. `check.py` drives each register over the host port:
+
+| what is asked of the chip | how many | result |
+|---|---|---|
+| a reset value, all bits readable: reads that after a reset | 121 addresses | all right |
+| every field rw: reads back whatever is written | 99 addresses | all right |
+| the identity is its constant and a write does not change it | 1 | right |
+
+and one hand-written check for each of the other kinds, so that rc, w1c, wo and fifo are tried too, not only read from the table: the timer counts clocks (rc); a program raises the IRQ flag and a write of 1 clears it (w1c); GCTRL starts an engine on a write and shows it running, STOP stops it (rc and wo); a word written to a transmit queue raises its level and its count (fifo). All right.
+
+**Nothing wrong was found:** the table and the chip agree everywhere. `registers.md` is generated from `sw/braavos/spec.toml`, so this also says the generator and the chip still march together.
+
+**Controls** (the test can fail). A copy of the manual whose identity reset is changed to 0xC400 is caught by the reset check; a copy that calls the read-only identity rw is caught by the read-back check, because a write to it does not stick.
+
+**What is left to the other suites, and why** (named in `check.py`, so a new register cannot slip through untested): the registers that mirror the engine's live state (STATUS, PC, Y, BYTE_STATUS, the queue levels) are read by the suites that make those states; a unit's FEED and the queues themselves act on a write or a read and are driven by the CRC and receive suites; CFG has a bit that reads 0 in the first unit and a live BUSY bit, so its rw bits are exercised by the mend and sum suites.
+
+**Limits.** Simulation, the golden Verilog. Reads and writes over the host port only; it does not prove a register right in every state, only that its access and reset are as the manual says. The descriptions in words (the "Meaning" column) are not checked here.
+
+`python -m pytest fields`, `python fields/parse.py`, `python fields/check.py`.

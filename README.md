@@ -21,7 +21,7 @@ The commands start from a clean clone ([how to install](#try-it)). Times are for
 | It speaks protocols that it was not designed for | **45 of 45** real protocols: every decoder of sigrok, an open logic analyser, that reads pins and was new to the chip (two of them read the same bus). sigrok judges. In 16 one chip plays both ends, in 17 a second chip hears the first, 12 are only sent | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
 | Four of them at once | **640 of 640** invented protocols, four at a time, all four on the wires together. With pulses near the chip's own clock, 20 to 150 ns: **589 of 640** | [below](#four-protocols-at-once) | `python verify/four/run.py` | 1 min |
 | It works with circuits that we did not write | 9 public cores, among them a USB host, a CAN controller and a debug port: **14 of 14** tests | [`verify/cores`](verify/README.md) | `verify/cores/fetch.sh && cd verify && python -m pytest cores/test_cores.py` | 2 min |
-| The Verilog does what its readable model says | **55 of 55** proofs, for every state and every input of all blocks but the program store, which random programs test | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
+| The Verilog does what its readable model says | **55 of 55** proofs, for every state and every input of all blocks; the latches of the program store are [proved apart](verify/store/__main__.py) | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
 
 All results are with their failures. What else we measured: [the write-up](docs/writeup.md) and [every test](verify/README.md).
 

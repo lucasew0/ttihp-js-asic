@@ -115,7 +115,7 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 | Can it hear them too? | a second chip gets the recording of the first at three speeds; it must say what sigrok said | 17 of 17 that were only sent before; 12 are still only sent |
 | Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 589 of 640](../README.md#four-protocols-at-once) |
 | Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [14 tests](../verify/cores/test_cores.py) |
-| Does the Verilog do what the model says? | a solver, for every state and input | 55 of 55 proofs; the program store is left to random programs |
+| Does the Verilog do what the model says? | a solver, for every state and input | 55 of 55 proofs; the latches of the program store are proved apart |
 | Can one engine disturb another? | a solver | proved: only through named channels |
 | Do the tests notice a broken chip? | 45 faults planted at random | proofs 43, random programs 35, the first eight tests 17; none got past all of them |
 

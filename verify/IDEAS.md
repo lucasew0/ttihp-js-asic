@@ -3094,7 +3094,7 @@ No damaged message was answered, no right one missed, either way. The byte-engin
 |---|---|---|
 | a damaged data packet | the answer begins and breaks off after 9 to 12 bits | silence, as the standard says |
 | one wrong bit that got through (a stuffed bit at the end) | in some packets | none |
-| answers after | 4.8 to 6.4 bit times | 4.8 to 6.2 (6.5 allowed): room for the pads of a real board |
+| answers after | 4.8 to 6.4 bit times | 4.8 to 6.2 (6.5 allowed) |
 | words of program | 436, none left | 415, 21 left |
 
 The sender looks three clocks after both lines went low. If a stuffed bit was the last one, the receiver takes one bit more two clocks later, and the sum is wrong again: too late to matter. All tests of 117 that make sense here pass, the unchanged Linux kernel too, and 150 more random conversations with all kinds of trouble (39,430 answers).
@@ -3106,7 +3106,7 @@ The chip's own 78 tests: 78 of 78 pass. 50 fresh made-up jobs, merged v0.1 again
 
 **Costs** 0.47 % more logic (426,900 against 424,903 µm²). Rough layout, slow corner: 675,019 µm² against 670,524 (+0.67 %), 3.41 ns to spare instead of 3.72.
 
-**Limits.** Simulation. Up to 16 bits: Ethernet's and FlexRay's sums are longer. The pin is also high by accident now and then in the middle of a message (one bit in 65,536 with 16 bits), so a program must look at the end only. IN tokens with a wrong sum still get a broken answer in the USB device: their five bits are compared by the byte-engine. Two sentences were missing in the patch's manual, found in a review (118b): a verdict is one clock old if the end of a message shows only one clock after its last bit; and the second unit's SEARCH compares all of INIT, so it needs 0 in the high half.
+**Limits.** Simulation. Up to 16 bits: Ethernet's and FlexRay's sums are longer. The pin is also high by accident now and then in the middle of a message (one bit in 65,536 with 16 bits), so a program must look at the end only. IN tokens with a wrong sum still get a broken answer in the USB device: their five bits are compared by the byte-engine. Measured later on the combined chip with the pads of a real board in both directions, crystal off by 600 ppm, edges off by 20 ns in all: 118 answers at 6.48 bit times at the latest (0 over 6.5), 117 at 6.49; at 30 ns 118 is late about one answer in ten. So 20 ns is the edge, not a reserve; a device with its own fixed cable may take 7.5. After a SYNC that breaks off the computer now and then has to ask a third time (9 of 11,340), never a fourth. Two sentences were missing in the patch's manual, found in a review (118b): a verdict is one clock old if the end of a message shows only one clock after its last bit; and the second unit's SEARCH compares all of INIT, so it needs 0 in the high half.
 
 `python -m pytest sum` (2 min), `python sum/reply.py` (10 s), `python sum/proofs.py` (10 s), `python sum/usbsum.py`.
 

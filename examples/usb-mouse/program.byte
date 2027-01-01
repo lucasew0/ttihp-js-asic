@@ -9,15 +9,15 @@ NEWADDR = 0x6
 REPORT = 0x7
 TOGGLE = 0x8
 CRC5_OK = 0x6
-BUF = 0x1cf
-BUF_LAST = 0x1da
-TABLE = 0x1ae
-NAK = 0xf3
-ACK = 0xf6
-EMPTY = 0x1db
-CONFIG = 0x108
-CONFIG0 = 0xfe
-CONFIG1 = 0x103
+BUF = 0x1d0
+BUF_LAST = 0x1db
+TABLE = 0x1af
+NAK = 0xf4
+ACK = 0xf7
+EMPTY = 0x1dc
+CONFIG = 0x109
+CONFIG0 = 0xff
+CONFIG1 = 0x104
 RX_FIFO  = 0x0D
 RX_CTRL  = 0x00
 RX_STAT  = 0x0B
@@ -131,6 +131,7 @@ configure: li r1, CONFIG0
 c1:     li   r2, CONFIG
         st   r1, [r2]
         st   r0, [r0+TOGGLE]
+        st   r0, [r0+REPORT]        ; one that still waits has the toggle of before: the computer would throw it away, and the next one too
         jr   r6
 long:   ldi  r3, 0
         b    skip

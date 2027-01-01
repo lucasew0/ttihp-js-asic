@@ -9,7 +9,7 @@
 | [`i2c-controller`](i2c-controller) | I2C controller that waits for a target which stretches the clock | about 370 kHz | 17 |  | [test_i2c_controller](../verify/cores/test_cores.py) | [verilog-i2c](https://github.com/alexforencich/verilog-i2c), sigrok |
 | [`i2c-target`](i2c-target) | I2C target that acknowledges its own address and no other | about 400 kHz | 23 |  | [test_i2c_target_reflex_ack](../test/test.py) | [verilog-i2c](https://github.com/alexforencich/verilog-i2c), sigrok |
 | [`usb-sniffer`](usb-sniffer) | Low-speed USB: writes down every packet | 1.5 Mbit/s, sender up to 1.5 % off | 15 | 18 | [test_usb_listen](../test/test_usb_ls.py) |  |
-| [`usb-mouse`](usb-mouse) | Low-speed USB: a mouse that a host enumerates | 1.5 Mbit/s | 23 | 234 | [test_usb_device_enumerates](../test/test_usb_ls.py) | [usb_hid_host](https://github.com/nand2mario/usb_hid_host), sigrok |
+| [`usb-mouse`](usb-mouse) | Low-speed USB: a mouse that a host enumerates | 1.5 Mbit/s | 23 | 235 | [test_usb_device_enumerates](../test/test_usb_ls.py) | [usb_hid_host](https://github.com/nand2mario/usb_hid_host), sigrok |
 | [`ethernet-sniffer`](ethernet-sniffer) | 10BASE-T: writes down whole frames | 10 Mbit/s, edges up to 8 ns early or late | 3 | 28 | [test_eth_listen](../test/test_eth10.py) |  |
 | [`ethernet-sender`](ethernet-sender) | 10BASE-T: sends frames from its memory | 10 Mbit/s | 4 | 17 | [test_eth_send](../test/test_eth10.py) |  |
 | [`ethernet-arp`](ethernet-arp) | 10BASE-T: a station that answers ARP requests for its address | 10 Mbit/s | 7 | 143 | [test_eth_arp_station](../test/test_eth10.py) |  |
@@ -23,7 +23,7 @@
 | [`swd-target`](swd-target) | SWD target: a debug port that a probe identifies and powers up | 400 kHz; 700 also passed, 850 failed | 18 | 146 | [test_swd_target](../test/test_swd.py) | sigrok |
 | [`swd-probe`](swd-probe) | SWD probe | 1 and 5 MHz | 6 | 25 | [test_swd_probe](../test/test_swd.py) | [OpenDAP](https://github.com/Wren6991/OpenDAP), sigrok |
 | [`ps2-sniffer`](ps2-sniffer) | PS/2: writes down both directions | 10 to 16.7 kHz | 15 |  | [test_ps2_listen](../test/test_ps2.py) |  |
-| [`ps2-keyboard`](ps2-keyboard) | PS/2 keyboard with its commands | 10 to 16.7 kHz | 31 | 149 | [test_ps2_keyboard](../test/test_ps2.py) | [OpenCores ps2](https://github.com/freecores/ps2) |
+| [`ps2-keyboard`](ps2-keyboard) | PS/2 keyboard with its commands | 10 to 16.7 kHz | 31 | 154 | [test_ps2_keyboard](../test/test_ps2.py) | [OpenCores ps2](https://github.com/freecores/ps2) |
 | [`ps2-host`](ps2-host) | PS/2 host: takes keys, sends commands | 10 to 16.7 kHz | 24 |  | [test_ps2_host](../test/test_ps2.py) |  |
 
 Where the last column is empty, the judge is our own model of the protocol in [`test/protocols`](../test/protocols), written from the standard and

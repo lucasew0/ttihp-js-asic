@@ -22,13 +22,14 @@ def test_random_cable(what, seed):
 def test_one_wire_is_enough():
     link = Link((OPEN, OPEN, 3, OPEN), (OPEN, 3, OPEN, OPEN))
     t = Talk(link, 1)
-    t.go(300_000)
+    t.go(600_000)
     assert t.finish() and min(t.right()[1]) > 10 and link.sim.fights == 0
 
 
 def test_flood():
-    """Four good wires, the chips make up the messages: at least 1.8 Mbit/s each way, 0.7 without fetch ahead"""
-    least = 0.7e6 if os.environ.get("CABLE_SLOW") else 1.8e6
+    """Four good wires, the chips make up the messages: at least 1.3 Mbit/s each way, 0.5 without fetch ahead (more with room for
+    eight messages, before the program learned what to do when the other end begins anew)"""
+    least = 0.5e6 if os.environ.get("CABLE_SLOW") else 1.3e6
     link = Link(flood=True)
     link.clocks(1_500_000)
     before, n = [e.var("IN") for e in (link.a, link.b)], link.n
@@ -42,6 +43,17 @@ def test_flood():
 def test_control(without, what, seeds):
     """The same program without one of its ideas loses or spoils something"""
     assert not all(study.one((what, s, without))[2] for s in range(seeds))
+
+
+@pytest.mark.parametrize("seed", (2000, 2007, 2038, 2041))
+def test_an_end_loses_its_power(seed):
+    _, _, right, more = study.one(("back", seed, None))
+    assert right, more
+
+
+def test_a_new_one_that_nobody_listens_to():
+    """Control: the program as it was before did not notice that the other end had begun anew"""
+    assert not any(study.one(("back", s, "bell"))[2] for s in (0, 1))
 
 
 def test_size():

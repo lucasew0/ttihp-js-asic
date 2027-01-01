@@ -3273,6 +3273,6 @@ optional add, not put forward for the submission chip on its own.
 
 **Limits.** Simulation. The filter delays a filtered lane by length+1 clocks, so it is for slow noisy
 buses (I2C, SMBus, 1-Wire, an open-collector interrupt), not for a fast line where a clock matters; a
-receiver's own timing must allow for the delay. One length per engine, shared by its four lanes. The
+receiver's own timing must allow for the delay. One length per engine, shared by its four lanes. On the combined chip there is also a half-clock-early sample of the pin (for half-clock mode) that goes around the filter and its guards watch the raw pin, so a plain port has a hole; the port that filters that path too is `steady-on-combined.patch`. The
 50 ns figure is the I2C spec's; at 60 MHz that is a length of about 3. Credit: the I2C-bus
 specification's spike suppression and the STM32 digital noise filter (the idea, not their code).

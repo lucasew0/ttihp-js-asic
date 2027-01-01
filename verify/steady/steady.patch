@@ -8,7 +8,7 @@ index b228e3b..30f3e86 100644
  LANECFG, LANEIN0/1, SSCFG, STATUS, TXFIFO, RXFIFO, FLAGS, reflex slots at +0x10.
 +FILTER at +0x1A is the input spike filter: bits 3:0 enable it per lane, bits 6:4 give a
 +length, and a filtered lane ignores any pulse of up to that many clocks while a change that
-+lasts longer reaches the engine that many clocks late. It is off after reset.
++lasts longer reaches the engine one clock after those (length+1). It is off after reset.
  Global at 0x80: GCTRL (start engines together, byte-engine run/reset), ID, output pin
  select (0x82 + pin), CRC0 at 0x90, CRC1 at 0xA0, mailbox at 0xB0, timer at 0xB8.
  Exact bit fields live in `sw/braavos/regs.py` and the toolchain.

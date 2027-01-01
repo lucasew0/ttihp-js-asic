@@ -99,7 +99,7 @@ limit = 2400
 title = "Every pair of situations in an engine"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider unseen -k every_pair"]
-failed = '^FAILED .* - (AssertionError|assert )'
+failed = '^FAILED .* - (AssertionError|assert |Failed: run \d)'
 limit = 600
 
 [layers.undo]

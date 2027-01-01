@@ -30,7 +30,7 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
 
-Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
+Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb numpy`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
 `VERIFY_V01=1` for the chip as it was at a477263. `VERIFY_GATES=netlist.nl.v` runs `fuzz/` and the other tests that look at the
 chip from outside on the gates of a finished layout, without delays (`gates/cells.v`).

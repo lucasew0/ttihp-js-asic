@@ -13,10 +13,7 @@ measures every answer. Run it: `python demos/1-spec-to-wire/run.py`, 35 seconds.
 
 ## What we claim, and where to check it
 
-Everything here ran on the Verilog of commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), in simulation. **Nothing has run on hardware yet.**
-The chip on this branch differs from that commit in one repair: starting the byte-engine again on the exact clock on which it halted left it
-stopped (a plain start: dead, though the run bit read 1; a start with a reset, one clock earlier: lost). `python -m fetchahead.halt` proves
-that the byte-engine is otherwise the same on every clock.
+Everything here ran on the Verilog of commit [`26efc2d`](https://github.com/lucasew0/ttihp-js-asic/tree/26efc2d/src), in simulation. **Nothing has run on hardware yet.**
 The commands start from a clean clone ([how to install](#try-it)). Times are for a computer with 4 cores.
 
 | Claim | Result | Look closer | Command | Time |
@@ -24,7 +21,7 @@ The commands start from a clean clone ([how to install](#try-it)). Times are for
 | It speaks protocols that it was not designed for | **45 of 45** real protocols: every decoder of sigrok, an open logic analyser, that reads pins and was new to the chip (two of them read the same bus). sigrok judges. In 16 one chip plays both ends, in 17 a second chip hears the first, 12 are only sent | [the list](docs/protocols.md#45-protocols-that-we-did-not-choose) | `python verify/heldout/table.py` | 3 min |
 | Four of them at once | **640 of 640** invented protocols, four at a time, all four on the wires together. With pulses near the chip's own clock, 20 to 150 ns: **589 of 640** | [below](#four-protocols-at-once) | `python verify/four/run.py` | 1 min |
 | It works with circuits that we did not write | 9 public cores, among them a USB host, a CAN controller and a debug port: **14 of 14** tests | [`verify/cores`](verify/README.md) | `verify/cores/fetch.sh && cd verify && python -m pytest cores/test_cores.py` | 2 min |
-| The Verilog does what its readable model says | **50 of 50** proofs, for every state and every input of all blocks but the program store, which random programs test | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
+| The Verilog does what its readable model says | **55 of 55** proofs, for every state and every input of all blocks but the program store, which random programs test | [how](verify/README.md#how-the-proofs-work) | `cd verify && python -m prove` | 8 min |
 
 All results are with their failures. What else we measured: [the write-up](docs/writeup.md) and [every test](verify/README.md).
 
@@ -86,7 +83,7 @@ Five things let this chip do the rest itself:
 4. **A driver can come over the wire.** A device's first message can be the program for its own protocol. **319 of 320** invented devices were understood that way, and 1 of 320 when the chip had
    been taught another device's program. A [proof](verify/harmless) shows that no such message, damaged or hostile, can overwrite the program that listens.
 5. **Two engines can run the same program and watch each other.** When they differ, both let go of their pins within two clocks. We flipped 608 stored bits: **all 78 that changed what an engine did were noticed.** Flips in the parts
-   that the two share are not: 46 of 288 spoiled the messages there, unseen. Lockstep is an old idea; here software chooses when to pay for it.
+   that the two share are not: 45 of 288 spoiled the messages there, unseen. Lockstep is an old idea; here software chooses when to pay for it.
 
 The [ten-minute write-up](docs/writeup.md) explains each with its numbers and what went wrong on the way.
 
@@ -140,7 +137,7 @@ Three other families come close in other ways. We compared documents, not measur
 On Debian or Ubuntu:
 
 ```sh
-git clone -b combined-undo-twins https://github.com/lucasew0/ttihp-js-asic && cd ttihp-js-asic
+git clone -b combined-undo-twins-margin https://github.com/lucasew0/ttihp-js-asic && cd ttihp-js-asic
 sudo apt install verilator iverilog sigrok-cli                     # verilator 5 or newer
 pip install -r test/requirements.txt -r demos/requirements.txt z3-solver yowasp-yosys hypothesis
 
@@ -171,20 +168,19 @@ One AI wrote the chip, its model and most tests, so agreement among those proves
 
 | | |
 |---|---|
-| GitHub's build: layout, Tiny Tapeout's precheck, antenna rules, layout against netlist | [passed](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52465921585), for commit `1773146` |
-| Highest clock at the slow corner | 61.8 MHz; the chip needs 60 |
-| Clock high for 40 to 60 % of its period, 20 % of the clock kept for the board | no failure in three corners (local build) |
+| GitHub's build: layout, Tiny Tapeout's precheck, antenna rules, layout against netlist | [passed](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52809931057), for commit `26efc2d` |
+| Highest clock at the slow corner | 66.1 MHz; the chip needs 60 |
+| Clock high for 40 to 60 % of its period, 20 % of the clock kept for the board | no failure in [three corners](docs/layout/clock-high-40-to-60-26efc2d.txt) |
+| Tests on the finished gates, with the real delays of gates and wires | **81 of 81**: [27 tests, three times](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52848555450), with slow and fast gates and the clock high for 45 and 55 % |
 | Room | 8x4 tiles, about two thirds full, 52,000 cells and one SRAM macro |
-| Tests on the finished gates, without delays | **26 of 26** in GitHub's build; the 640 protocols from above, four at once: **640 of 640** (local build) |
+| Tests on the finished gates, without delays | **27 of 27** in GitHub's build; the 640 protocols from above, four at once: **640 of 640** (local build of the version before the last repair) |
 
-The speed is close to what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
+The speed is not far above what is needed, so every change must be measured again. [Reports, and what is not perfect](docs/layout/README.md).
 
 ## Limits
 
 - Simulation only. No analog effects, no cable, ideal pull-ups. An [FPGA version](fpga/de10_lite) with two demos and a guide passes in simulation; nobody has run it on a board yet.
 - 32 instructions for each engine, 1 KB of memory for code and data together. A USB mouse with its tables fills 477 of the 512 words.
-- **A known fault:** if the host starts the byte-engine again on exactly the clock at which its program halts, the byte-engine says that it runs and does nothing; one clock earlier, a start with a reset is lost.
-  Stopping and starting it again helps. [Repaired in the next version](https://github.com/lucasew0/ttihp-js-asic/commit/e091730), which is not the one described here.
 - 10BASE-T is received with edges up to 8 ns early or late; the standard allows 13.5 ns. As a JTAG target the chip follows 500 kHz and fails at 600, as an SWD target 700 kHz and fails at 850.
 - Three of the 45 drawn protocols are not at full speed or complete: LPC runs at 3 MHz instead of 33, the DCF77 time signal 1,000 times too fast to save simulation time, and AC'97 lacks
   the codec's data line. 12 are only sent; the [list](docs/protocols.md) says which.

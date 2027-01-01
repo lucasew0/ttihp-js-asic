@@ -17,6 +17,9 @@ Its Verilog is that of `e091730`. The layout differs in two repairs and in two s
 - The cells stand at a density of 65 %, not 60 %, and the placer's wire length coefficient is 0.2, not 0.25. With the old settings the build hit GitHub's limit of six hours with one short left.
   The fourteen settings that we tried are on the branch `combined-undo-twins-margin-trials`.
 
+Its highest clock in the other corners is 152.0 MHz (fast) and 102.9 MHz (typical). When the clock is high for 40 to 60 % of its period, with 20 % of it kept for the board, nothing fails in any corner:
+[the numbers](clock-high-40-to-60-26efc2d.txt).
+
 The rest of this page is about the commit before both repairs.
 
 **GitHub's build of commit `1773146`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52465921585)): the numbers are near the end of the log of its job "gds". Layout, precheck and viewer passed.

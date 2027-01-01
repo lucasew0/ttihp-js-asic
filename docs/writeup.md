@@ -1,7 +1,7 @@
 # BRAAVOS in ten minutes
 
 A chip that becomes a protocol when you load one. This is the story: what the problem is, how the chip answers it, what is new in it, how we tried to prove ourselves wrong, and what does
-not work. The numbers are from commit [`1773146`](https://github.com/lucasew0/ttihp-js-asic/tree/1773146/src), all in simulation. Nothing has run on hardware.
+not work. The numbers are from commit [`26efc2d`](https://github.com/lucasew0/ttihp-js-asic/tree/26efc2d/src), all in simulation. Nothing has run on hardware.
 
 Contents: [the problem](#1-the-problem) · [the chip](#2-the-chip) · [one program, line by line](#3-one-program-line-by-line) · [five techniques](#4-five-techniques) ·
 [how we tested](#5-how-we-tested) · [what went wrong](#6-what-went-wrong) · [what it cannot do](#7-what-it-cannot-do)
@@ -103,7 +103,7 @@ Two engines can run the same program on the same pins. On every clock the chip c
 Lockstep is an old idea from safety chips. What is ours is the choice: four jobs, or two that watch themselves, decided by one register.
 
 **Test:** We turned over one random stored bit at a random moment, 1,200 times. In a pair, 608 times: 78 of them changed what an engine did, and **all 78 were noticed**: 5 one clock after a wrong level had reached a pin, the others before that or without any wrong level. In engines without a copy, 304 times: 22 did harm and
-nobody noticed. In the rest of the chip, 288 times: 46 did harm and nobody noticed, because twins do not cover what they share, such as the memory and the bus. `cd verify && python twin/flips.py --seed 20261229 --count 1200`
+nobody noticed. In the rest of the chip, 288 times: 45 did harm and nobody noticed, because twins do not cover what they share, such as the memory and the bus. `cd verify && python twin/flips.py --seed 20261229 --count 1200`
 
 ## 5. How we tested
 
@@ -115,7 +115,7 @@ One AI wrote the Verilog, the model and most of the tests. If it misunderstood s
 | Can it hear them too? | a second chip gets the recording of the first at three speeds; it must say what sigrok said | 17 of 17 that were only sent before; 12 are still only sent |
 | Can it speak four at once? | random protocols; a judge that knows only the rules | [640 of 640, fast ones 589 of 640](../README.md#four-protocols-at-once) |
 | Does it work with other people's circuits? | nine public cores, unchanged | all 9 work; [14 tests](../verify/cores/test_cores.py) |
-| Does the Verilog do what the model says? | a solver, for every state and input | 50 of 50 proofs; the program store is left to random programs |
+| Does the Verilog do what the model says? | a solver, for every state and input | 55 of 55 proofs; the program store is left to random programs |
 | Can one engine disturb another? | a solver | proved: only through named channels |
 | Do the tests notice a broken chip? | 47 faults planted at random | proofs 45, random programs 36, the first eight tests 19 |
 
@@ -129,8 +129,8 @@ A test that cannot fail proves nothing.
 
 [Everything, with commands and times](../verify/README.md).
 
-**Gates.** The chip that is made is not the Verilog but the gates that the tools made of it. On the netlist of the finished layout the 640 invented protocols, four at once, came out as before: 640 of 640. That run has no
-delays; the delays are checked by timing analysis, which leaves [0.5 ns in the slowest corner](layout/README.md).
+**Gates.** The chip that is made is not the Verilog but the gates that the tools made of it. On the netlist of a finished layout of the version before the last repair the 640 invented protocols, four at once, came out as before: 640 of 640. That run has no
+delays; the delays are checked by timing analysis, which leaves [1.5 ns in the slowest corner](layout/README.md).
 
 ## 6. What went wrong
 
@@ -143,6 +143,8 @@ delays; the delays are checked by timing analysis, which leaves [0.5 ns in the s
   Now they are in, and there is a test.
 - **The layout had an antenna fault** on one long wire, and ten rounds of adding diodes did not cure it: a diode is reached on a higher metal layer, too late for a long wire on a low one. Moving
   the wire to a higher layer did. The build was green all the time; only a line near the end of its log said so.
+- **A start could get lost.** If the host started the byte-engine on the very clock on which its program halted, or one clock earlier with a reset, the byte-engine stayed still. A test that looks for an order that explains
+  what host and engines saw found it. It is repaired, and `cd verify && python -m fetchahead.halt --old DIR` proves, against the old Verilog in DIR, that the repair changed nothing else.
 - **Edges reached the pins too late** for a board with a slow clock edge. The choice of the engine stood behind the last flop. Now each pin has flops of its own, right beside it.
 - **Ideas that we dropped.** A counter that loads itself from the queue and a lane that passes a pin straight through gained too little for their area. Many others turned out to need no new circuit, only a program.
 

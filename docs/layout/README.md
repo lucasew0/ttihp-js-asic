@@ -17,6 +17,12 @@ Its Verilog is that of `e091730`. The layout differs in two repairs and in two s
 - The cells stand at a density of 65 %, not 60 %, and the placer's wire length coefficient is 0.2, not 0.25. With the old settings the build hit GitHub's limit of six hours with one short left.
   The fourteen settings that we tried are on the branch `combined-undo-twins-margin-trials`.
 
+On its netlist, without delays, the 640 protocols of `verify/four` ran four at once: 640 of 640 right ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/53064082312), [results](../../verify/four/results/gates.jsonl), command at the top of
+[`run.py`](../../verify/four/run.py)).
+
+Its highest clock in the other corners is 152.0 MHz (fast) and 102.9 MHz (typical). When the clock is high for 40 to 60 % of its period, with 20 % of it kept for the board, nothing fails in any corner:
+[the numbers](clock-high-40-to-60-26efc2d.txt).
+
 The rest of this page is about the commit before both repairs.
 
 **GitHub's build of commit `1773146`** ([run](https://github.com/lucasew0/ttihp-js-asic/actions/runs/52465921585)): the numbers are near the end of the log of its job "gds". Layout, precheck and viewer passed.
@@ -41,7 +47,6 @@ Commits `d485dad` and `c1fb5f1` hold the same circuit: after synthesis their net
 | [clock-high-40-to-60.txt](clock-high-40-to-60.txt) | what is left when the clock is high for 40 to 60 % of its period, with 20 % of it kept for the board |
 | [antenna.txt](antenna.txt), [lvs-end.txt](lvs-end.txt) | antenna rules (an empty table: no violation), layout against netlist |
 
-On the netlist of the local build, without delays, the 640 protocols of `verify/four` ran four at once: 640 of 640 right ([results](../../verify/four/results/gates.jsonl), command at the top of
-[`run.py`](../../verify/four/run.py)).
+The 640 protocols of `verify/four` ran four at once on this netlist as well, without delays: 640 of 640 right.
 
 The [picture of the layout](../img/layout.png) shows the local build.

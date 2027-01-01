@@ -4,11 +4,14 @@
    program, and after every host write except one made on the clock just before. For any address and any traffic.
 2. effect: running an instruction, or a loaded value coming in, changes the registers, the flags, the program counter and
    the bus request exactly as the golden model (verify/model/byte_engine.py) says; on every other clock nothing changes.
-3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks (one
-   more just after a halt). And one that has been fetched never waits for the fetch of a later one.
+3. lively: with the bus free, no event missing and nothing stopped, an instruction runs within 6 clocks, or within 9
+   with fetching ahead off, as after reset (one more just after a halt). And one that has been fetched never waits for the fetch of a later one.
 4. slow (with --old DIR, the Verilog before the change): with fetching ahead off, as after reset, the bus and the host see
    the same on every clock as before the change, for all inputs.
-5. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
+5. stops: a stop or a halt ends it at once; with fetching ahead off, the instruction that it has asked for still runs, and none after it.
+   And the program counter that a register shows is the address of the next instruction, or with fetching ahead off, as in v0.1,
+   the one after it once the word is there.
+6. restart: a reset, by the pin or by G_CTRL, leaves the state of a new golden model, and nothing fetched or asked for.
 The controls break the engine and must break a proof."""
 
 import argparse
@@ -48,13 +51,13 @@ def bv(x, w=9):
     return z3.ZeroExt(w - x.size(), x) if x.size() < w else x
 
 
-def invariant(r, s):
-    """What holds on every clock: which address each word in the queue and each word on its way belongs to."""
+def invariant(r, s, words=True):
+    """What holds on every clock: which address each word in the queue and each word on its way belongs to. Without `words`, only how many they are."""
     u = lambda n: s["u." + n]
     at, word = r.inputs["at"], s["word"]
     just = z3.And(s["host_we"] == 1, s["host_wa"] == at)            # written by the host a clock ago: dropped now
     have, f1, f2, d1, d2 = u("have"), u("f1"), u("f2"), u("d1"), u("d2")
-    good = lambda where, w: z3.Implies(where == at, z3.Or(w == word, just))
+    good = lambda where, w: z3.Implies(where == at, z3.Or(w == word, just)) if words else z3.BoolVal(True)
     n = lambda b: z3.If(b, z3.BitVecVal(1, 9), z3.BitVecVal(0, 9))
     asks = z3.And(u("bus_req") == 1, u("data") == 0)
     own = z3.And(u("bus_req") == 1, u("data") == 1)
@@ -196,25 +199,69 @@ def restart(src):
     return 0
 
 
+def wakes(ir):
+    """A WAITEV that waits for nothing never wakes."""
+    return z3.Not(z3.And(z3.Extract(15, 12, ir) == 11, z3.Extract(7, 0, ir) == 0))
+
+
+def still(r, s):
+    """At most so many clocks go by before an instruction runs, with fetching ahead off."""
+    u = lambda n: s["u." + n] == 1
+    have, wait = s["u.have"] != 0, z3.And(z3.Extract(15, 12, s["u.q_0_"]) == 11, z3.Not(u("slept")))
+    own, n = z3.And(u("bus_req"), u("data")), lambda k: z3.BitVecVal(k, 4)
+    cases = [(z3.And(own, u("bus_we")), 6), (own, 8), (u("d1"), 7), (u("d2"), 6), (z3.And(have, wait), 1), (have, 0),
+             (u("f2"), 2), (u("f1"), 3), (u("bus_req"), 4)]
+    out = n(5)                                              # nothing there and nothing asked for
+    for when, clocks in reversed(cases):
+        out = z3.If(when, n(clocks), out)
+    return out
+
+
 def lively(src):
+    """With fetching ahead an instruction runs within 6 clocks, and one that has been fetched waits for no later one."""
     r = load(src)
-    easy = {"rst": 0, "run": 1, "fast": 1, "h_req": 0, "events": 255}
-    inv = [invariant(r, r.state), r.state["u.halted"] == 0]
-    # the address and the data of the words don't matter here; a WAITEV that waits for nothing never wakes
-    wakes = lambda ir: z3.Not(z3.And(z3.Extract(15, 12, ir) == 11, z3.Extract(7, 0, ir) == 0))
     st, ran, ok = dict(r.state), [], []
-    for _ in range(6):
-        sub = [(r.state[n], st[n]) for n in r.state] + [(r.inputs[n], z3.BitVecVal(v, r.inputs[n].size())) for n, v in easy.items()]
+    now = dict(rst=0, run=1, fast=1, h_req=0, events=255)
+    for k in range(6):
+        sub = [(r.state[n], st[n]) for n in r.state]
+        sub += [(v, z3.BitVecVal(now[n], v.size()) if n in now else z3.BitVec(f"{n}@{k}", v.size())) for n, v in r.inputs.items()]
         at = lambda t: z3.simplify(z3.substitute(t, *sub))
-        have = at(r.state["u.have"])
         ran.append(at(r.outputs["go"]) == 1)
-        ok.append(z3.Or(have == 0, wakes(at(r.outputs["ir"]))))
+        ok.append(z3.Or(at(r.state["u.have"]) == 0, wakes(at(r.outputs["ir"]))))
         st = {n: at(t) for n, t in r.next.items()}
-    valid(z3.Or(ran), inv + ok)
+    valid(z3.Or(ran), [invariant(r, r.state, words=False), r.state["u.halted"] == 0] + ok)
     u, ir = (lambda n: r.state["u." + n]), r.outputs["ir"]
     valid(r.outputs["go"] == 1, [r.inputs[n] == v for n, v in (("rst", 0), ("run", 1), ("fast", 1))] + [
         invariant(r, r.state), u("halted") == 0, u("have") != 0, z3.Or(u("bus_req") == 0, u("data") == 0), u("loading") == 0,
         z3.Or(z3.Extract(15, 12, ir) != 11, z3.Extract(7, 0, ir) & r.inputs["events"] != 0)])
+    return 0
+
+
+def lively_slow(src):
+    """Without it, as after reset, within 9: `still` falls with every clock on which none runs, and it is 8 at most."""
+    r = load(src)
+    now = still(r, r.state)
+    after = z3.substitute(now, *[(r.state[n], r.next[n]) for n in r.state])
+    assume = [invariant(r, r.state, words=False), r.inputs["fast"] == 0, z3.Or(r.state["u.have"] == 0, wakes(r.outputs["ir"])),
+              r.state["u.halted"] == 0, r.state["host_we"] == 0]                        # what memory answers is open
+    assume += [r.inputs[n] == v for n, v in dict(rst=0, run=1, h_req=0, events=255).items()]
+    valid(z3.Or(r.outputs["go"] == 1, z3.And(z3.ULT(after, now), r.next["u.halted"] == 0)), assume)
+    return 0
+
+
+def stops(src):
+    r = load(src)
+    u, nx = (lambda n: r.state["u." + n]), (lambda n: r.next["u." + n])
+    inv, fast = [invariant(r, r.state), r.inputs["rst"] == 0], r.inputs["fast"] == 1
+    off = z3.Or(r.inputs["run"] == 0, u("halted") == 1)
+    own = z3.And(u("bus_req") == 1, u("data") == 1, r.inputs["h_req"] == 1)          # an access of the program that waits for the bus goes on
+    valid(z3.Or(nx("bus_req") == 0, nx("data") == 1), inv + [off])                  # nothing new is asked for
+    valid(z3.And(r.outputs["go"] == 0, nx("have") == 0, nx("f1") == 0, nx("f2") == 0, z3.Or(nx("bus_req") == 0, own)), inv + [off, fast])
+    now = still(r, r.state)
+    after = z3.substitute(now, *[(r.state[n], r.next[n]) for n in r.state])
+    valid(z3.Or(r.outputs["go"] == 1, z3.ULT(after, now)), inv + [z3.Not(fast), z3.ULE(now, 4), z3.Or(u("have") == 0, wakes(r.outputs["ir"])), u("halted") == 0,
+          r.state["host_we"] == 0, r.inputs["h_req"] == 0, r.inputs["events"] == 255])
+    valid(r.outputs["shown"] == z3.If(z3.And(z3.Not(fast), u("have") != 0), u("pc") + 1, u("pc")), [])
     return 0
 
 
@@ -224,6 +271,8 @@ BREAK = {
     "a word on its way survives a jump": (r"f2   <= f1 & ~flush", "f2   <= f1"),
     "an instruction runs a clock before the loaded value is there": (r"data\) & ~loading ", "data) & ~(loading & ~d2) "),
     "one address too few is watched for the host": (r"host_gap < DEPTH", "host_gap < DEPTH-1"),
+    "a WAITEV never counts as having stood there": (r"slept <= \(have != 2'd0\)", "slept <= (have != 2'd1)"),
+    "a stop is overheard": (r"on      = run & ~halted", "on      = run | ~halted"),
 }
 
 
@@ -236,6 +285,8 @@ def control(src, what):
         try:
             fresh(d)
             between(d)
+            lively_slow(d)
+            stops(d)
         except Counterexample:
             return 0
     raise Undecided("the proofs still pass")
@@ -248,7 +299,8 @@ if __name__ == "__main__":
     src, old = vars(p.parse_args()).values()
     load(src)
     jobs = [("fresh", fresh, (src,)), ("effect: between instructions", between, (src,)), ("lively", lively, (src,)),
-            ("restart", restart, (src,))]
+            ("lively, fetching ahead off", lively_slow, (src,)),
+            ("stops", stops, (src,)), ("restart", restart, (src,))]
     jobs += [(f"effect: {n}", effect, (src, k)) for k, n in enumerate(OPS)]
     jobs += [(f"control: {c}", control, (src, c)) for c in BREAK]
     jobs += [("slow: the same as before the change", slow, (src, old))] if old else []

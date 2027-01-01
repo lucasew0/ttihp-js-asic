@@ -1,160 +1,640 @@
-{"group": 0, "wrong": [null, null, null, null]}
-{"group": 1, "wrong": [null, null, null, null]}
-{"group": 2, "wrong": [null, null, null, null]}
-{"group": 3, "wrong": [null, null, null, null]}
-{"group": 4, "wrong": [null, null, null, null]}
-{"group": 5, "wrong": [null, null, null, null]}
-{"group": 6, "wrong": [null, null, null, null]}
-{"group": 7, "wrong": [null, null, null, null]}
-{"group": 8, "wrong": [null, null, null, null]}
-{"group": 9, "wrong": [null, null, null, null]}
-{"group": 10, "wrong": [null, null, null, null]}
-{"group": 11, "wrong": [null, null, null, null]}
-{"group": 12, "wrong": [null, null, null, null]}
-{"group": 13, "wrong": [null, null, null, null]}
-{"group": 14, "wrong": [null, null, null, null]}
-{"group": 15, "wrong": [null, null, null, null]}
-{"group": 16, "wrong": [null, null, null, null]}
-{"group": 17, "wrong": [null, null, null, null]}
-{"group": 18, "wrong": [null, null, null, null]}
-{"group": 19, "wrong": [null, null, null, null]}
-{"group": 20, "wrong": [null, null, null, null]}
-{"group": 21, "wrong": [null, null, null, null]}
-{"group": 22, "wrong": [null, null, null, null]}
-{"group": 23, "wrong": [null, null, null, null]}
-{"group": 24, "wrong": [null, null, null, null]}
-{"group": 25, "wrong": [null, null, null, null]}
-{"group": 26, "wrong": [null, null, null, null]}
-{"group": 27, "wrong": [null, null, null, null]}
-{"group": 28, "wrong": [null, null, null, null]}
-{"group": 29, "wrong": [null, null, null, null]}
-{"group": 30, "wrong": [null, null, null, null]}
-{"group": 31, "wrong": [null, null, null, null]}
-{"group": 32, "wrong": [null, null, null, null]}
-{"group": 33, "wrong": [null, null, null, null]}
-{"group": 34, "wrong": [null, null, null, null]}
-{"group": 35, "wrong": [null, null, null, null]}
-{"group": 36, "wrong": [null, null, null, null]}
-{"group": 37, "wrong": [null, null, null, null]}
-{"group": 38, "wrong": [null, null, null, null]}
-{"group": 39, "wrong": [null, null, null, null]}
-{"group": 40, "wrong": [null, null, null, null]}
-{"group": 41, "wrong": [null, null, null, null]}
-{"group": 42, "wrong": [null, null, null, null]}
-{"group": 43, "wrong": [null, null, null, null]}
-{"group": 44, "wrong": [null, null, null, null]}
-{"group": 45, "wrong": [null, null, null, null]}
-{"group": 46, "wrong": [null, null, null, null]}
-{"group": 47, "wrong": [null, null, null, null]}
-{"group": 48, "wrong": [null, null, null, null]}
-{"group": 49, "wrong": [null, null, null, null]}
-{"group": 50, "wrong": [null, null, null, null]}
-{"group": 51, "wrong": [null, null, null, null]}
-{"group": 52, "wrong": [null, null, null, null]}
-{"group": 53, "wrong": [null, null, null, null]}
-{"group": 54, "wrong": [null, null, null, null]}
-{"group": 55, "wrong": [null, null, null, null]}
-{"group": 56, "wrong": [null, null, null, null]}
-{"group": 57, "wrong": [null, null, null, null]}
-{"group": 58, "wrong": [null, null, null, null]}
-{"group": 59, "wrong": [null, null, null, null]}
-{"group": 60, "wrong": [null, null, null, null]}
-{"group": 61, "wrong": [null, null, null, null]}
-{"group": 62, "wrong": [null, null, null, null]}
-{"group": 63, "wrong": [null, null, null, null]}
-{"group": 64, "wrong": [null, null, null, null]}
-{"group": 65, "wrong": [null, null, null, null]}
-{"group": 66, "wrong": [null, null, null, null]}
-{"group": 67, "wrong": [null, null, null, null]}
-{"group": 68, "wrong": [null, null, null, null]}
-{"group": 69, "wrong": [null, null, null, null]}
-{"group": 70, "wrong": [null, null, null, null]}
-{"group": 71, "wrong": [null, null, null, null]}
-{"group": 72, "wrong": [null, null, null, null]}
-{"group": 73, "wrong": [null, null, null, null]}
-{"group": 74, "wrong": [null, null, null, null]}
-{"group": 75, "wrong": [null, null, null, null]}
-{"group": 76, "wrong": [null, null, null, null]}
-{"group": 77, "wrong": [null, null, null, null]}
-{"group": 78, "wrong": [null, null, null, null]}
-{"group": 79, "wrong": [null, null, null, null]}
-{"group": 80, "wrong": [null, null, null, null]}
-{"group": 81, "wrong": [null, null, null, null]}
-{"group": 82, "wrong": [null, null, null, null]}
-{"group": 83, "wrong": [null, null, null, null]}
-{"group": 84, "wrong": [null, null, null, null]}
-{"group": 85, "wrong": [null, null, null, null]}
-{"group": 86, "wrong": [null, null, null, null]}
-{"group": 87, "wrong": [null, null, null, null]}
-{"group": 88, "wrong": [null, null, null, null]}
-{"group": 89, "wrong": [null, null, null, null]}
-{"group": 90, "wrong": [null, null, null, null]}
-{"group": 91, "wrong": [null, null, null, null]}
-{"group": 92, "wrong": [null, null, null, null]}
-{"group": 93, "wrong": [null, null, null, null]}
-{"group": 94, "wrong": [null, null, null, null]}
-{"group": 95, "wrong": [null, null, null, null]}
-{"group": 96, "wrong": [null, null, null, null]}
-{"group": 97, "wrong": [null, null, null, null]}
-{"group": 98, "wrong": [null, null, null, null]}
-{"group": 99, "wrong": [null, null, null, null]}
-{"group": 100, "wrong": [null, null, null, null]}
-{"group": 101, "wrong": [null, null, null, null]}
-{"group": 102, "wrong": [null, null, null, null]}
-{"group": 103, "wrong": [null, null, null, null]}
-{"group": 104, "wrong": [null, null, null, null]}
-{"group": 105, "wrong": [null, null, null, null]}
-{"group": 106, "wrong": [null, null, null, null]}
-{"group": 107, "wrong": [null, null, null, null]}
-{"group": 108, "wrong": [null, null, null, null]}
-{"group": 109, "wrong": [null, null, null, null]}
-{"group": 110, "wrong": [null, null, null, null]}
-{"group": 111, "wrong": [null, null, null, null]}
-{"group": 112, "wrong": [null, null, null, null]}
-{"group": 113, "wrong": [null, null, null, null]}
-{"group": 114, "wrong": [null, null, null, null]}
-{"group": 115, "wrong": [null, null, null, null]}
-{"group": 116, "wrong": [null, null, null, null]}
-{"group": 117, "wrong": [null, null, null, null]}
-{"group": 118, "wrong": [null, null, null, null]}
-{"group": 119, "wrong": [null, null, null, null]}
-{"group": 120, "wrong": [null, null, null, null]}
-{"group": 121, "wrong": [null, null, null, null]}
-{"group": 122, "wrong": [null, null, null, null]}
-{"group": 123, "wrong": [null, null, null, null]}
-{"group": 124, "wrong": [null, null, null, null]}
-{"group": 125, "wrong": [null, null, null, null]}
-{"group": 126, "wrong": [null, null, null, null]}
-{"group": 127, "wrong": [null, null, null, null]}
-{"group": 128, "wrong": [null, null, null, null]}
-{"group": 129, "wrong": [null, null, null, null]}
-{"group": 130, "wrong": [null, null, null, null]}
-{"group": 131, "wrong": [null, null, null, null]}
-{"group": 132, "wrong": [null, null, null, null]}
-{"group": 133, "wrong": [null, null, null, null]}
-{"group": 134, "wrong": [null, null, null, null]}
-{"group": 135, "wrong": [null, null, null, null]}
-{"group": 136, "wrong": [null, null, null, null]}
-{"group": 137, "wrong": [null, null, null, null]}
-{"group": 138, "wrong": [null, null, null, null]}
-{"group": 139, "wrong": [null, null, null, null]}
-{"group": 140, "wrong": [null, null, null, null]}
-{"group": 141, "wrong": [null, null, null, null]}
-{"group": 142, "wrong": [null, null, null, null]}
-{"group": 143, "wrong": [null, null, null, null]}
-{"group": 144, "wrong": [null, null, null, null]}
-{"group": 145, "wrong": [null, null, null, null]}
-{"group": 146, "wrong": [null, null, null, null]}
-{"group": 147, "wrong": [null, null, null, null]}
-{"group": 148, "wrong": [null, null, null, null]}
-{"group": 149, "wrong": [null, null, null, null]}
-{"group": 150, "wrong": [null, null, null, null]}
-{"group": 151, "wrong": [null, null, null, null]}
-{"group": 152, "wrong": [null, null, null, null]}
-{"group": 153, "wrong": [null, null, null, null]}
-{"group": 154, "wrong": [null, null, null, null]}
-{"group": 155, "wrong": [null, null, null, null]}
-{"group": 156, "wrong": [null, null, null, null]}
-{"group": 157, "wrong": [null, null, null, null]}
-{"group": 158, "wrong": [null, null, null, null]}
-{"group": 159, "wrong": [null, null, null, null]}
+{"group": 0, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/0/241", "family": "nrz", "dir": "rx", "pulse_ns": 97.5, "wrong": null}
+{"group": 0, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/0/493", "family": "sync", "dir": "tx", "pulse_ns": 290.1, "wrong": null}
+{"group": 0, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/0/546", "family": "manch", "dir": "rx", "pulse_ns": 71.8, "wrong": null}
+{"group": 0, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/0/591", "family": "reply", "dir": "both", "pulse_ns": 142.4, "wrong": null}
+{"group": 1, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/1/580", "family": "ppm", "dir": "rx", "pulse_ns": 166.6, "wrong": null}
+{"group": 1, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/1/649", "family": "nrz", "dir": "tx", "pulse_ns": 105.9, "wrong": null}
+{"group": 1, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/1/827", "family": "pwm", "dir": "tx", "pulse_ns": 549.0, "wrong": null}
+{"group": 1, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/1/872", "family": "async", "dir": "tx", "pulse_ns": 285.8, "wrong": null}
+{"group": 2, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/2/538", "family": "manch", "dir": "tx", "pulse_ns": 174.0, "wrong": null}
+{"group": 2, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/2/140", "family": "ppm", "dir": "tx", "pulse_ns": 336.3, "wrong": null}
+{"group": 2, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/2/11", "family": "pwm", "dir": "tx", "pulse_ns": 250.7, "wrong": null}
+{"group": 2, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/2/473", "family": "nrz", "dir": "tx", "pulse_ns": 95.4, "wrong": null}
+{"group": 3, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/3/627", "family": "pwm", "dir": "rx", "pulse_ns": 107.9, "wrong": null}
+{"group": 3, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/3/911", "family": "reply", "dir": "both", "pulse_ns": 613.1, "wrong": null}
+{"group": 3, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/3/225", "family": "nrz", "dir": "rx", "pulse_ns": 279.3, "wrong": null}
+{"group": 3, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/3/810", "family": "manch", "dir": "tx", "pulse_ns": 569.9, "wrong": null}
+{"group": 4, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/4/743", "family": "reply", "dir": "both", "pulse_ns": 83.0, "wrong": null}
+{"group": 4, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/4/143", "family": "reply", "dir": "both", "pulse_ns": 427.0, "wrong": null}
+{"group": 4, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/4/249", "family": "nrz", "dir": "tx", "pulse_ns": 399.4, "wrong": null}
+{"group": 4, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/4/345", "family": "nrz", "dir": "tx", "pulse_ns": 221.9, "wrong": null}
+{"group": 5, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/5/394", "family": "manch", "dir": "tx", "pulse_ns": 304.2, "wrong": null}
+{"group": 5, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/5/382", "family": "sync2", "dir": "tx", "pulse_ns": 96.0, "wrong": null}
+{"group": 5, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/5/460", "family": "ppm", "dir": "tx", "pulse_ns": 607.7, "wrong": null}
+{"group": 5, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/5/236", "family": "ppm", "dir": "tx", "pulse_ns": 92.7, "wrong": null}
+{"group": 6, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/6/127", "family": "reply", "dir": "both", "pulse_ns": 417.0, "wrong": null}
+{"group": 6, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/6/493", "family": "sync", "dir": "tx", "pulse_ns": 83.7, "wrong": null}
+{"group": 6, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/6/151", "family": "reply", "dir": "both", "pulse_ns": 70.6, "wrong": null}
+{"group": 6, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/6/490", "family": "manch", "dir": "tx", "pulse_ns": 203.0, "wrong": null}
+{"group": 7, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/7/789", "family": "sync", "dir": "rx", "pulse_ns": 136.8, "wrong": null}
+{"group": 7, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/7/288", "family": "async", "dir": "rx", "pulse_ns": 654.4, "wrong": null}
+{"group": 7, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/7/736", "family": "async", "dir": "rx", "pulse_ns": 293.6, "wrong": null}
+{"group": 7, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/7/681", "family": "nrz", "dir": "tx", "pulse_ns": 181.0, "wrong": null}
+{"group": 8, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/8/784", "family": "async", "dir": "rx", "pulse_ns": 281.9, "wrong": null}
+{"group": 8, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/8/774", "family": "sync2", "dir": "rx", "pulse_ns": 373.3, "wrong": null}
+{"group": 8, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/8/240", "family": "async", "dir": "rx", "pulse_ns": 197.8, "wrong": null}
+{"group": 8, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/8/228", "family": "ppm", "dir": "rx", "pulse_ns": 110.5, "wrong": null}
+{"group": 9, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/9/726", "family": "sync2", "dir": "rx", "pulse_ns": 586.9, "wrong": null}
+{"group": 9, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/9/449", "family": "nrz", "dir": "rx", "pulse_ns": 229.0, "wrong": null}
+{"group": 9, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/9/187", "family": "pwm", "dir": "tx", "pulse_ns": 658.1, "wrong": null}
+{"group": 9, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/9/818", "family": "manch", "dir": "rx", "pulse_ns": 207.2, "wrong": null}
+{"group": 10, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/10/902", "family": "sync2", "dir": "rx", "pulse_ns": 518.0, "wrong": null}
+{"group": 10, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/10/666", "family": "manch", "dir": "tx", "pulse_ns": 625.8, "wrong": null}
+{"group": 10, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/10/76", "family": "ppm", "dir": "tx", "pulse_ns": 163.4, "wrong": null}
+{"group": 10, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/10/210", "family": "manch", "dir": "rx", "pulse_ns": 680.9, "wrong": null}
+{"group": 11, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/11/853", "family": "sync", "dir": "rx", "pulse_ns": 335.3, "wrong": null}
+{"group": 11, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/11/275", "family": "pwm", "dir": "rx", "pulse_ns": 265.6, "wrong": null}
+{"group": 11, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/11/579", "family": "pwm", "dir": "rx", "pulse_ns": 282.7, "wrong": null}
+{"group": 11, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/11/637", "family": "sync", "dir": "tx", "pulse_ns": 108.0, "wrong": null}
+{"group": 12, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/12/363", "family": "pwm", "dir": "tx", "pulse_ns": 196.7, "wrong": null}
+{"group": 12, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/12/277", "family": "sync", "dir": "rx", "pulse_ns": 129.5, "wrong": null}
+{"group": 12, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/12/131", "family": "pwm", "dir": "rx", "pulse_ns": 415.3, "wrong": null}
+{"group": 12, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/12/779", "family": "pwm", "dir": "tx", "pulse_ns": 90.7, "wrong": null}
+{"group": 13, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/13/619", "family": "pwm", "dir": "tx", "pulse_ns": 111.3, "wrong": null}
+{"group": 13, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/13/350", "family": "sync2", "dir": "tx", "pulse_ns": 210.6, "wrong": null}
+{"group": 13, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/13/598", "family": "sync2", "dir": "rx", "pulse_ns": 122.8, "wrong": null}
+{"group": 13, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/13/179", "family": "pwm", "dir": "rx", "pulse_ns": 122.0, "wrong": null}
+{"group": 14, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/14/60", "family": "ppm", "dir": "tx", "pulse_ns": 192.2, "wrong": null}
+{"group": 14, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/14/375", "family": "reply", "dir": "both", "pulse_ns": 121.7, "wrong": null}
+{"group": 14, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/14/903", "family": "reply", "dir": "both", "pulse_ns": 72.5, "wrong": null}
+{"group": 14, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/14/398", "family": "sync2", "dir": "tx", "pulse_ns": 114.9, "wrong": null}
+{"group": 15, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/15/477", "family": "sync", "dir": "tx", "pulse_ns": 197.5, "wrong": null}
+{"group": 15, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/15/294", "family": "sync2", "dir": "rx", "pulse_ns": 433.8, "wrong": null}
+{"group": 15, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/15/176", "family": "async", "dir": "rx", "pulse_ns": 110.0, "wrong": null}
+{"group": 15, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/15/649", "family": "nrz", "dir": "tx", "pulse_ns": 115.9, "wrong": null}
+{"group": 16, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/16/476", "family": "ppm", "dir": "tx", "pulse_ns": 264.4, "wrong": null}
+{"group": 16, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/16/176", "family": "async", "dir": "rx", "pulse_ns": 387.4, "wrong": null}
+{"group": 16, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/16/324", "family": "ppm", "dir": "rx", "pulse_ns": 316.8, "wrong": null}
+{"group": 16, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/16/137", "family": "nrz", "dir": "tx", "pulse_ns": 128.3, "wrong": null}
+{"group": 17, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/17/440", "family": "async", "dir": "tx", "pulse_ns": 667.3, "wrong": null}
+{"group": 17, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/17/871", "family": "reply", "dir": "both", "pulse_ns": 646.9, "wrong": null}
+{"group": 17, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/17/149", "family": "sync", "dir": "rx", "pulse_ns": 248.0, "wrong": null}
+{"group": 17, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/17/128", "family": "async", "dir": "rx", "pulse_ns": 543.6, "wrong": null}
+{"group": 18, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/18/683", "family": "pwm", "dir": "tx", "pulse_ns": 108.8, "wrong": null}
+{"group": 18, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/18/946", "family": "manch", "dir": "rx", "pulse_ns": 195.2, "wrong": null}
+{"group": 18, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/18/26", "family": "manch", "dir": "tx", "pulse_ns": 471.5, "wrong": null}
+{"group": 18, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/18/884", "family": "ppm", "dir": "rx", "pulse_ns": 284.4, "wrong": null}
+{"group": 19, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/19/665", "family": "nrz", "dir": "tx", "pulse_ns": 165.6, "wrong": null}
+{"group": 19, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/19/718", "family": "sync2", "dir": "tx", "pulse_ns": 687.8, "wrong": null}
+{"group": 19, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/19/268", "family": "ppm", "dir": "tx", "pulse_ns": 78.0, "wrong": null}
+{"group": 19, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/19/741", "family": "sync", "dir": "rx", "pulse_ns": 167.4, "wrong": null}
+{"group": 20, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/20/79", "family": "reply", "dir": "both", "pulse_ns": 326.9, "wrong": null}
+{"group": 20, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/20/895", "family": "reply", "dir": "both", "pulse_ns": 159.8, "wrong": null}
+{"group": 20, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/20/10", "family": "manch", "dir": "tx", "pulse_ns": 437.2, "wrong": null}
+{"group": 20, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/20/400", "family": "async", "dir": "rx", "pulse_ns": 148.2, "wrong": null}
+{"group": 21, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/21/483", "family": "pwm", "dir": "rx", "pulse_ns": 368.0, "wrong": null}
+{"group": 21, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/21/923", "family": "pwm", "dir": "tx", "pulse_ns": 347.9, "wrong": null}
+{"group": 21, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/21/644", "family": "ppm", "dir": "rx", "pulse_ns": 287.7, "wrong": null}
+{"group": 21, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/21/890", "family": "manch", "dir": "tx", "pulse_ns": 665.9, "wrong": null}
+{"group": 22, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/22/335", "family": "reply", "dir": "both", "pulse_ns": 71.7, "wrong": null}
+{"group": 22, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/22/898", "family": "manch", "dir": "rx", "pulse_ns": 477.1, "wrong": null}
+{"group": 22, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/22/311", "family": "reply", "dir": "both", "pulse_ns": 347.7, "wrong": null}
+{"group": 22, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/22/276", "family": "ppm", "dir": "rx", "pulse_ns": 77.4, "wrong": null}
+{"group": 23, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/23/184", "family": "async", "dir": "tx", "pulse_ns": 85.2, "wrong": null}
+{"group": 23, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/23/559", "family": "reply", "dir": "both", "pulse_ns": 292.9, "wrong": null}
+{"group": 23, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/23/639", "family": "reply", "dir": "both", "pulse_ns": 231.5, "wrong": null}
+{"group": 23, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/23/679", "family": "reply", "dir": "both", "pulse_ns": 332.0, "wrong": null}
+{"group": 24, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/24/342", "family": "sync2", "dir": "rx", "pulse_ns": 79.8, "wrong": null}
+{"group": 24, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/24/884", "family": "ppm", "dir": "rx", "pulse_ns": 489.7, "wrong": null}
+{"group": 24, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/24/481", "family": "nrz", "dir": "rx", "pulse_ns": 112.7, "wrong": null}
+{"group": 24, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/24/763", "family": "pwm", "dir": "tx", "pulse_ns": 632.2, "wrong": null}
+{"group": 25, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/25/913", "family": "nrz", "dir": "rx", "pulse_ns": 234.9, "wrong": null}
+{"group": 25, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/25/1", "family": "nrz", "dir": "rx", "pulse_ns": 489.2, "wrong": null}
+{"group": 25, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/25/205", "family": "sync", "dir": "tx", "pulse_ns": 197.9, "wrong": null}
+{"group": 25, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/25/536", "family": "async", "dir": "tx", "pulse_ns": 141.4, "wrong": null}
+{"group": 26, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/26/92", "family": "ppm", "dir": "tx", "pulse_ns": 337.6, "wrong": null}
+{"group": 26, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/26/276", "family": "ppm", "dir": "rx", "pulse_ns": 71.4, "wrong": null}
+{"group": 26, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/26/440", "family": "async", "dir": "tx", "pulse_ns": 215.4, "wrong": null}
+{"group": 26, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/26/476", "family": "ppm", "dir": "tx", "pulse_ns": 166.0, "wrong": null}
+{"group": 27, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/27/320", "family": "async", "dir": "rx", "pulse_ns": 264.4, "wrong": null}
+{"group": 27, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/27/207", "family": "reply", "dir": "both", "pulse_ns": 273.4, "wrong": null}
+{"group": 27, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/27/476", "family": "ppm", "dir": "tx", "pulse_ns": 526.9, "wrong": null}
+{"group": 27, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/27/786", "family": "manch", "dir": "rx", "pulse_ns": 84.2, "wrong": null}
+{"group": 28, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/28/483", "family": "pwm", "dir": "rx", "pulse_ns": 272.6, "wrong": null}
+{"group": 28, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/28/321", "family": "nrz", "dir": "rx", "pulse_ns": 514.9, "wrong": null}
+{"group": 28, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/28/508", "family": "ppm", "dir": "tx", "pulse_ns": 77.6, "wrong": null}
+{"group": 28, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/28/853", "family": "sync", "dir": "rx", "pulse_ns": 473.4, "wrong": null}
+{"group": 29, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/29/368", "family": "async", "dir": "rx", "pulse_ns": 124.3, "wrong": null}
+{"group": 29, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/29/359", "family": "reply", "dir": "both", "pulse_ns": 283.8, "wrong": null}
+{"group": 29, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/29/305", "family": "nrz", "dir": "rx", "pulse_ns": 300.5, "wrong": null}
+{"group": 29, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/29/71", "family": "reply", "dir": "both", "pulse_ns": 537.2, "wrong": null}
+{"group": 30, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/30/638", "family": "sync2", "dir": "tx", "pulse_ns": 85.8, "wrong": null}
+{"group": 30, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/30/497", "family": "nrz", "dir": "rx", "pulse_ns": 382.3, "wrong": null}
+{"group": 30, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/30/941", "family": "sync", "dir": "tx", "pulse_ns": 102.7, "wrong": null}
+{"group": 30, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/30/903", "family": "reply", "dir": "both", "pulse_ns": 276.5, "wrong": null}
+{"group": 31, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/31/929", "family": "nrz", "dir": "rx", "pulse_ns": 72.6, "wrong": null}
+{"group": 31, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/31/669", "family": "sync", "dir": "tx", "pulse_ns": 367.9, "wrong": null}
+{"group": 31, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/31/522", "family": "manch", "dir": "tx", "pulse_ns": 687.4, "wrong": null}
+{"group": 31, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/31/672", "family": "async", "dir": "rx", "pulse_ns": 412.0, "wrong": null}
+{"group": 32, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/32/495", "family": "reply", "dir": "both", "pulse_ns": 146.5, "wrong": null}
+{"group": 32, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/32/550", "family": "sync2", "dir": "rx", "pulse_ns": 149.7, "wrong": null}
+{"group": 32, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/32/652", "family": "ppm", "dir": "tx", "pulse_ns": 185.9, "wrong": null}
+{"group": 32, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/32/336", "family": "async", "dir": "rx", "pulse_ns": 239.6, "wrong": null}
+{"group": 33, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/33/597", "family": "sync", "dir": "rx", "pulse_ns": 465.6, "wrong": null}
+{"group": 33, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/33/542", "family": "sync2", "dir": "tx", "pulse_ns": 426.2, "wrong": null}
+{"group": 33, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/33/586", "family": "manch", "dir": "tx", "pulse_ns": 129.8, "wrong": null}
+{"group": 33, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/33/609", "family": "nrz", "dir": "rx", "pulse_ns": 85.3, "wrong": null}
+{"group": 34, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/34/939", "family": "pwm", "dir": "tx", "pulse_ns": 149.6, "wrong": null}
+{"group": 34, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/34/813", "family": "sync", "dir": "tx", "pulse_ns": 318.8, "wrong": null}
+{"group": 34, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/34/11", "family": "pwm", "dir": "tx", "pulse_ns": 159.3, "wrong": null}
+{"group": 34, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/34/155", "family": "pwm", "dir": "tx", "pulse_ns": 402.1, "wrong": null}
+{"group": 35, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/35/35", "family": "pwm", "dir": "rx", "pulse_ns": 130.3, "wrong": null}
+{"group": 35, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/35/833", "family": "nrz", "dir": "rx", "pulse_ns": 205.6, "wrong": null}
+{"group": 35, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/35/673", "family": "nrz", "dir": "rx", "pulse_ns": 440.1, "wrong": null}
+{"group": 35, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/35/338", "family": "manch", "dir": "rx", "pulse_ns": 133.7, "wrong": null}
+{"group": 36, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/36/743", "family": "reply", "dir": "both", "pulse_ns": 418.2, "wrong": null}
+{"group": 36, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/36/681", "family": "nrz", "dir": "tx", "pulse_ns": 466.4, "wrong": null}
+{"group": 36, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/36/856", "family": "async", "dir": "tx", "pulse_ns": 167.5, "wrong": null}
+{"group": 36, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/36/64", "family": "async", "dir": "rx", "pulse_ns": 429.2, "wrong": null}
+{"group": 37, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/37/458", "family": "manch", "dir": "tx", "pulse_ns": 646.7, "wrong": null}
+{"group": 37, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/37/107", "family": "pwm", "dir": "tx", "pulse_ns": 458.4, "wrong": null}
+{"group": 37, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/37/574", "family": "sync2", "dir": "tx", "pulse_ns": 227.8, "wrong": null}
+{"group": 37, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/37/230", "family": "sync2", "dir": "rx", "pulse_ns": 233.7, "wrong": null}
+{"group": 38, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/38/770", "family": "manch", "dir": "rx", "pulse_ns": 143.3, "wrong": null}
+{"group": 38, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/38/276", "family": "ppm", "dir": "rx", "pulse_ns": 175.7, "wrong": null}
+{"group": 38, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/38/133", "family": "sync", "dir": "rx", "pulse_ns": 98.8, "wrong": null}
+{"group": 38, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/38/853", "family": "sync", "dir": "rx", "pulse_ns": 243.3, "wrong": null}
+{"group": 39, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/39/211", "family": "pwm", "dir": "rx", "pulse_ns": 111.2, "wrong": null}
+{"group": 39, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/39/415", "family": "reply", "dir": "both", "pulse_ns": 326.6, "wrong": null}
+{"group": 39, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/39/413", "family": "sync", "dir": "tx", "pulse_ns": 133.5, "wrong": null}
+{"group": 39, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/39/858", "family": "manch", "dir": "tx", "pulse_ns": 273.9, "wrong": null}
+{"group": 40, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/40/154", "family": "manch", "dir": "tx", "pulse_ns": 116.2, "wrong": null}
+{"group": 40, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/40/80", "family": "async", "dir": "rx", "pulse_ns": 571.3, "wrong": null}
+{"group": 40, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/40/219", "family": "pwm", "dir": "tx", "pulse_ns": 176.6, "wrong": null}
+{"group": 40, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/40/365", "family": "sync", "dir": "tx", "pulse_ns": 399.8, "wrong": null}
+{"group": 41, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/41/546", "family": "manch", "dir": "rx", "pulse_ns": 492.6, "wrong": null}
+{"group": 41, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/41/908", "family": "ppm", "dir": "tx", "pulse_ns": 116.5, "wrong": null}
+{"group": 41, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/41/360", "family": "async", "dir": "tx", "pulse_ns": 84.8, "wrong": null}
+{"group": 41, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/41/65", "family": "nrz", "dir": "rx", "pulse_ns": 540.8, "wrong": null}
+{"group": 42, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/42/172", "family": "ppm", "dir": "tx", "pulse_ns": 126.4, "wrong": null}
+{"group": 42, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/42/244", "family": "ppm", "dir": "rx", "pulse_ns": 222.1, "wrong": null}
+{"group": 42, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/42/398", "family": "sync2", "dir": "tx", "pulse_ns": 333.6, "wrong": null}
+{"group": 42, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/42/103", "family": "reply", "dir": "both", "pulse_ns": 85.9, "wrong": null}
+{"group": 43, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/43/897", "family": "nrz", "dir": "rx", "pulse_ns": 211.7, "wrong": null}
+{"group": 43, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/43/933", "family": "sync", "dir": "rx", "pulse_ns": 159.2, "wrong": null}
+{"group": 43, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/43/37", "family": "sync", "dir": "rx", "pulse_ns": 79.7, "wrong": null}
+{"group": 43, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/43/185", "family": "nrz", "dir": "tx", "pulse_ns": 135.0, "wrong": null}
+{"group": 44, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/44/953", "family": "nrz", "dir": "tx", "pulse_ns": 305.7, "wrong": null}
+{"group": 44, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/44/308", "family": "ppm", "dir": "rx", "pulse_ns": 100.7, "wrong": null}
+{"group": 44, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/44/855", "family": "reply", "dir": "both", "pulse_ns": 198.9, "wrong": null}
+{"group": 44, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/44/74", "family": "manch", "dir": "tx", "pulse_ns": 99.9, "wrong": null}
+{"group": 45, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/45/534", "family": "sync2", "dir": "rx", "pulse_ns": 394.3, "wrong": null}
+{"group": 45, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/45/820", "family": "ppm", "dir": "rx", "pulse_ns": 175.6, "wrong": null}
+{"group": 45, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/45/723", "family": "pwm", "dir": "rx", "pulse_ns": 300.0, "wrong": null}
+{"group": 45, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/45/387", "family": "pwm", "dir": "rx", "pulse_ns": 312.0, "wrong": null}
+{"group": 46, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/46/15", "family": "reply", "dir": "both", "pulse_ns": 144.4, "wrong": null}
+{"group": 46, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/46/303", "family": "reply", "dir": "both", "pulse_ns": 228.2, "wrong": null}
+{"group": 46, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/46/914", "family": "manch", "dir": "rx", "pulse_ns": 399.7, "wrong": null}
+{"group": 46, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/46/475", "family": "pwm", "dir": "tx", "pulse_ns": 227.2, "wrong": null}
+{"group": 47, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/47/920", "family": "async", "dir": "tx", "pulse_ns": 122.2, "wrong": null}
+{"group": 47, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/47/26", "family": "manch", "dir": "tx", "pulse_ns": 552.7, "wrong": null}
+{"group": 47, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/47/841", "family": "nrz", "dir": "tx", "pulse_ns": 111.7, "wrong": null}
+{"group": 47, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/47/811", "family": "pwm", "dir": "tx", "pulse_ns": 288.1, "wrong": null}
+{"group": 48, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/48/368", "family": "async", "dir": "rx", "pulse_ns": 79.2, "wrong": null}
+{"group": 48, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/48/598", "family": "sync2", "dir": "rx", "pulse_ns": 134.1, "wrong": null}
+{"group": 48, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/48/89", "family": "nrz", "dir": "tx", "pulse_ns": 527.0, "wrong": null}
+{"group": 48, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/48/484", "family": "ppm", "dir": "rx", "pulse_ns": 104.0, "wrong": null}
+{"group": 49, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/49/621", "family": "sync", "dir": "tx", "pulse_ns": 95.2, "wrong": null}
+{"group": 49, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/49/262", "family": "sync2", "dir": "rx", "pulse_ns": 278.9, "wrong": null}
+{"group": 49, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/49/820", "family": "ppm", "dir": "rx", "pulse_ns": 106.3, "wrong": null}
+{"group": 49, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/49/876", "family": "ppm", "dir": "tx", "pulse_ns": 625.2, "wrong": null}
+{"group": 50, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/50/588", "family": "ppm", "dir": "tx", "pulse_ns": 272.4, "wrong": null}
+{"group": 50, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/50/21", "family": "sync", "dir": "rx", "pulse_ns": 139.3, "wrong": null}
+{"group": 50, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/50/20", "family": "ppm", "dir": "rx", "pulse_ns": 186.9, "wrong": null}
+{"group": 50, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/50/633", "family": "nrz", "dir": "tx", "pulse_ns": 171.9, "wrong": null}
+{"group": 51, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/51/678", "family": "sync2", "dir": "rx", "pulse_ns": 79.3, "wrong": null}
+{"group": 51, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/51/762", "family": "manch", "dir": "tx", "pulse_ns": 102.0, "wrong": null}
+{"group": 51, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/51/395", "family": "pwm", "dir": "tx", "pulse_ns": 686.3, "wrong": null}
+{"group": 51, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/51/408", "family": "async", "dir": "tx", "pulse_ns": 389.4, "wrong": null}
+{"group": 52, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/52/653", "family": "sync", "dir": "tx", "pulse_ns": 240.6, "wrong": null}
+{"group": 52, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/52/952", "family": "async", "dir": "tx", "pulse_ns": 255.8, "wrong": null}
+{"group": 52, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/52/844", "family": "ppm", "dir": "tx", "pulse_ns": 227.3, "wrong": null}
+{"group": 52, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/52/144", "family": "async", "dir": "rx", "pulse_ns": 99.7, "wrong": null}
+{"group": 53, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/53/23", "family": "reply", "dir": "both", "pulse_ns": 219.9, "wrong": null}
+{"group": 53, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/53/595", "family": "pwm", "dir": "rx", "pulse_ns": 95.8, "wrong": null}
+{"group": 53, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/53/559", "family": "reply", "dir": "both", "pulse_ns": 212.5, "wrong": null}
+{"group": 53, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/53/598", "family": "sync2", "dir": "rx", "pulse_ns": 125.1, "wrong": null}
+{"group": 54, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/54/242", "family": "manch", "dir": "rx", "pulse_ns": 360.6, "wrong": null}
+{"group": 54, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/54/181", "family": "sync", "dir": "rx", "pulse_ns": 108.1, "wrong": null}
+{"group": 54, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/54/305", "family": "nrz", "dir": "rx", "pulse_ns": 369.2, "wrong": null}
+{"group": 54, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/54/91", "family": "pwm", "dir": "tx", "pulse_ns": 106.0, "wrong": null}
+{"group": 55, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/55/719", "family": "reply", "dir": "both", "pulse_ns": 133.2, "wrong": null}
+{"group": 55, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/55/742", "family": "sync2", "dir": "rx", "pulse_ns": 333.3, "wrong": null}
+{"group": 55, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/55/773", "family": "sync", "dir": "rx", "pulse_ns": 104.9, "wrong": null}
+{"group": 55, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/55/661", "family": "sync", "dir": "rx", "pulse_ns": 516.2, "wrong": null}
+{"group": 56, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/56/426", "family": "manch", "dir": "tx", "pulse_ns": 352.9, "wrong": null}
+{"group": 56, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/56/551", "family": "reply", "dir": "both", "pulse_ns": 103.9, "wrong": null}
+{"group": 56, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/56/162", "family": "manch", "dir": "rx", "pulse_ns": 248.9, "wrong": null}
+{"group": 56, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/56/151", "family": "reply", "dir": "both", "pulse_ns": 515.5, "wrong": null}
+{"group": 57, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/57/228", "family": "ppm", "dir": "rx", "pulse_ns": 695.9, "wrong": null}
+{"group": 57, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/57/380", "family": "ppm", "dir": "tx", "pulse_ns": 96.1, "wrong": null}
+{"group": 57, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/57/568", "family": "async", "dir": "tx", "pulse_ns": 253.7, "wrong": null}
+{"group": 57, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/57/168", "family": "async", "dir": "tx", "pulse_ns": 452.0, "wrong": null}
+{"group": 58, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/58/68", "family": "ppm", "dir": "rx", "pulse_ns": 182.8, "wrong": null}
+{"group": 58, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/58/15", "family": "reply", "dir": "both", "pulse_ns": 110.9, "wrong": null}
+{"group": 58, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/58/832", "family": "async", "dir": "rx", "pulse_ns": 470.4, "wrong": null}
+{"group": 58, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/58/560", "family": "async", "dir": "rx", "pulse_ns": 77.2, "wrong": null}
+{"group": 59, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/59/90", "family": "manch", "dir": "tx", "pulse_ns": 169.3, "wrong": null}
+{"group": 59, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/59/492", "family": "ppm", "dir": "tx", "pulse_ns": 363.1, "wrong": null}
+{"group": 59, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/59/871", "family": "reply", "dir": "both", "pulse_ns": 185.5, "wrong": null}
+{"group": 59, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/59/767", "family": "reply", "dir": "both", "pulse_ns": 640.3, "wrong": null}
+{"group": 60, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/60/803", "family": "pwm", "dir": "rx", "pulse_ns": 186.7, "wrong": null}
+{"group": 60, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/60/119", "family": "reply", "dir": "both", "pulse_ns": 517.9, "wrong": null}
+{"group": 60, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/60/17", "family": "nrz", "dir": "rx", "pulse_ns": 300.9, "wrong": null}
+{"group": 60, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/60/33", "family": "nrz", "dir": "rx", "pulse_ns": 481.4, "wrong": null}
+{"group": 61, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/61/537", "family": "nrz", "dir": "tx", "pulse_ns": 544.9, "wrong": null}
+{"group": 61, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/61/493", "family": "sync", "dir": "tx", "pulse_ns": 173.6, "wrong": null}
+{"group": 61, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/61/400", "family": "async", "dir": "rx", "pulse_ns": 432.1, "wrong": null}
+{"group": 61, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/61/243", "family": "pwm", "dir": "rx", "pulse_ns": 137.4, "wrong": null}
+{"group": 62, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/62/818", "family": "manch", "dir": "rx", "pulse_ns": 295.8, "wrong": null}
+{"group": 62, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/62/842", "family": "manch", "dir": "tx", "pulse_ns": 89.8, "wrong": null}
+{"group": 62, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/62/553", "family": "nrz", "dir": "tx", "pulse_ns": 249.3, "wrong": null}
+{"group": 62, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/62/409", "family": "nrz", "dir": "tx", "pulse_ns": 314.8, "wrong": null}
+{"group": 63, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/63/308", "family": "ppm", "dir": "rx", "pulse_ns": 405.8, "wrong": null}
+{"group": 63, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/63/125", "family": "sync", "dir": "tx", "pulse_ns": 230.2, "wrong": null}
+{"group": 63, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/63/213", "family": "sync", "dir": "rx", "pulse_ns": 91.6, "wrong": null}
+{"group": 63, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/63/33", "family": "nrz", "dir": "rx", "pulse_ns": 203.4, "wrong": null}
+{"group": 64, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/64/616", "family": "async", "dir": "tx", "pulse_ns": 378.4, "wrong": null}
+{"group": 64, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/64/161", "family": "nrz", "dir": "rx", "pulse_ns": 105.9, "wrong": null}
+{"group": 64, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/64/673", "family": "nrz", "dir": "rx", "pulse_ns": 400.3, "wrong": null}
+{"group": 64, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/64/211", "family": "pwm", "dir": "rx", "pulse_ns": 77.6, "wrong": null}
+{"group": 65, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/65/916", "family": "ppm", "dir": "rx", "pulse_ns": 271.6, "wrong": null}
+{"group": 65, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/65/874", "family": "manch", "dir": "tx", "pulse_ns": 81.3, "wrong": null}
+{"group": 65, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/65/372", "family": "ppm", "dir": "rx", "pulse_ns": 451.9, "wrong": null}
+{"group": 65, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/65/307", "family": "pwm", "dir": "rx", "pulse_ns": 305.1, "wrong": null}
+{"group": 66, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/66/836", "family": "ppm", "dir": "rx", "pulse_ns": 133.2, "wrong": null}
+{"group": 66, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/66/370", "family": "manch", "dir": "rx", "pulse_ns": 205.3, "wrong": null}
+{"group": 66, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/66/826", "family": "manch", "dir": "tx", "pulse_ns": 537.5, "wrong": null}
+{"group": 66, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/66/128", "family": "async", "dir": "rx", "pulse_ns": 220.6, "wrong": null}
+{"group": 67, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/67/728", "family": "async", "dir": "tx", "pulse_ns": 242.9, "wrong": null}
+{"group": 67, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/67/840", "family": "async", "dir": "tx", "pulse_ns": 262.0, "wrong": null}
+{"group": 67, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/67/77", "family": "sync", "dir": "tx", "pulse_ns": 70.2, "wrong": null}
+{"group": 67, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/67/873", "family": "nrz", "dir": "tx", "pulse_ns": 191.6, "wrong": null}
+{"group": 68, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/68/26", "family": "manch", "dir": "tx", "pulse_ns": 293.4, "wrong": null}
+{"group": 68, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/68/156", "family": "ppm", "dir": "tx", "pulse_ns": 667.9, "wrong": null}
+{"group": 68, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/68/844", "family": "ppm", "dir": "tx", "pulse_ns": 279.8, "wrong": null}
+{"group": 68, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/68/244", "family": "ppm", "dir": "rx", "pulse_ns": 160.0, "wrong": null}
+{"group": 69, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/69/391", "family": "reply", "dir": "both", "pulse_ns": 76.2, "wrong": null}
+{"group": 69, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/69/908", "family": "ppm", "dir": "tx", "pulse_ns": 544.4, "wrong": null}
+{"group": 69, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/69/577", "family": "nrz", "dir": "rx", "pulse_ns": 193.1, "wrong": null}
+{"group": 69, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/69/941", "family": "sync", "dir": "tx", "pulse_ns": 83.5, "wrong": null}
+{"group": 70, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/70/426", "family": "manch", "dir": "tx", "pulse_ns": 116.5, "wrong": null}
+{"group": 70, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/70/484", "family": "ppm", "dir": "rx", "pulse_ns": 258.8, "wrong": null}
+{"group": 70, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/70/336", "family": "async", "dir": "rx", "pulse_ns": 173.0, "wrong": null}
+{"group": 70, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/70/207", "family": "reply", "dir": "both", "pulse_ns": 162.4, "wrong": null}
+{"group": 71, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/71/509", "family": "sync", "dir": "tx", "pulse_ns": 288.2, "wrong": null}
+{"group": 71, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/71/725", "family": "sync", "dir": "rx", "pulse_ns": 253.1, "wrong": null}
+{"group": 71, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/71/195", "family": "pwm", "dir": "rx", "pulse_ns": 283.4, "wrong": null}
+{"group": 71, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/71/770", "family": "manch", "dir": "rx", "pulse_ns": 135.0, "wrong": null}
+{"group": 72, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/72/555", "family": "pwm", "dir": "tx", "pulse_ns": 424.6, "wrong": null}
+{"group": 72, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/72/873", "family": "nrz", "dir": "tx", "pulse_ns": 256.8, "wrong": null}
+{"group": 72, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/72/110", "family": "sync2", "dir": "tx", "pulse_ns": 480.0, "wrong": null}
+{"group": 72, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/72/629", "family": "sync", "dir": "rx", "pulse_ns": 179.8, "wrong": null}
+{"group": 73, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/73/670", "family": "sync2", "dir": "tx", "pulse_ns": 285.2, "wrong": null}
+{"group": 73, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/73/139", "family": "pwm", "dir": "tx", "pulse_ns": 127.5, "wrong": null}
+{"group": 73, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/73/668", "family": "ppm", "dir": "tx", "pulse_ns": 438.0, "wrong": null}
+{"group": 73, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/73/121", "family": "nrz", "dir": "tx", "pulse_ns": 199.0, "wrong": null}
+{"group": 74, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/74/821", "family": "sync", "dir": "rx", "pulse_ns": 442.4, "wrong": null}
+{"group": 74, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/74/339", "family": "pwm", "dir": "rx", "pulse_ns": 391.0, "wrong": null}
+{"group": 74, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/74/660", "family": "ppm", "dir": "rx", "pulse_ns": 204.0, "wrong": null}
+{"group": 74, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/74/878", "family": "sync2", "dir": "tx", "pulse_ns": 489.8, "wrong": null}
+{"group": 75, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/75/377", "family": "nrz", "dir": "tx", "pulse_ns": 139.8, "wrong": null}
+{"group": 75, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/75/601", "family": "nrz", "dir": "tx", "pulse_ns": 75.5, "wrong": null}
+{"group": 75, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/75/247", "family": "reply", "dir": "both", "pulse_ns": 606.6, "wrong": null}
+{"group": 75, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/75/866", "family": "manch", "dir": "rx", "pulse_ns": 392.5, "wrong": null}
+{"group": 76, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/76/900", "family": "ppm", "dir": "rx", "pulse_ns": 91.4, "wrong": null}
+{"group": 76, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/76/345", "family": "nrz", "dir": "tx", "pulse_ns": 330.8, "wrong": null}
+{"group": 76, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/76/463", "family": "reply", "dir": "both", "pulse_ns": 267.8, "wrong": null}
+{"group": 76, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/76/805", "family": "sync", "dir": "rx", "pulse_ns": 80.8, "wrong": null}
+{"group": 77, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/77/91", "family": "pwm", "dir": "tx", "pulse_ns": 108.2, "wrong": null}
+{"group": 77, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/77/852", "family": "ppm", "dir": "rx", "pulse_ns": 75.4, "wrong": null}
+{"group": 77, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/77/193", "family": "nrz", "dir": "rx", "pulse_ns": 141.8, "wrong": null}
+{"group": 77, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/77/945", "family": "nrz", "dir": "rx", "pulse_ns": 644.0, "wrong": null}
+{"group": 78, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/78/198", "family": "sync2", "dir": "rx", "pulse_ns": 91.3, "wrong": null}
+{"group": 78, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/78/26", "family": "manch", "dir": "tx", "pulse_ns": 85.5, "wrong": null}
+{"group": 78, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/78/521", "family": "nrz", "dir": "tx", "pulse_ns": 81.5, "wrong": null}
+{"group": 78, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/78/822", "family": "sync2", "dir": "rx", "pulse_ns": 179.7, "wrong": null}
+{"group": 79, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/79/276", "family": "ppm", "dir": "rx", "pulse_ns": 152.2, "wrong": null}
+{"group": 79, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/79/541", "family": "sync", "dir": "tx", "pulse_ns": 82.0, "wrong": null}
+{"group": 79, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/79/422", "family": "sync2", "dir": "rx", "pulse_ns": 167.9, "wrong": null}
+{"group": 79, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/79/380", "family": "ppm", "dir": "tx", "pulse_ns": 289.0, "wrong": null}
+{"group": 80, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/80/449", "family": "nrz", "dir": "rx", "pulse_ns": 180.5, "wrong": null}
+{"group": 80, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/80/667", "family": "pwm", "dir": "tx", "pulse_ns": 577.1, "wrong": null}
+{"group": 80, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/80/345", "family": "nrz", "dir": "tx", "pulse_ns": 420.8, "wrong": null}
+{"group": 80, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/80/729", "family": "nrz", "dir": "tx", "pulse_ns": 195.8, "wrong": null}
+{"group": 81, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/81/139", "family": "pwm", "dir": "tx", "pulse_ns": 372.9, "wrong": null}
+{"group": 81, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/81/855", "family": "reply", "dir": "both", "pulse_ns": 297.0, "wrong": null}
+{"group": 81, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/81/745", "family": "nrz", "dir": "tx", "pulse_ns": 80.9, "wrong": null}
+{"group": 81, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/81/477", "family": "sync", "dir": "tx", "pulse_ns": 214.9, "wrong": null}
+{"group": 82, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/82/699", "family": "pwm", "dir": "tx", "pulse_ns": 95.4, "wrong": null}
+{"group": 82, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/82/554", "family": "manch", "dir": "tx", "pulse_ns": 253.2, "wrong": null}
+{"group": 82, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/82/256", "family": "async", "dir": "rx", "pulse_ns": 103.4, "wrong": null}
+{"group": 82, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/82/247", "family": "reply", "dir": "both", "pulse_ns": 518.2, "wrong": null}
+{"group": 83, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/83/795", "family": "pwm", "dir": "tx", "pulse_ns": 80.6, "wrong": null}
+{"group": 83, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/83/128", "family": "async", "dir": "rx", "pulse_ns": 390.5, "wrong": null}
+{"group": 83, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/83/674", "family": "manch", "dir": "rx", "pulse_ns": 668.1, "wrong": null}
+{"group": 83, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/83/950", "family": "sync2", "dir": "rx", "pulse_ns": 419.9, "wrong": null}
+{"group": 84, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/84/353", "family": "nrz", "dir": "rx", "pulse_ns": 607.3, "wrong": null}
+{"group": 84, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/84/667", "family": "pwm", "dir": "tx", "pulse_ns": 321.3, "wrong": null}
+{"group": 84, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/84/342", "family": "sync2", "dir": "rx", "pulse_ns": 223.8, "wrong": null}
+{"group": 84, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/84/761", "family": "nrz", "dir": "tx", "pulse_ns": 469.4, "wrong": null}
+{"group": 85, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/85/420", "family": "ppm", "dir": "rx", "pulse_ns": 263.8, "wrong": null}
+{"group": 85, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/85/526", "family": "sync2", "dir": "tx", "pulse_ns": 695.0, "wrong": null}
+{"group": 85, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/85/753", "family": "nrz", "dir": "rx", "pulse_ns": 312.5, "wrong": null}
+{"group": 85, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/85/217", "family": "nrz", "dir": "tx", "pulse_ns": 364.1, "wrong": null}
+{"group": 86, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/86/175", "family": "reply", "dir": "both", "pulse_ns": 294.9, "wrong": null}
+{"group": 86, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/86/208", "family": "async", "dir": "rx", "pulse_ns": 94.7, "wrong": null}
+{"group": 86, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/86/652", "family": "ppm", "dir": "tx", "pulse_ns": 352.1, "wrong": null}
+{"group": 86, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/86/813", "family": "sync", "dir": "tx", "pulse_ns": 272.8, "wrong": null}
+{"group": 87, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/87/152", "family": "async", "dir": "tx", "pulse_ns": 176.5, "wrong": null}
+{"group": 87, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/87/111", "family": "reply", "dir": "both", "pulse_ns": 273.4, "wrong": null}
+{"group": 87, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/87/643", "family": "pwm", "dir": "rx", "pulse_ns": 93.5, "wrong": null}
+{"group": 87, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/87/772", "family": "ppm", "dir": "rx", "pulse_ns": 76.3, "wrong": null}
+{"group": 88, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/88/696", "family": "async", "dir": "tx", "pulse_ns": 119.8, "wrong": null}
+{"group": 88, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/88/724", "family": "ppm", "dir": "rx", "pulse_ns": 369.1, "wrong": null}
+{"group": 88, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/88/710", "family": "sync2", "dir": "rx", "pulse_ns": 366.9, "wrong": null}
+{"group": 88, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/88/0", "family": "async", "dir": "rx", "pulse_ns": 230.8, "wrong": null}
+{"group": 89, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/89/73", "family": "nrz", "dir": "tx", "pulse_ns": 98.4, "wrong": null}
+{"group": 89, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/89/11", "family": "pwm", "dir": "tx", "pulse_ns": 129.1, "wrong": null}
+{"group": 89, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/89/307", "family": "pwm", "dir": "rx", "pulse_ns": 213.9, "wrong": null}
+{"group": 89, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/89/327", "family": "reply", "dir": "both", "pulse_ns": 209.9, "wrong": null}
+{"group": 90, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/90/274", "family": "manch", "dir": "rx", "pulse_ns": 315.5, "wrong": null}
+{"group": 90, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/90/291", "family": "pwm", "dir": "rx", "pulse_ns": 201.2, "wrong": null}
+{"group": 90, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/90/304", "family": "async", "dir": "rx", "pulse_ns": 81.0, "wrong": null}
+{"group": 90, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/90/808", "family": "async", "dir": "tx", "pulse_ns": 184.0, "wrong": null}
+{"group": 91, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/91/900", "family": "ppm", "dir": "rx", "pulse_ns": 178.0, "wrong": null}
+{"group": 91, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/91/189", "family": "sync", "dir": "tx", "pulse_ns": 356.8, "wrong": null}
+{"group": 91, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/91/143", "family": "reply", "dir": "both", "pulse_ns": 78.8, "wrong": null}
+{"group": 91, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/91/670", "family": "sync2", "dir": "tx", "pulse_ns": 234.7, "wrong": null}
+{"group": 92, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/92/576", "family": "async", "dir": "rx", "pulse_ns": 152.0, "wrong": null}
+{"group": 92, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/92/794", "family": "manch", "dir": "tx", "pulse_ns": 559.2, "wrong": null}
+{"group": 92, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/92/743", "family": "reply", "dir": "both", "pulse_ns": 554.0, "wrong": null}
+{"group": 92, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/92/226", "family": "manch", "dir": "rx", "pulse_ns": 76.0, "wrong": null}
+{"group": 93, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/93/238", "family": "sync2", "dir": "tx", "pulse_ns": 192.0, "wrong": null}
+{"group": 93, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/93/473", "family": "nrz", "dir": "tx", "pulse_ns": 81.1, "wrong": null}
+{"group": 93, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/93/934", "family": "sync2", "dir": "rx", "pulse_ns": 179.5, "wrong": null}
+{"group": 93, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/93/6", "family": "sync2", "dir": "rx", "pulse_ns": 232.0, "wrong": null}
+{"group": 94, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/94/778", "family": "manch", "dir": "tx", "pulse_ns": 323.8, "wrong": null}
+{"group": 94, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/94/181", "family": "sync", "dir": "rx", "pulse_ns": 307.7, "wrong": null}
+{"group": 94, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/94/542", "family": "sync2", "dir": "tx", "pulse_ns": 320.4, "wrong": null}
+{"group": 94, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/94/381", "family": "sync", "dir": "tx", "pulse_ns": 182.8, "wrong": null}
+{"group": 95, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/95/379", "family": "pwm", "dir": "tx", "pulse_ns": 134.0, "wrong": null}
+{"group": 95, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/95/653", "family": "sync", "dir": "tx", "pulse_ns": 252.1, "wrong": null}
+{"group": 95, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/95/61", "family": "sync", "dir": "tx", "pulse_ns": 427.5, "wrong": null}
+{"group": 95, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/95/380", "family": "ppm", "dir": "tx", "pulse_ns": 200.9, "wrong": null}
+{"group": 96, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/96/918", "family": "sync2", "dir": "rx", "pulse_ns": 144.7, "wrong": null}
+{"group": 96, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/96/142", "family": "sync2", "dir": "tx", "pulse_ns": 114.9, "wrong": null}
+{"group": 96, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/96/809", "family": "nrz", "dir": "tx", "pulse_ns": 370.0, "wrong": null}
+{"group": 96, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/96/72", "family": "async", "dir": "tx", "pulse_ns": 234.8, "wrong": null}
+{"group": 97, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/97/291", "family": "pwm", "dir": "rx", "pulse_ns": 232.6, "wrong": null}
+{"group": 97, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/97/851", "family": "pwm", "dir": "rx", "pulse_ns": 521.9, "wrong": null}
+{"group": 97, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/97/110", "family": "sync2", "dir": "tx", "pulse_ns": 149.9, "wrong": null}
+{"group": 97, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/97/82", "family": "manch", "dir": "rx", "pulse_ns": 177.5, "wrong": null}
+{"group": 98, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/98/10", "family": "manch", "dir": "tx", "pulse_ns": 78.9, "wrong": null}
+{"group": 98, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/98/652", "family": "ppm", "dir": "tx", "pulse_ns": 102.4, "wrong": null}
+{"group": 98, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/98/850", "family": "manch", "dir": "rx", "pulse_ns": 400.3, "wrong": null}
+{"group": 98, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/98/718", "family": "sync2", "dir": "tx", "pulse_ns": 334.6, "wrong": null}
+{"group": 99, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/99/928", "family": "async", "dir": "rx", "pulse_ns": 97.4, "wrong": null}
+{"group": 99, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/99/526", "family": "sync2", "dir": "tx", "pulse_ns": 668.3, "wrong": null}
+{"group": 99, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/99/763", "family": "pwm", "dir": "tx", "pulse_ns": 414.9, "wrong": null}
+{"group": 99, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/99/603", "family": "pwm", "dir": "tx", "pulse_ns": 80.4, "wrong": null}
+{"group": 100, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/100/642", "family": "manch", "dir": "rx", "pulse_ns": 193.1, "wrong": null}
+{"group": 100, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/100/435", "family": "pwm", "dir": "rx", "pulse_ns": 74.5, "wrong": null}
+{"group": 100, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/100/734", "family": "sync2", "dir": "tx", "pulse_ns": 70.7, "wrong": null}
+{"group": 100, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/100/337", "family": "nrz", "dir": "rx", "pulse_ns": 183.2, "wrong": null}
+{"group": 101, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/101/789", "family": "sync", "dir": "rx", "pulse_ns": 203.6, "wrong": null}
+{"group": 101, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/101/67", "family": "pwm", "dir": "rx", "pulse_ns": 234.8, "wrong": null}
+{"group": 101, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/101/188", "family": "ppm", "dir": "tx", "pulse_ns": 627.3, "wrong": null}
+{"group": 101, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/101/603", "family": "pwm", "dir": "tx", "pulse_ns": 601.2, "wrong": null}
+{"group": 102, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/102/849", "family": "nrz", "dir": "rx", "pulse_ns": 279.5, "wrong": null}
+{"group": 102, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/102/336", "family": "async", "dir": "rx", "pulse_ns": 294.1, "wrong": null}
+{"group": 102, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/102/262", "family": "sync2", "dir": "rx", "pulse_ns": 144.5, "wrong": null}
+{"group": 102, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/102/731", "family": "pwm", "dir": "tx", "pulse_ns": 274.5, "wrong": null}
+{"group": 103, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/103/196", "family": "ppm", "dir": "rx", "pulse_ns": 413.3, "wrong": null}
+{"group": 103, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/103/755", "family": "pwm", "dir": "rx", "pulse_ns": 119.1, "wrong": null}
+{"group": 103, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/103/474", "family": "manch", "dir": "tx", "pulse_ns": 76.3, "wrong": null}
+{"group": 103, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/103/142", "family": "sync2", "dir": "tx", "pulse_ns": 369.5, "wrong": null}
+{"group": 104, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/104/518", "family": "sync2", "dir": "rx", "pulse_ns": 222.3, "wrong": null}
+{"group": 104, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/104/537", "family": "nrz", "dir": "tx", "pulse_ns": 649.8, "wrong": null}
+{"group": 104, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/104/470", "family": "sync2", "dir": "rx", "pulse_ns": 80.3, "wrong": null}
+{"group": 104, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/104/882", "family": "manch", "dir": "rx", "pulse_ns": 475.3, "wrong": null}
+{"group": 105, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/105/201", "family": "nrz", "dir": "tx", "pulse_ns": 201.2, "wrong": null}
+{"group": 105, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/105/301", "family": "sync", "dir": "tx", "pulse_ns": 470.3, "wrong": null}
+{"group": 105, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/105/805", "family": "sync", "dir": "rx", "pulse_ns": 244.5, "wrong": null}
+{"group": 105, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/105/436", "family": "ppm", "dir": "rx", "pulse_ns": 409.4, "wrong": null}
+{"group": 106, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/106/713", "family": "nrz", "dir": "tx", "pulse_ns": 285.4, "wrong": null}
+{"group": 106, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/106/81", "family": "nrz", "dir": "rx", "pulse_ns": 165.4, "wrong": null}
+{"group": 106, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/106/350", "family": "sync2", "dir": "tx", "pulse_ns": 278.1, "wrong": null}
+{"group": 106, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/106/311", "family": "reply", "dir": "both", "pulse_ns": 224.6, "wrong": null}
+{"group": 107, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/107/881", "family": "nrz", "dir": "rx", "pulse_ns": 94.4, "wrong": null}
+{"group": 107, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/107/372", "family": "ppm", "dir": "rx", "pulse_ns": 419.1, "wrong": null}
+{"group": 107, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/107/731", "family": "pwm", "dir": "tx", "pulse_ns": 661.3, "wrong": null}
+{"group": 107, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/107/415", "family": "reply", "dir": "both", "pulse_ns": 694.0, "wrong": null}
+{"group": 108, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/108/205", "family": "sync", "dir": "tx", "pulse_ns": 108.6, "wrong": null}
+{"group": 108, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/108/294", "family": "sync2", "dir": "rx", "pulse_ns": 351.0, "wrong": null}
+{"group": 108, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/108/168", "family": "async", "dir": "tx", "pulse_ns": 308.0, "wrong": null}
+{"group": 108, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/108/30", "family": "sync2", "dir": "tx", "pulse_ns": 169.3, "wrong": null}
+{"group": 109, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/109/139", "family": "pwm", "dir": "tx", "pulse_ns": 270.6, "wrong": null}
+{"group": 109, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/109/511", "family": "reply", "dir": "both", "pulse_ns": 121.2, "wrong": null}
+{"group": 109, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/109/568", "family": "async", "dir": "tx", "pulse_ns": 689.8, "wrong": null}
+{"group": 109, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/109/951", "family": "reply", "dir": "both", "pulse_ns": 425.8, "wrong": null}
+{"group": 110, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/110/569", "family": "nrz", "dir": "tx", "pulse_ns": 112.5, "wrong": null}
+{"group": 110, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/110/315", "family": "pwm", "dir": "tx", "pulse_ns": 175.2, "wrong": null}
+{"group": 110, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/110/558", "family": "sync2", "dir": "tx", "pulse_ns": 326.9, "wrong": null}
+{"group": 110, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/110/183", "family": "reply", "dir": "both", "pulse_ns": 239.7, "wrong": null}
+{"group": 111, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/111/595", "family": "pwm", "dir": "rx", "pulse_ns": 451.5, "wrong": null}
+{"group": 111, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/111/240", "family": "async", "dir": "rx", "pulse_ns": 154.5, "wrong": null}
+{"group": 111, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/111/484", "family": "ppm", "dir": "rx", "pulse_ns": 117.4, "wrong": null}
+{"group": 111, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/111/915", "family": "pwm", "dir": "rx", "pulse_ns": 96.3, "wrong": null}
+{"group": 112, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/112/909", "family": "sync", "dir": "tx", "pulse_ns": 491.3, "wrong": null}
+{"group": 112, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/112/43", "family": "pwm", "dir": "tx", "pulse_ns": 71.6, "wrong": null}
+{"group": 112, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/112/11", "family": "pwm", "dir": "tx", "pulse_ns": 159.2, "wrong": null}
+{"group": 112, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/112/59", "family": "pwm", "dir": "tx", "pulse_ns": 239.7, "wrong": null}
+{"group": 113, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/113/80", "family": "async", "dir": "rx", "pulse_ns": 85.9, "wrong": null}
+{"group": 113, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/113/267", "family": "pwm", "dir": "tx", "pulse_ns": 399.2, "wrong": null}
+{"group": 113, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/113/450", "family": "manch", "dir": "rx", "pulse_ns": 97.5, "wrong": null}
+{"group": 113, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/113/82", "family": "manch", "dir": "rx", "pulse_ns": 157.2, "wrong": null}
+{"group": 114, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/114/425", "family": "nrz", "dir": "tx", "pulse_ns": 207.9, "wrong": null}
+{"group": 114, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/114/200", "family": "async", "dir": "tx", "pulse_ns": 580.9, "wrong": null}
+{"group": 114, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/114/677", "family": "sync", "dir": "rx", "pulse_ns": 387.0, "wrong": null}
+{"group": 114, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/114/672", "family": "async", "dir": "rx", "pulse_ns": 523.4, "wrong": null}
+{"group": 115, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/115/472", "family": "async", "dir": "tx", "pulse_ns": 94.1, "wrong": null}
+{"group": 115, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/115/267", "family": "pwm", "dir": "tx", "pulse_ns": 522.5, "wrong": null}
+{"group": 115, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/115/129", "family": "nrz", "dir": "rx", "pulse_ns": 103.8, "wrong": null}
+{"group": 115, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/115/635", "family": "pwm", "dir": "tx", "pulse_ns": 312.1, "wrong": null}
+{"group": 116, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/116/673", "family": "nrz", "dir": "rx", "pulse_ns": 357.0, "wrong": null}
+{"group": 116, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/116/895", "family": "reply", "dir": "both", "pulse_ns": 130.5, "wrong": null}
+{"group": 116, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/116/656", "family": "async", "dir": "rx", "pulse_ns": 241.7, "wrong": null}
+{"group": 116, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/116/512", "family": "async", "dir": "rx", "pulse_ns": 77.4, "wrong": null}
+{"group": 117, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/117/422", "family": "sync2", "dir": "rx", "pulse_ns": 79.2, "wrong": null}
+{"group": 117, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/117/19", "family": "pwm", "dir": "rx", "pulse_ns": 106.5, "wrong": null}
+{"group": 117, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/117/869", "family": "sync", "dir": "rx", "pulse_ns": 560.2, "wrong": null}
+{"group": 117, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/117/206", "family": "sync2", "dir": "tx", "pulse_ns": 130.4, "wrong": null}
+{"group": 118, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/118/378", "family": "manch", "dir": "tx", "pulse_ns": 342.2, "wrong": null}
+{"group": 118, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/118/167", "family": "reply", "dir": "both", "pulse_ns": 330.3, "wrong": null}
+{"group": 118, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/118/151", "family": "reply", "dir": "both", "pulse_ns": 344.7, "wrong": null}
+{"group": 118, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/118/593", "family": "nrz", "dir": "rx", "pulse_ns": 76.4, "wrong": null}
+{"group": 119, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/119/472", "family": "async", "dir": "tx", "pulse_ns": 398.7, "wrong": null}
+{"group": 119, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/119/410", "family": "manch", "dir": "tx", "pulse_ns": 89.3, "wrong": null}
+{"group": 119, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/119/533", "family": "sync", "dir": "rx", "pulse_ns": 126.4, "wrong": null}
+{"group": 119, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/119/456", "family": "async", "dir": "tx", "pulse_ns": 486.3, "wrong": null}
+{"group": 120, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/120/118", "family": "sync2", "dir": "rx", "pulse_ns": 219.8, "wrong": null}
+{"group": 120, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/120/35", "family": "pwm", "dir": "rx", "pulse_ns": 543.5, "wrong": null}
+{"group": 120, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/120/786", "family": "manch", "dir": "rx", "pulse_ns": 242.0, "wrong": null}
+{"group": 120, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/120/236", "family": "ppm", "dir": "tx", "pulse_ns": 392.4, "wrong": null}
+{"group": 121, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/121/417", "family": "nrz", "dir": "rx", "pulse_ns": 180.9, "wrong": null}
+{"group": 121, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/121/725", "family": "sync", "dir": "rx", "pulse_ns": 200.2, "wrong": null}
+{"group": 121, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/121/206", "family": "sync2", "dir": "tx", "pulse_ns": 433.4, "wrong": null}
+{"group": 121, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/121/902", "family": "sync2", "dir": "rx", "pulse_ns": 401.5, "wrong": null}
+{"group": 122, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/122/236", "family": "ppm", "dir": "tx", "pulse_ns": 359.4, "wrong": null}
+{"group": 122, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/122/14", "family": "sync2", "dir": "tx", "pulse_ns": 405.1, "wrong": null}
+{"group": 122, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/122/189", "family": "sync", "dir": "tx", "pulse_ns": 515.6, "wrong": null}
+{"group": 122, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/122/855", "family": "reply", "dir": "both", "pulse_ns": 373.5, "wrong": null}
+{"group": 123, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/123/133", "family": "sync", "dir": "rx", "pulse_ns": 412.6, "wrong": null}
+{"group": 123, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/123/712", "family": "async", "dir": "tx", "pulse_ns": 550.7, "wrong": null}
+{"group": 123, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/123/471", "family": "reply", "dir": "both", "pulse_ns": 71.3, "wrong": null}
+{"group": 123, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/123/111", "family": "reply", "dir": "both", "pulse_ns": 298.3, "wrong": null}
+{"group": 124, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/124/464", "family": "async", "dir": "rx", "pulse_ns": 669.9, "wrong": null}
+{"group": 124, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/124/554", "family": "manch", "dir": "tx", "pulse_ns": 525.6, "wrong": null}
+{"group": 124, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/124/151", "family": "reply", "dir": "both", "pulse_ns": 544.0, "wrong": null}
+{"group": 124, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/124/935", "family": "reply", "dir": "both", "pulse_ns": 336.0, "wrong": null}
+{"group": 125, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/125/575", "family": "reply", "dir": "both", "pulse_ns": 74.0, "wrong": null}
+{"group": 125, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/125/701", "family": "sync", "dir": "tx", "pulse_ns": 77.7, "wrong": null}
+{"group": 125, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/125/348", "family": "ppm", "dir": "tx", "pulse_ns": 108.9, "wrong": null}
+{"group": 125, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/125/56", "family": "async", "dir": "tx", "pulse_ns": 322.6, "wrong": null}
+{"group": 126, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/126/739", "family": "pwm", "dir": "rx", "pulse_ns": 113.3, "wrong": null}
+{"group": 126, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/126/830", "family": "sync2", "dir": "tx", "pulse_ns": 472.4, "wrong": null}
+{"group": 126, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/126/339", "family": "pwm", "dir": "rx", "pulse_ns": 133.3, "wrong": null}
+{"group": 126, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/126/169", "family": "nrz", "dir": "tx", "pulse_ns": 261.1, "wrong": null}
+{"group": 127, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/127/322", "family": "manch", "dir": "rx", "pulse_ns": 92.5, "wrong": null}
+{"group": 127, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/127/30", "family": "sync2", "dir": "tx", "pulse_ns": 376.2, "wrong": null}
+{"group": 127, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/127/863", "family": "reply", "dir": "both", "pulse_ns": 649.4, "wrong": null}
+{"group": 127, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/127/572", "family": "ppm", "dir": "tx", "pulse_ns": 71.2, "wrong": null}
+{"group": 128, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/128/20", "family": "ppm", "dir": "rx", "pulse_ns": 192.9, "wrong": null}
+{"group": 128, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/128/447", "family": "reply", "dir": "both", "pulse_ns": 597.7, "wrong": null}
+{"group": 128, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/128/212", "family": "ppm", "dir": "rx", "pulse_ns": 143.8, "wrong": null}
+{"group": 128, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/128/681", "family": "nrz", "dir": "tx", "pulse_ns": 503.2, "wrong": null}
+{"group": 129, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/129/669", "family": "sync", "dir": "tx", "pulse_ns": 132.7, "wrong": null}
+{"group": 129, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/129/577", "family": "nrz", "dir": "rx", "pulse_ns": 504.1, "wrong": null}
+{"group": 129, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/129/896", "family": "async", "dir": "rx", "pulse_ns": 163.2, "wrong": null}
+{"group": 129, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/129/32", "family": "async", "dir": "rx", "pulse_ns": 202.6, "wrong": null}
+{"group": 130, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/130/661", "family": "sync", "dir": "rx", "pulse_ns": 521.0, "wrong": null}
+{"group": 130, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/130/204", "family": "ppm", "dir": "tx", "pulse_ns": 78.2, "wrong": null}
+{"group": 130, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/130/272", "family": "async", "dir": "rx", "pulse_ns": 159.9, "wrong": null}
+{"group": 130, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/130/712", "family": "async", "dir": "tx", "pulse_ns": 84.1, "wrong": null}
+{"group": 131, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/131/674", "family": "manch", "dir": "rx", "pulse_ns": 662.6, "wrong": null}
+{"group": 131, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/131/776", "family": "async", "dir": "tx", "pulse_ns": 563.8, "wrong": null}
+{"group": 131, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/131/640", "family": "async", "dir": "rx", "pulse_ns": 148.9, "wrong": null}
+{"group": 131, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/131/195", "family": "pwm", "dir": "rx", "pulse_ns": 204.7, "wrong": null}
+{"group": 132, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/132/802", "family": "manch", "dir": "rx", "pulse_ns": 93.5, "wrong": null}
+{"group": 132, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/132/218", "family": "manch", "dir": "tx", "pulse_ns": 75.1, "wrong": null}
+{"group": 132, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/132/245", "family": "sync", "dir": "rx", "pulse_ns": 612.2, "wrong": null}
+{"group": 132, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/132/629", "family": "sync", "dir": "rx", "pulse_ns": 89.0, "wrong": null}
+{"group": 133, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/133/913", "family": "nrz", "dir": "rx", "pulse_ns": 256.8, "wrong": null}
+{"group": 133, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/133/659", "family": "pwm", "dir": "rx", "pulse_ns": 191.2, "wrong": null}
+{"group": 133, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/133/641", "family": "nrz", "dir": "rx", "pulse_ns": 80.6, "wrong": null}
+{"group": 133, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/133/369", "family": "nrz", "dir": "rx", "pulse_ns": 162.6, "wrong": null}
+{"group": 134, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/134/85", "family": "sync", "dir": "rx", "pulse_ns": 280.6, "wrong": null}
+{"group": 134, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/134/41", "family": "nrz", "dir": "tx", "pulse_ns": 166.1, "wrong": null}
+{"group": 134, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/134/18", "family": "manch", "dir": "rx", "pulse_ns": 146.4, "wrong": null}
+{"group": 134, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/134/758", "family": "sync2", "dir": "rx", "pulse_ns": 360.6, "wrong": null}
+{"group": 135, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/135/80", "family": "async", "dir": "rx", "pulse_ns": 76.0, "wrong": null}
+{"group": 135, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/135/457", "family": "nrz", "dir": "tx", "pulse_ns": 289.1, "wrong": null}
+{"group": 135, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/135/124", "family": "ppm", "dir": "tx", "pulse_ns": 467.9, "wrong": null}
+{"group": 135, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/135/27", "family": "pwm", "dir": "tx", "pulse_ns": 196.1, "wrong": null}
+{"group": 136, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/136/708", "family": "ppm", "dir": "rx", "pulse_ns": 176.0, "wrong": null}
+{"group": 136, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/136/908", "family": "ppm", "dir": "tx", "pulse_ns": 216.4, "wrong": null}
+{"group": 136, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/136/689", "family": "nrz", "dir": "rx", "pulse_ns": 592.9, "wrong": null}
+{"group": 136, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/136/593", "family": "nrz", "dir": "rx", "pulse_ns": 585.5, "wrong": null}
+{"group": 137, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/137/550", "family": "sync2", "dir": "rx", "pulse_ns": 129.0, "wrong": null}
+{"group": 137, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/137/800", "family": "async", "dir": "rx", "pulse_ns": 107.0, "wrong": null}
+{"group": 137, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/137/43", "family": "pwm", "dir": "tx", "pulse_ns": 104.9, "wrong": null}
+{"group": 137, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/137/737", "family": "nrz", "dir": "rx", "pulse_ns": 265.5, "wrong": null}
+{"group": 138, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/138/501", "family": "sync", "dir": "rx", "pulse_ns": 208.8, "wrong": null}
+{"group": 138, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/138/187", "family": "pwm", "dir": "tx", "pulse_ns": 75.6, "wrong": null}
+{"group": 138, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/138/313", "family": "nrz", "dir": "tx", "pulse_ns": 442.2, "wrong": null}
+{"group": 138, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/138/851", "family": "pwm", "dir": "rx", "pulse_ns": 231.6, "wrong": null}
+{"group": 139, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/139/188", "family": "ppm", "dir": "tx", "pulse_ns": 80.2, "wrong": null}
+{"group": 139, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/139/38", "family": "sync2", "dir": "rx", "pulse_ns": 237.4, "wrong": null}
+{"group": 139, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/139/427", "family": "pwm", "dir": "tx", "pulse_ns": 219.1, "wrong": null}
+{"group": 139, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/139/489", "family": "nrz", "dir": "tx", "pulse_ns": 248.9, "wrong": null}
+{"group": 140, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/140/736", "family": "async", "dir": "rx", "pulse_ns": 85.6, "wrong": null}
+{"group": 140, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/140/626", "family": "manch", "dir": "rx", "pulse_ns": 358.6, "wrong": null}
+{"group": 140, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/140/381", "family": "sync", "dir": "tx", "pulse_ns": 242.9, "wrong": null}
+{"group": 140, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/140/904", "family": "async", "dir": "tx", "pulse_ns": 84.1, "wrong": null}
+{"group": 141, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/141/47", "family": "reply", "dir": "both", "pulse_ns": 179.1, "wrong": null}
+{"group": 141, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/141/941", "family": "sync", "dir": "tx", "pulse_ns": 164.5, "wrong": null}
+{"group": 141, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/141/2", "family": "manch", "dir": "rx", "pulse_ns": 176.1, "wrong": null}
+{"group": 141, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/141/447", "family": "reply", "dir": "both", "pulse_ns": 70.6, "wrong": null}
+{"group": 142, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/142/562", "family": "manch", "dir": "rx", "pulse_ns": 229.6, "wrong": null}
+{"group": 142, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/142/621", "family": "sync", "dir": "tx", "pulse_ns": 540.2, "wrong": null}
+{"group": 142, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/142/232", "family": "async", "dir": "tx", "pulse_ns": 86.5, "wrong": null}
+{"group": 142, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/142/831", "family": "reply", "dir": "both", "pulse_ns": 84.7, "wrong": null}
+{"group": 143, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/143/709", "family": "sync", "dir": "rx", "pulse_ns": 279.6, "wrong": null}
+{"group": 143, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/143/341", "family": "sync", "dir": "rx", "pulse_ns": 99.7, "wrong": null}
+{"group": 143, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/143/92", "family": "ppm", "dir": "tx", "pulse_ns": 564.0, "wrong": null}
+{"group": 143, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/143/175", "family": "reply", "dir": "both", "pulse_ns": 106.5, "wrong": null}
+{"group": 144, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/144/571", "family": "pwm", "dir": "tx", "pulse_ns": 279.6, "wrong": null}
+{"group": 144, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/144/179", "family": "pwm", "dir": "rx", "pulse_ns": 144.0, "wrong": null}
+{"group": 144, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/144/414", "family": "sync2", "dir": "tx", "pulse_ns": 315.3, "wrong": null}
+{"group": 144, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/144/789", "family": "sync", "dir": "rx", "pulse_ns": 134.2, "wrong": null}
+{"group": 145, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/145/184", "family": "async", "dir": "tx", "pulse_ns": 297.1, "wrong": null}
+{"group": 145, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/145/401", "family": "nrz", "dir": "rx", "pulse_ns": 387.3, "wrong": null}
+{"group": 145, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/145/352", "family": "async", "dir": "rx", "pulse_ns": 551.5, "wrong": null}
+{"group": 145, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/145/52", "family": "ppm", "dir": "rx", "pulse_ns": 299.0, "wrong": null}
+{"group": 146, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/146/495", "family": "reply", "dir": "both", "pulse_ns": 149.2, "wrong": null}
+{"group": 146, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/146/337", "family": "nrz", "dir": "rx", "pulse_ns": 282.5, "wrong": null}
+{"group": 146, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/146/904", "family": "async", "dir": "tx", "pulse_ns": 126.6, "wrong": null}
+{"group": 146, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/146/698", "family": "manch", "dir": "tx", "pulse_ns": 216.3, "wrong": null}
+{"group": 147, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/147/360", "family": "async", "dir": "tx", "pulse_ns": 312.2, "wrong": null}
+{"group": 147, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/147/774", "family": "sync2", "dir": "rx", "pulse_ns": 562.1, "wrong": null}
+{"group": 147, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/147/27", "family": "pwm", "dir": "tx", "pulse_ns": 543.1, "wrong": null}
+{"group": 147, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/147/523", "family": "pwm", "dir": "tx", "pulse_ns": 194.6, "wrong": null}
+{"group": 148, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/148/25", "family": "nrz", "dir": "tx", "pulse_ns": 447.5, "wrong": null}
+{"group": 148, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/148/475", "family": "pwm", "dir": "tx", "pulse_ns": 668.8, "wrong": null}
+{"group": 148, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/148/5", "family": "sync", "dir": "rx", "pulse_ns": 333.0, "wrong": null}
+{"group": 148, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/148/489", "family": "nrz", "dir": "tx", "pulse_ns": 195.4, "wrong": null}
+{"group": 149, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/149/211", "family": "pwm", "dir": "rx", "pulse_ns": 194.7, "wrong": null}
+{"group": 149, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/149/807", "family": "reply", "dir": "both", "pulse_ns": 544.4, "wrong": null}
+{"group": 149, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/149/885", "family": "sync", "dir": "rx", "pulse_ns": 92.5, "wrong": null}
+{"group": 149, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/149/279", "family": "reply", "dir": "both", "pulse_ns": 282.4, "wrong": null}
+{"group": 150, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/150/74", "family": "manch", "dir": "tx", "pulse_ns": 76.3, "wrong": null}
+{"group": 150, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/150/327", "family": "reply", "dir": "both", "pulse_ns": 93.5, "wrong": null}
+{"group": 150, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/150/235", "family": "pwm", "dir": "tx", "pulse_ns": 120.1, "wrong": null}
+{"group": 150, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/150/177", "family": "nrz", "dir": "rx", "pulse_ns": 198.7, "wrong": null}
+{"group": 151, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/151/539", "family": "pwm", "dir": "tx", "pulse_ns": 404.1, "wrong": null}
+{"group": 151, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/151/564", "family": "ppm", "dir": "rx", "pulse_ns": 300.4, "wrong": null}
+{"group": 151, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/151/633", "family": "nrz", "dir": "tx", "pulse_ns": 241.9, "wrong": null}
+{"group": 151, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/151/233", "family": "nrz", "dir": "tx", "pulse_ns": 83.5, "wrong": null}
+{"group": 152, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/152/621", "family": "sync", "dir": "tx", "pulse_ns": 614.6, "wrong": null}
+{"group": 152, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/152/492", "family": "ppm", "dir": "tx", "pulse_ns": 281.1, "wrong": null}
+{"group": 152, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/152/616", "family": "async", "dir": "tx", "pulse_ns": 590.9, "wrong": null}
+{"group": 152, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/152/603", "family": "pwm", "dir": "tx", "pulse_ns": 272.7, "wrong": null}
+{"group": 153, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/153/104", "family": "async", "dir": "tx", "pulse_ns": 248.0, "wrong": null}
+{"group": 153, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/153/171", "family": "pwm", "dir": "tx", "pulse_ns": 91.8, "wrong": null}
+{"group": 153, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/153/688", "family": "async", "dir": "rx", "pulse_ns": 71.6, "wrong": null}
+{"group": 153, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/153/211", "family": "pwm", "dir": "rx", "pulse_ns": 88.7, "wrong": null}
+{"group": 154, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/154/591", "family": "reply", "dir": "both", "pulse_ns": 247.7, "wrong": null}
+{"group": 154, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/154/760", "family": "async", "dir": "tx", "pulse_ns": 82.0, "wrong": null}
+{"group": 154, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/154/482", "family": "manch", "dir": "rx", "pulse_ns": 275.7, "wrong": null}
+{"group": 154, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/154/660", "family": "ppm", "dir": "rx", "pulse_ns": 182.2, "wrong": null}
+{"group": 155, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/155/235", "family": "pwm", "dir": "tx", "pulse_ns": 96.1, "wrong": null}
+{"group": 155, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/155/816", "family": "async", "dir": "rx", "pulse_ns": 226.6, "wrong": null}
+{"group": 155, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/155/304", "family": "async", "dir": "rx", "pulse_ns": 399.2, "wrong": null}
+{"group": 155, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/155/3", "family": "pwm", "dir": "rx", "pulse_ns": 492.5, "wrong": null}
+{"group": 156, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/156/315", "family": "pwm", "dir": "tx", "pulse_ns": 70.3, "wrong": null}
+{"group": 156, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/156/496", "family": "async", "dir": "rx", "pulse_ns": 189.6, "wrong": null}
+{"group": 156, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/156/737", "family": "nrz", "dir": "rx", "pulse_ns": 130.9, "wrong": null}
+{"group": 156, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/156/821", "family": "sync", "dir": "rx", "pulse_ns": 525.3, "wrong": null}
+{"group": 157, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/157/730", "family": "manch", "dir": "tx", "pulse_ns": 459.6, "wrong": null}
+{"group": 157, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/157/825", "family": "nrz", "dir": "tx", "pulse_ns": 88.9, "wrong": null}
+{"group": 157, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/157/300", "family": "ppm", "dir": "tx", "pulse_ns": 121.1, "wrong": null}
+{"group": 157, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/157/223", "family": "reply", "dir": "both", "pulse_ns": 174.3, "wrong": null}
+{"group": 158, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/158/448", "family": "async", "dir": "rx", "pulse_ns": 422.5, "wrong": null}
+{"group": 158, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/158/234", "family": "manch", "dir": "tx", "pulse_ns": 264.5, "wrong": null}
+{"group": 158, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/158/710", "family": "sync2", "dir": "rx", "pulse_ns": 71.1, "wrong": null}
+{"group": 158, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/158/673", "family": "nrz", "dir": "rx", "pulse_ns": 108.8, "wrong": null}
+{"group": 159, "engine": 0, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/159/96", "family": "async", "dir": "rx", "pulse_ns": 124.3, "wrong": null}
+{"group": 159, "engine": 1, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/159/24", "family": "async", "dir": "tx", "pulse_ns": 91.0, "wrong": null}
+{"group": 159, "engine": 2, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/159/844", "family": "ppm", "dir": "tx", "pulse_ns": 142.8, "wrong": null}
+{"group": 159, "engine": 3, "protocol": "1773146dcac2ab13f8e9d006dc47aecf87ce4169/159/331", "family": "pwm", "dir": "tx", "pulse_ns": 181.6, "wrong": null}

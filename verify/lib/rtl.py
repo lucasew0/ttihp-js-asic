@@ -53,10 +53,11 @@ class Registers(dict):
 class Rtl:
     """`inputs` and `state` map a name to a fresh z3 constant, `outputs` and `next` to a term over them."""
 
-    def __init__(self, files, top, cut=(), defines=(), prefix="", params=None):
+    def __init__(self, files, top, cut=(), defines=(), prefix="", params=None, phases=False):
+        """`phases`: one step is half a clock, and the clock is an input. So a latch can be read too."""
         cache = os.path.join(tempfile.gettempdir(), "verify-smt-cache")
         os.makedirs(cache, exist_ok=True)
-        key = hashlib.sha256(repr((top, sorted(cut), sorted(defines), params)).encode())
+        key = hashlib.sha256(repr((top, sorted(cut), sorted(defines), params, *["phases"] * phases)).encode())
         for f in files + [os.path.join(HERE, "ff_map.v"), __file__]:
             with open(f, "rb") as fh:
                 key.update(fh.read())
@@ -72,7 +73,7 @@ class Rtl:
                 _run_yosys(f"read_verilog -sv {' '.join('-D' + x for x in defines)} {' '.join(names)}\n"
                            f"{chparam}hierarchy -check -top {top}\n"
                            + "".join(f"expose -evert t:{c} t:*?{c}?*\n" for c in cut) +
-                           "proc\nflatten\nmemory_map\nsetundef -undriven -expose\nopt -nodffe -nosdff\ndffunmap\n"
+                           "proc\nflatten\nmemory_map\n" + "clk2fflogic\n" * phases + "setundef -undriven -expose\nopt -nodffe -nosdff\ndffunmap\n"
                            "techmap -map ff_map.v\nopt_clean\nrename -wire\nrename -top top\n"
                            "write_functional_smt2 out.smt2\n", d)
                 shutil.move(os.path.join(d, "out.smt2"), path + f".{os.getpid()}")

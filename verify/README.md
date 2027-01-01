@@ -6,11 +6,12 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 |---|---|---|---|
 | `model/` | The whole chip as plain Python, block by block: a readable, executable specification | | |
 | `prove/` | Proves the Verilog equal to that model, for every state and every input | `python -m prove` | 8 min |
+| `store/` | Proves that the program store, which is made of latches, keeps what was written, half a clock at a time, and that the copy made of flops in `fuzz/` keeps the same rule | `python -m store` | 5 s |
 | `fuzz/` | Hypothesis runs the same model beside the Verilog on random programs, configurations and traffic, and shrinks a failure to the smallest one | `python -m pytest fuzz` | 6 min |
 | `cores/` | The chip talks to protocol cores that other people wrote, while sigrok decodes the wires | `cores/fetch.sh`, then `python -m pytest cores` | 3 min |
 | `isolate/` | Proves that no other block can disturb a bit-engine or its pins, except through the named channels | `python -m isolate` | 20 s |
 | `unseen/` | Finds pairs of situations in an engine that no test has met, lets a solver reach each one, and compares chip and model there | `python -m pytest unseen` | 1 min |
-| `fetchahead/` | Proves that the byte-engine that fetches ahead runs the instruction that stands in memory, with the effect the model says, whatever the clocks do | `python -m fetchahead`; `python -m fetchahead.halt --old DIR`: what the repair of the halt changes | 10 s |
+| `fetchahead/` | Proves that the byte-engine that fetches ahead runs the instruction that stands in memory, with the effect the model says, whatever the clocks do, that it never gets stuck, and that a stop or a halt ends it | `python -m fetchahead`; `python -m fetchahead.halt --old DIR`: what the repair of the halt changes | 10 s |
 | `feeder/`, `lookup/`, `undo/` | The feeder at work: streams beside a busy byte-engine, register devices and memories answered from a table, links that repeat and drop messages | `python -m pytest feeder lookup undo` | 10 min |
 | `twin/` | Turns over single bits while twin engines work, and counts what they notice | `python -m pytest twin` | 2 min |
 | `cable/` | Two chips on four wires plugged in any order, some broken, touching or slow, or pulled while they talk: nothing may be lost. A chip that loses its power is noticed, and they go on. With fetch ahead; `CABLE_SLOW=1` without | `python -m pytest cable`, `python cable/study.py` | 4 min, 3 min |
@@ -29,8 +30,9 @@ The tests in `test/` were written by the same hand as the chip. This directory l
 | `spec/` | Registers and instructions in one file (`sw/braavos/spec.toml`), checked against the Verilog, `regs.py` and both assemblers | `python -m pytest spec` | 5 s |
 | `half/` | Half-clock pins: the pin cell, and the engine equal to the one before them while they are off | `python -m half [--old DIR]` | 10 s, 4 min with `--old` |
 | `mutate/` | Breaks the chip in small ways and counts which checks notice | `python -m mutate --count 200` | 1 h or more |
+| `mutate/every.py` | Tries every small change of a file, not a sample, against the proofs, and lists what none of them refuses | `python -m mutate.every braavos_crc.v` | 2 min to hours |
 
-Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb`.
+Needs `apt install verilator sigrok-cli` and `pip install z3-solver yowasp-yosys hypothesis pytest cocotb numpy`.
 For another version of the chip: `python -m prove --src DIR` or `VERIFY_SRC=DIR python -m pytest ...`; add `--v01` or
 `VERIFY_V01=1` for the chip as it was at a477263. `VERIFY_GATES=netlist.nl.v` runs `fuzz/` and the other tests that look at the
 chip from outside on the gates of a finished layout, without delays (`gates/cells.v`).
@@ -51,8 +53,8 @@ clocks. The model is ordinary Python: the fuzzer runs the very same code with or
 Proved so far: every bit-engine instruction, register and pin; the FIFO; the CRC unit; the host port; every byte-engine
 instruction and phase; the top-level wiring; reset; that an open-drain pin is never driven high; and that what the coder
 sends (raw, NRZI, Manchester, with and without stuffed bits) the decoder of a second engine gives back, for streams of any
-length. Not covered: the latches of the program store (fuzzed instead), and whether the model is what a protocol needs. For
-that last question `cores/` and sigrok are the witnesses, because nobody here wrote them.
+length. The latches of the program store are proved apart, in `store/`. Not covered: whether the model is what a protocol needs. For
+that question `cores/` and sigrok are the witnesses, because nobody here wrote them.
 
 ## What is independent and what is not
 
@@ -79,7 +81,7 @@ assignment) and runs every check on the broken chip. On the chip with all v0.1 f
 | Cores written by others | 18 of 30 | 60 % |
 | Proofs | 58 of 58 | 100 % |
 
-One break was proved to change nothing and is left out. The proofs do not cover the program store, where one break fell;
+One break was proved to change nothing and is left out. The proofs did not cover the program store then, where one break fell;
 fuzzing and the first tests caught it. No test ever refused a chip that the proofs had accepted. The cores were tried on
 the first 30 only, because they are slow. With 58 of 58, the true rate of the proofs is about 95 % or better, with 95 % confidence.
 
@@ -89,23 +91,26 @@ wrong subtraction in the byte-engine or a counter that steps by two. And a mista
 invisible to both. The fuzz test was strengthened twice during this work after breaks that it missed, and the missed ones
 were then tried again, which flatters its score a little.
 
-On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`, 1950 possible breaks): one of the 48 changed nothing.
+On this chip, with feeder, twins, guards and the rest (`--seed 47 --limit 48`; proofs are the layers `proofs` and `long`): 48 were drawn, one only changed a wire that pleases the linter, and two change nothing. That leaves 45.
+Only a failed comparison counts. A test that hangs or crashes on the broken chip does not.
 
 | Checks | Caught | Score |
 |---|---|---|
-| The chip's first 8 tests | 19 of 47 | 40 % |
-| Fuzzing against the golden model | 36 of 47 | 77 % |
-| Every pair of situations in an engine | 13 of 47 | 28 % |
-| `undo/` | 30 of 47 | 64 % |
-| `lookup/`, `twin/`, `feeder/` | 21, 21 and 23 of 47 | 45, 45 and 49 % |
-| Proofs | 45 of 47 | 96 % |
+| The chip's first 8 tests | 17 of 45, three more hang | 38 % |
+| Fuzzing against the golden model | 35 of 45 | 78 % |
+| Every pair of situations in an engine | 13 of 45 | 29 % |
+| `undo/` | 26 of 45 | 58 % |
+| `lookup/`, `twin/`, `feeder/` | 17, 16 and 17 of 45 | 38, 36 and 38 % |
+| Proofs | 43 of 45 | 96 % |
 
-- **The one that everything let pass was a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
+- **None got past everything.** One of the two that the proofs let pass is in the program store, which they did not cover then. In the other the byte-engine waits for an event and never goes on. Fuzzing, `undo/` and `feeder/` refuse it.
+  The proofs asked only with fetching ahead on whether an instruction runs at last. They now ask it with fetching ahead off too, and refuse this break as well; the table counts as it was before.
+  The program store has its own proof now, `store/`, and that one refuses its break too.
+- The two that change nothing: the carry of an OR, which nobody reads, and the value after reset of a bus that is written before it is used.
+- **An earlier round on the version before found a real gap:** the half-clock input on an inverted line. No test had an inverted line there, and
   model and proofs had left the half-clock pins out. The chip was right. `test/test_half_in.py` now tries it, and the model and the proofs
   now cover the half-clock inputs, from the pins to the engine. Of 60 further breaks in and around the half-clock logic they and `half/` refuse all;
   the two half-clock test files alone let 27 pass.
-- One of the two breaks that got past the proofs in this run, in a copied flop, is refused by a proof that the run had not been told to use for that file
-  ("an engine's copies of its pins agree"); the list in `mutate/braavos.toml` now names it.
 
 ## Using this for another chip
 

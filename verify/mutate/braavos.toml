@@ -61,6 +61,7 @@ only."braavos_bit_engine.v" = ["prove --src {dir}/src --jobs 1 --only 'lanes and
 only."braavos_fifo.v" = ["prove --src {dir}/src --jobs 1 --only FIFO"]
 only."braavos_byte_engine.v" = ["fetchahead --src {dir}/src"]
 only."braavos_crc.v" = ["prove --src {dir}/src --jobs 1 --only CRC"]
+only."braavos_store.v" = ["store --src {dir}/src"]
 only."braavos_host_spi.v" = ["prove --src {dir}/src --jobs 1 --only 'host port'"]
 only."braavos_feeder.v" = ["prove --src {dir}/src --jobs 1 --only feeder"]
 only."braavos_halfedge.v" = ["half --src {dir}/src"]
@@ -99,7 +100,7 @@ limit = 2400
 title = "Every pair of situations in an engine"
 cwd = "{verify}"
 commands = ["{python} -m pytest -q -x -p no:cacheprovider unseen -k every_pair"]
-failed = '^FAILED .* - (AssertionError|assert )'
+failed = '^FAILED .* - (AssertionError|assert |Failed: run \d)'
 limit = 600
 
 [layers.undo]

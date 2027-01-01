@@ -4,6 +4,7 @@ proof notices a chip that stops for another reason."""
 import os
 
 import pytest
+import z3
 
 from finishes import FILE, SRC, claims, load, noticed_by
 from lib.prove import Counterexample, valid
@@ -12,6 +13,7 @@ ORIG = open(os.path.join(SRC, FILE)).read()
 
 # name -> (old, new): stops that nobody asked for
 STOPS = {
+    "a WAIT whose condition holds stays": ("            dly_n = {2'd0, dly};\n            pc_n  = next_pc_seq;", "            dly_n = {2'd0, dly};\n            pc_n  = pc;"),
     "OUT never goes on": ("                    pc_n     = next_pc_seq;\n                  end\n                end\n                if (cfg_ss[2])",
                           "                    pc_n     = pc;\n                  end\n                end\n                if (cfg_ss[2])"),
     "OUT of a level never goes on": ("2'd2: begin lane_n[a_lane] = 1'b1; dly_n = {2'd0, dly}; pc_n = next_pc_seq; end",
@@ -83,3 +85,19 @@ def test_the_longest_tick_is_the_one_of_the_manual(chip):
         else:
             with pytest.raises(Counterexample):
                 valid(*claims(chip, longest)[name])
+
+
+def test_a_delay_of_three_at_eight_clocks_a_bit_takes_32_clocks(chip):
+    """Delay 3 and divider 8: not 3 + 8 clocks, but 8 + 3 * 8. Clock by clock, out of the chip's own equations."""
+    s, n = chip.state, chip.next
+    zero = {**{v: 0 for v in chip.inputs}}
+    now = {"run": 1, "pc": 1, "dly_cnt": 3, "div_cnt": 8, "cfg_div_int": 8, "cfg_wrap_top": 63}
+    now = {k: now.get(k, 0) for k in s}
+    zero["instr"] = 0x8010                                                             # set l0=0
+    clocks = 0
+    while now["pc"] == 1:
+        now = {k: z3.simplify(z3.substitute(n[k], *[(v, z3.BitVecVal(now[j], v.size())) for j, v in s.items()],
+                                            *[(v, z3.BitVecVal(zero[j], v.size())) for j, v in chip.inputs.items()])).as_long() for k in s}
+        clocks += 1
+        assert clocks <= 32
+    assert clocks == 32 and now["pc"] == 2

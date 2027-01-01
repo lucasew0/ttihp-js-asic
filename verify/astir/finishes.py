@@ -7,7 +7,9 @@ too. Here every clock of a running engine has to be one of three things, and not
   queue, an edge on the lane of the clock recovery (it begins the tick anew). The instruction waits, nothing is lost;
 * closer: the engine stays, and (passes, delay, divider) gets smaller, read like a number with three digits. `passes` is how
   often OUT or IN still have to go through: twice for a Manchester bit, and once more for a stuffed bit before it.
-So an instruction takes at most 4 passes of at most 32 ticks each, plus its rests. The queues and the program store are cut
+So an instruction takes at most 4 passes of at most 32 ticks each, plus its rests. In clocks, without clock
+recovery: the engine looks at its instruction again after at most max(1, div_cnt) + dly_cnt * (DIV_INT + 1 if there is a
+fraction), because a delay counts ticks. The queues and the program store are cut
 away: whatever they say, it holds. What the instructions do is prove/'s business.
 
 One setting is left out, and the manual warns of it: bit stuffing after N = 1 equal bits of either level never ends."""
@@ -96,6 +98,11 @@ class Clock:
                      z3.And(self.sends, on(self.shift, 10), s["tx_cnt"] == 0, i["u_txf.empty"] == 1, s["phase"] == 0,
                             z3.Not(on(self.instr, 0)) if self.extra else True))
 
+    def longest_tick(self):
+        """The clocks from one tick to the next: DIV_INT, and one more now and then if there is a fraction."""
+        whole = z3.ZeroExt(1, self.r.state["cfg_div_int"])
+        return z3.If(whole == 0, 1, whole) + z3.If(self.r.state["cfg_div_frac"] == 0, z3.BitVecVal(0, 17), 1)
+
     def edge(self):
         """An edge for the clock recovery."""
         k = bits(self.code, 13, 12)
@@ -143,6 +150,10 @@ def claims(r, longest=None):
         "a new tick is half a tick to two ticks away, and at most 3 clocks": (
             z3.Or(n["div_cnt"] == s["div_cnt"] - 1, z3.And(z3.UGE(new, z3.LShR(whole, 1)), z3.ULE(new, 2 * whole + 3))),
             c.quiet + [z3.ULE(s["cfg_div_int"], longest or z3.If(half_in, z3.BitVecVal(32766, 16), 43690))]),
+        "without clock recovery the delay counts ticks, not clocks": (
+            z3.If(c.tick, z3.And(n["dly_cnt"] == s["dly_cnt"] - 1, z3.ULE(z3.ZeroExt(1, n["div_cnt"]), c.longest_tick())),
+                  z3.And(n["dly_cnt"] == s["dly_cnt"], n["div_cnt"] == s["div_cnt"] - 1)),
+            c.quiet + [z3.Not(c.issue), z3.Not(on(s["cfg_code"], 11))]),
         "at most four passes": (z3.And(z3.UGE(before, 1), z3.ULE(before, 4)), []),
     }
 

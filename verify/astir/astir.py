@@ -15,7 +15,8 @@ not a WAIT). Both are bounded and monotone, and that is the liveness core:
   * `divider_counts_down`  -- when not issuing, div_cnt strictly decreases, so a tick always comes
     within div_cnt clocks (the divider can never sit still);
   * `delay_drains`         -- a pending delay strictly decreases on every tick, so it always ends.
-Together: from any running state the engine issues again within (dly_cnt + div_cnt) clocks.
+Together, with the clock recovery off: the delay counts ticks, not clocks, so the engine issues again within
+max(1, div_cnt) + dly_cnt * (DIV_INT, and one more if there is a fraction) clocks; finishes.py proves that.
 
 Once it issues, where can the PC go? These are the legitimate rests, and nothing else:
   * a WAIT may hold on its condition (`wait_holds_or_steps`),

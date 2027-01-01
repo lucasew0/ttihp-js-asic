@@ -112,6 +112,27 @@ Only a failed comparison counts. A test that hangs or crashes on the broken chip
   now cover the half-clock inputs, from the pins to the engine. Of 60 further breaks in and around the half-clock logic they and `half/` refuse all;
   the two half-clock test files alone let 27 pass.
 
+**Every small change, not a sample** (`mutate/every.py`, and the same by hand for the byte-engine, the program store and the pin cell). Of the kinds of changes that the tool knows,
+all 1,967 that the Verilog allows were tried against the proofs; changes that only please the linter are not counted.
+
+| Block | Changes | Refused by a proof | Not refused |
+|---|---|---|---|
+| Bit-engine | 721 | 707 | 14 |
+| Top level | 404 | 390 | 12, and 2 that do not build |
+| Byte-engine | 296 | 274 | 22 |
+| Feeder | 252 | 246 | 6 |
+| CRC unit | 124 | 124 | 0 |
+| Host port | 110 | 110 | 0 |
+| FIFO | 40 | 40 | 0 |
+| Program store | 11 | 11 | 0 |
+| Pin cell | 9 | 9 | 0 |
+
+We read the 54 that no proof refused. 53 change nothing that anyone can see: a value that is always replaced before it is used, a carry that nobody reads, the memory's self-test, which is off.
+One lets the byte-engine run an instruction a clock later after the host has used the memory, with fetching ahead off. **The search found five gaps in the proofs, and no fault in the chip.** They did not ask whether a stop
+or a halt ends the byte-engine, which program counter a register shows, which pins change half a clock late, and what a guard's register reads after a reset; and the program store had no proof.
+Tests covered some of it. Now proofs ask all five, and the table counts with them.
+
+
 ## Using this for another chip
 
 `lib/` knows nothing about BRAAVOS. `Rtl(files, top)` gives a module as functions, `check_paths` compares it with a Python

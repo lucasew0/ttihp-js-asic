@@ -194,7 +194,7 @@ def reset(src):
     at = r.next.each(lambda t: r.subst(t, {"rst": 1}))
     valid(z3.And([at[v] == getattr(g, f) for f, v in REGS.items() if f not in keep]
                  + [at[f"pinsel_{p}_"] == 0 for p in range(C.PINS)] + [at[f"tw_why_{p}_"] == 0 for p in range(2)]
-                 + [at[f"grd_{k}_"] == 0 for k in range(4)] + [at["grd_on"] == 0] + [at[n] == 0 for n in ("be_fast",) if n in at]
+                 + [at[f"{n}_{k}_"] == 0 for n in ("grd", "grd_l") for k in range(4)] + [at["grd_on"] == 0] + [at[n] == 0 for n in ("be_fast",) if n in at]
                  + [r.next["rst"] == r.state["rst_a"], r.next["rst_a"] == ~r.inputs["rst_n"]]
                  + [r.subst(r.outputs[f"{b}.rst"], {"rst": 1}) == 1 for b in
                     ["u_be", "u_host", "u_feed", "u_crc0", "u_crc1", "u_h2b", "u_b2h"] + [f"g_eng_{k}_.u_eng" for k in range(4)]]))

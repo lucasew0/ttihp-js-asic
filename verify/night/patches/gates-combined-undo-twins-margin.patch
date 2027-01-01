@@ -1,4 +1,4 @@
-From 99d29bdc6bcc425b2ce2c299917122d63c4ab503 Mon Sep 17 00:00:00 2001
+From 5a0cfe9f656026272c5df8489b905d1ef9f38f31 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 18:20:37 +0000
 Subject: [PATCH] Random tests on the finished gates: a faster netlist, a
@@ -9,9 +9,10 @@ Claude-Session: https://claude.ai/code/session_01NSvGgZwo7uukGyWynzTnk7
 ---
  verify/fuzz/design.py   |  2 +
  verify/fuzz/harness.cpp |  5 ++-
+ verify/fuzz/sram_fast.v |  3 ++
  verify/gates/netlist.py | 94 +++++++++++++++++++++++++++++++++++++++++
- verify/gates/rounds.py  | 48 +++++++++++++++++++++
- 4 files changed, 148 insertions(+), 1 deletion(-)
+ verify/gates/rounds.py  | 54 +++++++++++++++++++++++
+ 5 files changed, 157 insertions(+), 1 deletion(-)
  create mode 100644 verify/gates/netlist.py
  create mode 100644 verify/gates/rounds.py
 
@@ -48,6 +49,20 @@ index 702be97..9d00371 100644
  void destroy(void *p) { auto m = static_cast<MODEL *>(p); auto c = m->contextp(); delete m; delete c; }
  void settle(void *p) { static_cast<MODEL *>(p)->eval(); }
  void clock_(void *p) { auto m = static_cast<MODEL *>(p); m->clk = 1; m->eval(); m->clk = 0; m->eval(); }
+diff --git a/verify/fuzz/sram_fast.v b/verify/fuzz/sram_fast.v
+index 0bfdbe3..3ad7cab 100644
+--- a/verify/fuzz/sram_fast.v
++++ b/verify/fuzz/sram_fast.v
+@@ -6,6 +6,9 @@ module RM_IHPSG13_1P_512x16_c2_bm_bist (
+     input A_BIST_CLK, A_BIST_EN, A_BIST_MEN, A_BIST_WEN, A_BIST_REN, input [8:0] A_BIST_ADDR, input [15:0] A_BIST_DIN, A_BIST_BM
+ );
+   reg [15:0] mem [0:511];
++  // As in the model, also when everything else starts at random: tests may read words that nobody wrote.
++  integer i;
++  initial for (i = 0; i < 512; i = i + 1) mem[i] = 16'd0;
+   always @(posedge A_CLK) if (A_MEN) begin
+     if (A_WEN) mem[A_ADDR] <= (A_DIN & A_BM) | (mem[A_ADDR] & ~A_BM);
+     if (A_REN) A_DOUT <= mem[A_ADDR];
 diff --git a/verify/gates/netlist.py b/verify/gates/netlist.py
 new file mode 100644
 index 0000000..c4cea95
@@ -150,10 +165,10 @@ index 0000000..c4cea95
 +    print(convert(*sys.argv[1:4]))
 diff --git a/verify/gates/rounds.py b/verify/gates/rounds.py
 new file mode 100644
-index 0000000..5d25161
+index 0000000..a0096eb
 --- /dev/null
 +++ b/verify/gates/rounds.py
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +"""Random tests on the finished gates for a while, several at once, every round with new programs and a new random power-up.
 +
 +    VERIFY_GATES=DIR python -m gates.rounds KIND SCALE MINUTES FIRST_SEED
@@ -168,9 +183,15 @@ index 0000000..5d25161
 +import time
 +
 +VERIFY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path[:0] = [VERIFY, os.path.join(VERIFY, "fuzz"), os.path.join(VERIFY, "..", "sw")]
 +
 +
 +def main(kind, scale, minutes, seed, at_once=os.cpu_count()):
++    from design import CHIP, TOP
++    from lib.sim import build
++    t = time.time()
++    build(CHIP, TOP)                    # once, before the rounds need it
++    print(f"simulator built in {time.time() - t:.0f} s", flush=True)
 +    end, seeds, lock, failed, cases = time.time() + 60 * float(minutes), iter(range(int(seed), int(seed) + 10**5)), threading.Lock(), [], []
 +
 +    def worker():

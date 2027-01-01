@@ -3276,3 +3276,27 @@ buses (I2C, SMBus, 1-Wire, an open-collector interrupt), not for a fast line whe
 receiver's own timing must allow for the delay. One length per engine, shared by its four lanes. On the combined chip there is also a half-clock-early sample of the pin (for half-clock mode) that goes around the filter and its guards watch the raw pin, so a plain port has a hole; the port that filters that path too is `steady-on-combined.patch`. The
 50 ns figure is the I2C spec's; at 60 MHz that is a length of about 3. Credit: the I2C-bus
 specification's spike suppression and the STM32 digital noise filter (the idea, not their code).
+
+### Is every row's meaning true, not only its access? (Jan 1 2027) 17 behaviours checked, the rest named: 124-meaning.patch
+
+**Idea.** Idea 122 held the chip to each register's address, reset value and access kind, the columns a table can be read back from. It left the one column a person actually reads: the "Meaning", the words that say what a field does. A field can read and write back correctly and still not do what the manual claims. This test turns those words into behaviour on the chip.
+
+**How** (`verify/meaning/`). Each entry of `CHECKS` names a `(register, field)` whose description is exercised over the host port and proved, seventeen of them:
+
+| the field | the meaning, made to happen |
+|---|---|
+| `CTRL.RUN` / `CTRL.RESTART` | a write of 1 starts a halted engine and 0 stops it; a restart jumps it back to `START` while it runs |
+| `PC.PC` | reads the current instruction, but a write to its low four bits sets the four lane levels instead (the slip idea 106 found), and `LANES` then shows them |
+| `FLAGS.RING` / `UNRING` + `STATUS.DOORBELL` | ringing raises the doorbell the host sees, unringing lowers it |
+| `TXFIFO.DATA` + `STATUS.TX_LEVEL` | a word put in the send queue raises the level and the count |
+| `STATUS.TX_FULL` | filled word by word, the queue sets full when it can take no more and refuses a further word |
+| `FEED.BYTE` + `CFG.WIDTH` | a byte fed through the CRC comes out as a width-16 textbook CRC (an independent model), so a wrong polynomial would show |
+| `LANECFG` four bits, `PINSEL`, `LANEIN`, `GCTRL`, `HOST_IRQ` | open-drain, invert-in, invert-out and output-enable each change what a routed pin shows; the rest drive or read their named effect |
+
+**Controls** (the test can fail). A claim that the opposite of `CTRL.RUN` holds (that a write of 0 starts an engine) is false on the chip and is caught; the CRC check compares against a golden model, so a wrong width or polynomial parts from it.
+
+**Nothing is silently skipped.** Every field of `docs/registers.md` is accounted for: 17 checked here, 14 exercised by a sibling check in the same file, 9 whose meaning is only the access or reset that idea 122 already proves, and 52 named in a `TODO` list, each with the reason it is hard. The hard ones all need a running program and lane stimulus that a host-register poke cannot give — the reflex slot, the send and receive framing (`SHIFT`, `CODE`), side-set, the mailbox, the live `STATUS` mirrors of engine events, the read-only counters, the CRC's tap and flipped-bit search. The protocol suites (`kind/`, `serdes/`, `events/`) drive those today; `kind/kind.py`'s I2C target is the end-to-end witness that the reflex's match, mask, count and value drive a target's acknowledgement.
+
+**Limits.** Simulation, the golden Verilog. Host-port reads and writes only, so the fields that move solely during live reception are named for a later fire rather than turned into their own minimal meaning check. Extends idea 122, which did access and reset for all fields.
+
+`python -m pytest meaning`, `python meaning/check.py`.

@@ -1,42 +1,35 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# BRAAVOS
 
-# Tiny Tapeout Verilog Project Template
+**Load two short programs, and this chip speaks a protocol it was not designed for: by itself, without a host, with edges placed to 8.3 ns.**
 
-- [Read the documentation for project](docs/info.md)
+A protocol emulator for the Jane Street x Tiny Tapeout contest. IHP SG13CMOS5L, 8x4 tiles, 60 MHz, 19 protocol pins.
 
-## What is Tiny Tapeout?
+> **The chip is on the branch [`combined-undo-twins`](https://github.com/lucasew0/ttihp-js-asic/tree/combined-undo-twins).** This branch still holds the empty Tiny Tapeout template. Start with [the README over there](https://github.com/lucasew0/ttihp-js-asic/tree/combined-undo-twins#readme).
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+![One wire: a request, and the answer that the chip gives by itself 10 us later](https://raw.githubusercontent.com/lucasew0/ttihp-js-asic/combined-undo-twins/demos/1-spec-to-wire/wave.svg)
 
-To learn more and get started, visit https://tinytapeout.com.
+*A bus invented after the chip's logic was finished. [One page of rules](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/demos/1-spec-to-wire/SPEC.md) became 29 + 51 words of program. A peer written from the same page asks 4,000 times and
+measures every answer.*
 
-## Set up your Verilog project
+**[Try the chip in your browser](https://lucasew0.github.io/ttihp-js-asic/try/)**: one page that runs its Verilog. Or on Debian and Ubuntu:
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+```sh
+git clone -b combined-undo-twins https://github.com/lucasew0/ttihp-js-asic && cd ttihp-js-asic
+sudo apt install verilator
+pip install -r demos/requirements.txt
+python demos/1-spec-to-wire/run.py          # 35 s: 4,000 checked exchanges on a bus that the chip was not designed for
+```
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+| Read | For |
+|---|---|
+| [README](https://github.com/lucasew0/ttihp-js-asic/tree/combined-undo-twins#readme) | what we claim, with the command that checks each claim |
+| [Ten-minute write-up](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/docs/writeup.md) | how it works, what is new and what is not, what went wrong |
+| [From a page of rules to a program](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/docs/first-program.md) | writing your own protocol, in six steps |
+| [Architecture](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/docs/architecture.md), [registers and instructions](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/docs/registers.md) | the details |
+| [Demos](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/demos/README.md), [examples](https://github.com/lucasew0/ttihp-js-asic/tree/combined-undo-twins/examples) | six demos; 22 programs for 9 protocols |
+| [Every protocol](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/docs/protocols.md), [every test](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/verify/README.md) | 45 real protocols that we did not choose, proofs, other people's circuits |
+| [How we used AI](https://github.com/lucasew0/ttihp-js-asic/blob/combined-undo-twins/docs/ai.md) | and what that means for what you can trust |
 
-## Enable GitHub actions to build the results page
+Everything so far is simulation and layout. Nothing has run on hardware yet.
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
-
-## Resources
-
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
-
-## What next?
-
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+Team: Piyush, Aryan, Aanandii, Ayush, Manish, Lucas. Licence: [Apache 2.0](LICENSE).

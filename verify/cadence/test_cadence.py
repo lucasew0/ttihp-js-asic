@@ -4,12 +4,12 @@ Three layers, matching cadence.py:
   MODEL   -- the accumulator recurrence is self-consistent (closed form == register stepper).
   PROOF   -- exact long-run rate and < 1-clock jitter, for EVERY fraction 0..255 at several
              integer parts; the identity T(k) = k*div_i + floor(k*frac/256).
-  SILICON -- the real bit-engine's measured tick times ARE that accumulator (a rotation of the
+  SIM     -- the bit-engine.s measured tick times (Verilator) ARE that accumulator (a rotation of the
              model), every interval is div_i or div_i+1, any 256 ticks span exactly the ideal,
              and the cumulative edge never drifts a whole clock -- for 48 k / 44.1 k / 32 k
              S/PDIF half-cells and the divider's extremes.
   CONTROLS-- a model that forgets the carry drifts without bound; three broken dividers in the
-             RTL each fail the silicon checks (no subprocess -- a patched src directory).
+             RTL each fail the simulation checks (no subprocess -- a patched src directory).
 """
 
 import math
@@ -101,10 +101,10 @@ def test_rate_table_matches_the_audio_and_carrier_ideas():
     assert abs(ppm) < 1000.0
 
 
-# ------------------------------------------------------------------- SILICON
+# ------------------------------------------------------------------- SIMULATION (Verilator)
 @pytest.mark.parametrize("div,frac,label", RTL_CFGS)
 def test_rtl_divider_is_the_accumulator(div, frac, label):
-    """The real bit-engine's measured tick intervals are the model's pattern at some phase."""
+    """The bit-engine.s measured tick intervals (in Verilator) are the model.s pattern at some phase."""
     rtl = C.steady(C.measure(div, frac, clocks=40000), skip=8)
     assert len(rtl) > 300, label
     assert _rotation_offset(rtl, div, frac) is not None, (label, rtl[:16])
@@ -120,7 +120,7 @@ def test_rtl_every_interval_is_div_or_div_plus_one(div, frac, label):
 
 @pytest.mark.parametrize("div,frac,label", RTL_CFGS)
 def test_rtl_any_256_ticks_span_the_exact_ideal(div, frac, label):
-    """Zero drift on silicon: every window of 256 consecutive ticks sums to 256*div_i+frac."""
+    """Zero drift in simulation: every window of 256 consecutive ticks sums to 256*div_i+frac."""
     di = div if div else 1
     rtl = C.steady(C.measure(div, frac, clocks=40000), skip=8)
     want = 256 * di + frac
@@ -161,7 +161,7 @@ RTL_FAULTS = [
 
 @pytest.mark.parametrize("label,edit", RTL_FAULTS)
 def test_control_broken_rtl_divider_is_caught(label, edit):
-    """Three broken dividers patched into the RTL: each fails at least one silicon check --
+    """Three broken dividers patched into the RTL: each fails at least one simulation check --
     the measured pattern is no longer the accumulator, or 256 ticks miss the ideal."""
     div, frac = 9, 196
     want = 256 * div + frac

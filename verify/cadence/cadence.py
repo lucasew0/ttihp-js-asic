@@ -9,7 +9,10 @@ lean on one small piece of the bit-engine: the FRACTIONAL CLOCK DIVIDER that pac
 
 That is the whole reason a 48 kHz S/PDIF half-cell (idea 135) comes out at EXACTLY the right
 rate and a 38 kHz IR carrier (idea 133) is a true 38.000 kHz -- and the reason the 129/133
-"clock taken for the wrong rate" fault shows up. Nothing had checked it against the silicon.
+"clock taken for the wrong rate" fault shows up. prove/ already compares div_cnt and frac_acc
+with the golden model every clock; what is new here is what those numbers MEAN -- the rate and
+the jitter. beat.py (adopted from a review) proves that in one claim, for every setting and
+for ever; this module is the readable model of the recurrence plus a simulation cross-check.
 
 The divider (braavos_bit_engine.v, the sequential block) is a textbook PHASE ACCUMULATOR:
 
@@ -22,15 +25,21 @@ So the interval between ticks is `div_i` clocks, plus one extra clock whenever t
 fraction accumulator carries. Over 256 ticks the accumulator carries EXACTLY `frac` times
 (it has summed 256*frac), so 256 ticks span exactly 256*div_i + frac clocks -- the long-run
 rate is div_i + frac/256 with ZERO error, and the cumulative time never leaves a one-clock
-band around the ideal line. That is an exact identity, proved below on a faithful model and
-then checked tick-for-tick against the real RTL.
+band around the ideal line (for every fraction at every DIV_INT the manual allows; the lone
+exception DIV_INT 65535 with a fraction, where div_cnt wraps, is far above that limit and is
+caught by beat.py). That is an exact identity, shown below on a faithful model and confirmed
+tick-for-tick against the RTL in SIMULATION (Verilator) -- beat.py is the guarantee.
 
 This module has three parts:
   * MODEL  -- model_intervals(): the accumulator recurrence, in Python, exactly as the RTL.
-  * PROOF  -- cum_deviation()/long_run_exact(): the identity T(k) = k*div_i + floor(k*frac/256),
-              from which |T(k) - ideal| < 1 clock (always) and T(256n) is exact (no drift).
-  * SILICON-- measure(): run the real bit-engine and read back its tick times, to confirm the
-              model is what the hardware does -- for the real chip and for any src directory.
+  * IDENTITY-- cum_deviation()/long_run_exact(): T(k) = k*div_i + floor(k*frac/256), from which
+              |T(k) - ideal| < 1 clock (always) and T(256n) is exact (no drift).
+  * SIM    -- measure(): run the bit-engine in Verilator and read back its tick times, to
+              confirm the model is what the RTL does -- for the chip and for any src directory.
+
+These CHECKS are a cross-check, not the guarantee: they try a handful of settings, skip the
+first ticks and never write a running engine, so 7 of the 12 planted faults in test_beat.py
+slip past them -- which is exactly why beat.py (the one-claim SMT proof) is needed.
 
 No chip change: this is a verification idea.  Credit: the phase-accumulator / fractional
 (NCO) divider, as in the RP2040 PIO clock divider and countless DDS designs.
@@ -122,7 +131,7 @@ def ideal_ticks(rate_hz, clock_hz=60_000_000):
     return div, frac, produced, ppm
 
 
-# --------------------------------------------------------------------------- SILICON
+# --------------------------------------------------------------------------- SIMULATION
 def _chip_files(src):
     """The chip's Verilog file list built against an arbitrary src directory (mirrors
     fuzz/design.py's CHIP, with the fast SRAM model)."""
@@ -163,7 +172,7 @@ _TOGGLE = ".wrap_target\n        set l0=1\n        set l0=0\n.wrap\n"
 
 
 def measure(div, frac, clocks=40000, src=None):
-    """Run the real bit-engine with the divider set to (div,frac) and return the measured tick
+    """Run the bit-engine in Verilator with the divider set to (div,frac) and return the measured tick
     intervals (clocks between lane-0 edges).  `src` picks a chip source directory; None = the
     chip under test."""
     import sys

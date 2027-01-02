@@ -8,6 +8,11 @@ subframe boundaries by them. Each subframe is 32 slots (bits): 0-3 the preamble,
 MSB in slot 27), 28 V (validity), 29 U (user), 30 C (channel status), 31 P (even parity over slots 4..31). A frame is
 two subframes (channel A then B); 192 frames are a block, over which the C bits form a 192-bit channel-status word.
 
+This is the FIRST version's judge, and it is lenient: it checks the line code, the rate (within 6 %), the preambles
+and parity, but NOT where the block start stands or that the channel status tells the truth. receiver.py (idea 135's
+faithful version) is the strict receiver -- rate within 1000 ppm, edges within 0.1 half-cell, a block start every
+192nd frame and nowhere else, and a channel status that agrees with the line. Use receiver.py to judge a real signal.
+
 The decoder here is written from that description alone, to JUDGE a waveform some other thing produced. It is given
 the pin sampled once per CHIP CLOCK (60 MHz) -- the real thing a 60 MHz part puts out -- recovers the half-cell unit
 from the waveform itself, and checks that unit is a real S/PDIF rate in NANOSECONDS (so a design that set its rate

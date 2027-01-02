@@ -1,4 +1,10 @@
-"""The chip as an S/PDIF transmitter, by program alone, on its own 60 MHz. No chip change.
+"""FIRST, SIMPLE VERSION of idea 135. It plays a buffer of four frames in a loop: this is right biphase-mark code, but
+not yet a whole S/PDIF signal -- a block start (preamble B) must come once in 192 frames, not every fourth, and the
+192 channel-status bits between two of them must say what is on the line. sound.py is the faithful version (a
+microphone in, the optical cable out, true 192-frame blocks with real channel status); receiver.py is the strict
+receiver that refuses this looping buffer. Kept as the simple demonstration of the line code.
+
+The chip as an S/PDIF transmitter, by program alone, on its own 60 MHz. No chip change.
 
 Engine 0 is the line: one instruction, `out l0 tsr`, puts one OSR bit on the lane and holds it for one half-cell, and
 the fractional divider makes that half-cell exactly the biphase rate (fs * 128; 6.144 MHz at 48 kHz, 4.096 MHz at

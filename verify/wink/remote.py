@@ -1,11 +1,12 @@
 """The chip as an NEC infrared remote, by program alone: a gated 38 kHz carrier on one pin.
 
-One bit-engine free-runs the carrier -- lane 0 toggles high/low with a fixed delay, so it is a clean square
-wave whatever else happens. The byte-engine times the NEC frame off the TIMER and GATES the carrier by the
-pin multiplexer: PINSEL = 0x10 routes the carrier lane to uio0 (a mark), PINSEL = 0 unroutes it so the pin
-is not driven (a space). So the byte-engine says "carrier on for this long, off for that long" and the bit-
-engine keeps the carrier exact. nec.US_TICK microseconds pass per chip clock; the carrier's half period is
-HALF_CLK clocks, chosen so that is 1/(2*38 kHz)."""
+THE FIRST SKETCH, superseded by handset.py. It shows the mechanics -- one bit-engine free-runs the carrier
+on lane 0 and the byte-engine GATES it onto the pin by the multiplexer (PINSEL = 0x10 a mark, PINSEL = 0 a
+space) -- but at an UNREAL clock: US_TICK is worked out from the carrier (HALF_CLK = 7 clocks = half a
+period), which only holds if a chip clock is ~1.88 us, i.e. a 532 kHz part. At the real 60 MHz the carrier
+would be ~4.3 MHz and the whole frame ~0.6 ms, so this never produced a 38 kHz remote signal -- the same
+trap as idea 129's first sender. handset.py makes the carrier the honest way (one queue word = one carrier
+period, fractional divider at 60 MHz) and is judged in nanoseconds. Kept only as the mechanics sketch."""
 
 import os
 import sys
@@ -106,8 +107,8 @@ bit:    ldi r1, CARR            ; mark
         call waitr
         out r0, PINSEL          ; space
         mov r1, r4
-        andi r1, 1
-        cmpi r1, 0              ; andi does not set the flags; compare to get one
+        andi r1, 1             ; andi sets the flags, so beq works straight off (the cmpi below is redundant)
+        cmpi r1, 0
         beq zero
         li r1, ONE
         b addsp

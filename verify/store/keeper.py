@@ -5,11 +5,13 @@ clock gate, and one registered write port -- so a write becomes readable one clo
 flop RAM would give it. That trick is exactly where a memory quietly loses or corrupts a word: a gate that
 opens for the wrong word, a datapath that is not stable while a word is open, an off-by-one address.
 
-It cannot be model-checked the way the FIFO (idea 130) and the CRC unit (idea 132) were: the functional
-SMT backend rejects a latch ("$dlatch ... not supported"), because a latch is not edge-triggered. So we
-verify it the way you verify a latch RAM -- by simulation against an independent flop-based reference with
-the one documented cycle of write latency, over directed hazards and long random traffic, and we plant the
-faults a latch memory is prone to and show each one is caught.
+This is the simulation cross-check: the real store in Verilator beside an independent flop-based reference
+with the one documented cycle of write latency, over directed hazards and long random traffic, with the
+faults a latch memory is prone to each caught. It is NOT the real guarantee, and it is not complete: the
+bench holds the inputs still for a whole clock and reads only while nobody writes, so some latch faults slip
+it (a data latch open while the clock is high, registers on the falling edge, a read that goes wrong while
+its word is written). always.py is the proof -- it turns the latches into logic with `clk2fflogic` and shows
+the store equal to the flop version (../samechip/store.v) at every moment, refusing all of those. Keep both.
 
 Runs on any chip's src via VERIFY_SRC (so it holds on 26efc2d too)."""
 

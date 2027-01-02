@@ -1,0 +1,32 @@
+{
+ "try1": {
+  "right": 240,
+  "runs": 240,
+  "scenarios": {
+   "read a track": [
+    40,
+    40
+   ],
+   "a full turn": [
+    40,
+    40
+   ],
+   "step and read": [
+    40,
+    40
+   ],
+   "track zero": [
+    40,
+    40
+   ],
+   "another drive": [
+    40,
+    40
+   ],
+   "new contents": [
+    40,
+    40
+   ]
+  }
+ }
+}

@@ -105,6 +105,15 @@ def test_the_computer_asks_while_light_goes_out(seed):
     assert [s for s, whole in sent(c) if whole][-1] == v
 
 
+@pytest.mark.parametrize("ask", [3, 10, 5, 77])
+def test_a_question_leaves_the_light_alone(ask):
+    u = universe(random.Random("calm"), 30)
+    c = play(message(6, u) + bytes(200) + message(ask), 500000, 12e6)
+    f = E111.frames(c.wire, c.b.ns)
+    assert len(f) > 8 and all(s == u for _, s, whole in f[:-1])
+    assert all(b[0] - a[0] < 1.6e6 for a, b in zip(f, f[1:])) and c.b.ns - f[-1][0] < 1.6e6
+
+
 @pytest.mark.parametrize("before", [
     b"\0\xff\xe7", b"\x7e", message(5, b"\0\1\2"), message(4, bytes(range(200)) + b"\x7e\6\1\0\1\xe7"), message(9), message(6, bytes(514)), message(6, bytes(600)),
     b"\x7e\6\xff\xff", b"\x7e\6\x59\2", message(77), message(6, b""), b"\x7e\x0a\0\0\0", message(99, b"\x7e" * 30)], ids=range(13))

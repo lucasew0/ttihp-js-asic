@@ -61,6 +61,22 @@ def test_pins_at_the_limits(limit, hyst):
         assert s.lines == (a, z) and abs(np.nanmax(s.high) - ideal["high"]) < 0.08 and abs(np.nanmin(s.low) - ideal["low"]) < 0.08
 
 
+def rest_of_the_last_picture(change=()):
+    """What a picture finds in the four words PAST at its first step: it has to be nothing, or the first step has holes when the curve is cut off at the top"""
+    *_, b = visit("test", 1, limit=(0.5, 0.05), change=change)
+    b.write(b.names["OFFSET"], [75])
+    for _ in range(3):
+        sweep(b)
+    while (b.read(b.names["PLACE"]) - MAP) // ROW_WORDS < 5:
+        b.clock(3000)
+    return [b.read(MAP + k) for k in range(ROW_WORDS)]
+
+
+def test_a_picture_starts_afresh():
+    assert rest_of_the_last_picture()[2:] == [0xFFFF, 0xFFFF]
+    # control: without the clearing (up to idea 138 it went to an address where nothing is, 0xFFE0, because 32 doesn't fit in an offset)
+    assert rest_of_the_last_picture([("        st   r0, [r1]\n        st   r0, [r1+1]\n        st   r0, [r1+2]\n        st   r0, [r1+3]\n", "")])[2:] == [0x1111, 0x1111]
+
 def test_without_time_for_the_slow_voltage():
     """control"""
     *_, ideal, x, wrong = trial("r91", 2, settle=60)

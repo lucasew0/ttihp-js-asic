@@ -53,3 +53,4 @@ What happened, in order. Times are UTC.
 - 12:10 to 13:47: judged, 40 runs of each scenario. **All twelve first programs are right in every run, 2,640 of 2,640.** No corrections were needed, and no judge had to be changed.
 - Afterwards `faults.py` planted one fault in each program. Two of our faults needed a second look. For `adat` our first one (a cell 0.08 % too short) lies within what the page allows, so the judge was right to let it pass; a larger one is refused. For `floppy-sa800` the judge didn't notice that the head stops one track before
   the last: a gap in the judge. It stays as it was; `results/floppy-sa800/added/last_track.py` tests that place, apart from the count: 40 of 40 right, the faulty program refused. (GitHub's run for commit `ecd33cd` is red because of this.)
+- GitHub judged all twelve again in public, with the faults and the authors' own devices: run 53307726716 for commit `86f262f`, all green.

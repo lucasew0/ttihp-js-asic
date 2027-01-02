@@ -43,3 +43,5 @@ jobs:
       - run: python verify/drawn/faults.py ${{ matrix.name }}
       - name: The author's own devices, a correct one and the faulty ones
         run: cd verify/drawn/results/${{ matrix.name }} && PYTHONPATH=../.. python check.py
+      - name: Tests that were added after the judging, counted apart
+        run: cd verify/drawn && for f in $(ls results/${{ matrix.name }}/added/*.py 2>/dev/null); do python bench.py $f results/${{ matrix.name }}/try1/solution.py --runs 40; done

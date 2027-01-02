@@ -1,0 +1,32 @@
+{
+ "try1": {
+  "right": 240,
+  "runs": 240,
+  "scenarios": {
+   "answered": [
+    40,
+    40
+   ],
+   "refused": [
+    40,
+    40
+   ],
+   "two in a row": [
+    40,
+    40
+   ],
+   "broken signal": [
+    40,
+    40
+   ],
+   "broken contents": [
+    40,
+    40
+   ],
+   "no answer": [
+    40,
+    40
+   ]
+  }
+ }
+}

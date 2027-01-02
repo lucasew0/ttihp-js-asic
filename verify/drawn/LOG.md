@@ -50,3 +50,6 @@ What happened, in order. Times are UTC.
 - One session (`sent`) stopped its own run with a pattern that could have hit others' runs too. No session reported a lost run.
 - Several programmers read parts of `bench.py`, which lies in their folder, to see how it calls a solution; four read it all. We had forbidden to take it apart to learn what the manual doesn't say about the chip. It holds the kernel and the SPI host, not the chip's logic,
   and no diary names anything about the chip that came from there.
+- 12:10 to 13:47: judged, 40 runs of each scenario. **All twelve first programs are right in every run, 2,640 of 2,640.** No corrections were needed, and no judge had to be changed.
+- Afterwards `faults.py` planted one fault in each program. Two of our faults needed a second look. For `adat` our first one (a cell 0.08 % too short) lies within what the page allows, so the judge was right to let it pass; a larger one is refused. For `floppy-sa800` the judge didn't notice that the head stops one track before
+  the last: a gap in the judge. It stays as it was; `results/floppy-sa800/added/last_track.py` tests that place, apart from the count: 40 of 40 right, the faulty program refused. (GitHub's run for commit `ecd33cd` is red because of this.)

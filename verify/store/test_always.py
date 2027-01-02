@@ -29,7 +29,7 @@ def planted(tmp_path, old, new):
 
 
 def test_the_latches_do_what_the_registers_do_at_every_moment():
-    assert always.prove() == ["settles", "same", "reads", "gates"]
+    assert always.prove() == ["settles", "starts", "same", "fills", "reads", "gates"]
 
 
 @pytest.mark.parametrize("name", FAULTS)
@@ -40,7 +40,7 @@ def test_a_fault_is_refused(name, tmp_path):
 
 def test_a_change_that_does_no_harm_is_not_refused(tmp_path):
     """the address register may move while nobody writes: no gate opens then"""
-    assert len(always.prove(planted(tmp_path, "if (we) begin waddr_q <= waddr; wdata_q <= wdata; end", "if (we) wdata_q <= wdata; waddr_q <= waddr;"))) == 4
+    assert len(always.prove(planted(tmp_path, "if (we) begin waddr_q <= waddr; wdata_q <= wdata; end", "if (we) wdata_q <= wdata; waddr_q <= waddr;"))) == 6
 
 
 def test_keeper_lets_some_of_these_pass():

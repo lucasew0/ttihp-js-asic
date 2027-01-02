@@ -6,7 +6,9 @@ fall, with the other inputs moving at the same time or between two edges. The se
 with registers on which `samechip` and the random tests build; nobody had shown that the latches do the same.
 
   SETTLES  whatever the latches hold after power-up: as soon as the clock is low, every gate and the held data are as they should be
+  STARTS   from the first rising edge on, whatever was there before, the two stores agree in everything but the words
   SAME     if the two stores agree and the latches have settled, this is still so at the next moment. So it is so for ever
+  FILLS    and whatever the words hold after power-up: a word that is written agrees from then on, and one that agrees stays so
   READS    then both read ports say the same, for every address
   GATES    a word's gate opens only when the clock rises and closes only when it falls, never two at a time, and while a gate is
            open the data behind it stands still
@@ -66,15 +68,18 @@ def claims(r):
     kept = lambda x, k: x[f"l.g_word_{k}_.u_cg.en_l"]
     meant = lambda x, k: z3.If(z3.And(x["l.we_q"] == 1, x["l.waddr_q"] == k), z3.BitVecVal(1, 1), z3.BitVecVal(0, 1))
     settled = lambda x: z3.Implies(x["clk"] == 0, z3.And(x["l.wdata_l"] == x["l.wdata_q"], *[kept(x, k) == meant(x, k) for k in range(32)]))
-    agree = lambda x: z3.And(x["l.we_q"] == x["f.we_q"], z3.Implies(x["l.we_q"] == 1, z3.And(*[x["l." + n] == x["f." + n] for n in ("waddr_q", "wdata_q")])), *[word(x, k) == word(x, k, "f") for k in range(32)])
+    agree = lambda x: z3.And(x["l.we_q"] == x["f.we_q"], z3.Implies(x["l.we_q"] == 1, z3.And(*[x["l." + n] == x["f." + n] for n in ("waddr_q", "wdata_q")])))
+    alike = lambda x, k: word(x, k) == word(x, k, "f")
     written = lambda x: z3.And([z3.Implies(gate(x, k), word(x, k) == x["l.wdata_l"]) for k in range(32)])
     one = lambda x: z3.And([z3.Implies(z3.And(x["clk"] == 1, kept(x, k) == 1), z3.And([kept(x, j) == 0 for j in range(32) if j != k])) for k in range(32)])
-    fine = lambda x: z3.And(settled(x), agree(x), written(x), one(x))
+    sound = lambda x: z3.And(settled(x), agree(x), written(x), one(x))                          # says nothing about the words
+    fine = lambda x: z3.And(sound(x), *[alike(x, k) for k in range(32)])
     rises, falls = z3.And(a["clk"] == 0, b["clk"] == 1), z3.And(a["clk"] == 1, b["clk"] == 0)
     gates = [z3.And(z3.Implies(z3.And(z3.Not(gate(a, k)), gate(b, k)), rises), z3.Implies(z3.And(gate(a, k), z3.Not(gate(b, k))), falls),
                     z3.Implies(z3.And(gate(a, k), gate(b, k)), a["l.wdata_l"] == b["l.wdata_l"]),
                     *[z3.Not(z3.And(gate(b, k), gate(b, j))) for j in range(k)]) for k in range(32)]
-    return {"settles": (settled(a), []), "same": (fine(b), [fine(a)]), "reads": (a["latches"] == a["flops"], [fine(a)]), "gates": (z3.And(gates), [fine(a)])}
+    fills = z3.And([z3.Implies(z3.Or(alike(a, k), z3.And(rises, a["l.we_q"] == 1, a["l.waddr_q"] == k)), alike(b, k)) for k in range(32)])
+    return {"settles": (settled(a), []), "starts": (z3.Implies(rises, sound(b)), []), "same": (fine(b), [fine(a)]), "fills": (z3.And(sound(b), fills), [sound(a)]), "reads": (a["latches"] == a["flops"], [fine(a)]), "gates": (z3.And(gates), [fine(a)])}
 
 
 def prove(src=None):

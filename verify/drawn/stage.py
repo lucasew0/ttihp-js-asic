@@ -10,7 +10,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
-JUDGE = ("judge.py", "reference.py", "check.py", "SOURCES.md", "wrong")
+NOT_JUDGE = ("bench.py", "BENCH.md", "PROMPT.md", "entry.json", "TASK.md", "__pycache__")       # all else that an author leaves belongs to the judge
 
 
 def prompt(stage, d, name):
@@ -38,7 +38,7 @@ def main(stage, d, name, *rest):
         shutil.copy(os.path.join(rest[1], "TASK.md"), d)
         os.makedirs(os.path.join(d, "judge"))
         shutil.copy(os.path.join(HERE, "bench.py"), os.path.join(d, "judge"))
-        for f in JUDGE:
+        for f in sorted(set(os.listdir(rest[1])) - set(NOT_JUDGE)):
             s, t = os.path.join(rest[1], f), os.path.join(d, "judge", f)
             shutil.copytree(s, t, ignore=shutil.ignore_patterns("__pycache__")) if os.path.isdir(s) else shutil.copy(s, t)
     prompt(stage, d, name)

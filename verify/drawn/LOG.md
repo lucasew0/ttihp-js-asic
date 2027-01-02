@@ -20,3 +20,26 @@ What happened, in order. Times are UTC.
 | `sent` | receiver |
 | `wmbus-t1` | sender |
 
+- 08:32 to 09:03: twelve authors wrote twelve pages and judges. Every judge accepted its author's own device in 40 of 40 runs of every scenario and refused 30 to 45 faulty ones each.
+- After that twelve checkers each wrote a second device from the page alone and only then opened the judge. Eleven of the twelve second devices were right in every run at the first go; that of `sht1x` in 39 of 40 runs of one scenario (a fault of that device).
+  Then the checkers compared judge, page and standard, and repaired:
+
+| Protocol | What the checker changed | Faulty devices at the end, all refused |
+|---|---|---|
+| `n64-joybus` | the console's speed and its first pause vary more | 33 |
+| `opentherm` | four checks were missing | 49 |
+| `sht1x` | four checks were missing; the judge had demanded a pause that the page didn't mention; a row of a table | 35 |
+| `sgpio` | nothing. That the first bit of the vendor's message comes where the page says it rests on the standard's text, not on a figure | 35 |
+| `floppy-sa800` | when the head may turn round and settle, the distance of the read pulses, a stop in the middle of a turn | 36 |
+| `modbus-rtu` | the judge had refused a correct device with a slow clock; the checksum on reads and broadcasts, messages that are too long | 43 |
+| `epp` | two checks were missing, two sentences | 33 |
+| `ti-link` | the judge had refused a correct device; three checks were missing | 41 |
+| `psx-pad` | long messages for other devices, a message that ends inside a byte, values torn in two | 36 |
+| `adat` | page and judge had the four user bits in the wrong order | 31 |
+| `sent` | a long run without a pause, the limits on the page | 52 |
+| `wmbus-t1` | two checks were missing, a sentence | 38 |
+
+- Then the judges were closed. [`judges.sha256`](judges.sha256) has the fingerprint of each file, as it will stand in `results/` afterwards (`before-check/` is the author's version). The pages for the programmers are in `results/` already.
+- `stage.py` got one change after the draw: the checker's folder now gets everything that the author left. It doesn't touch what the programmers get.
+- What was not as clean as the rules want it: most checkers saw the file names of the faulty devices in a listing before they wrote their second device (not the contents). Every session starts with a list of tools and a few lines about its
+  surroundings that we can't take away; some say that this is about our own test. Most standards were read through a web tool that summarises pages. Two authors saw command lines of other sessions in a list of processes. We found nothing copied.

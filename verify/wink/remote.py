@@ -5,7 +5,7 @@ on lane 0 and the byte-engine GATES it onto the pin by the multiplexer (PINSEL =
 space) -- but at an UNREAL clock: US_TICK is worked out from the carrier (HALF_CLK = 7 clocks = half a
 period), which only holds if a chip clock is ~1.88 us, i.e. a 532 kHz part. At the real 60 MHz the carrier
 would be ~4.3 MHz and the whole frame ~0.6 ms, so this never produced a 38 kHz remote signal -- the same
-trap as idea 129's first sender. handset.py makes the carrier the honest way (one queue word = one carrier
+trap as idea 129's first sender. handset.py makes the carrier the honest way (one bit of a queue word = one carrier
 period, fractional divider at 60 MHz) and is judged in nanoseconds. Kept only as the mechanics sketch."""
 
 import os

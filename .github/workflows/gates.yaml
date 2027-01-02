@@ -13,7 +13,7 @@ env:
   CHIP: 313e508            # combined-undo-twins-margin; its src/ is that of 26efc2d
   LAYOUT_RUN: 52809931057  # the gds run of 26efc2d
   MINUTES: 90
-  FIRST_SEED: 3000000
+  FIRST_SEED: 4000000
   PDK_ROOT: /home/runner/pdk
 
 jobs:

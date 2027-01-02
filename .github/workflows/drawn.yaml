@@ -19,8 +19,27 @@ jobs:
       - name: The draw
         if: hashFiles('verify/drawn/drawn.json') != ''
         run: pip install py_ecc && python verify/drawn/draw.py --verify
-      - name: The judges
-        if: hashFiles('verify/drawn/results/*/judge.py') != ''
-        run: |
-          sudo apt-get update && sudo apt-get install -y verilator
-          python verify/drawn/judge_all.py
+      - id: names
+        run: cd verify/drawn/results && echo "names=$(ls -d */judge.py 2>/dev/null | xargs -rn1 dirname | jq -Rsc 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
+    outputs:
+      names: ${{ steps.names.outputs.names }}
+
+  # every program that was handed in, judged again, and the same program with a fault planted in it
+  judge:
+    needs: drawn
+    if: needs.drawn.outputs.names != '[]' && needs.drawn.outputs.names != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.drawn.outputs.names) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y verilator
+      - name: The judge is the one whose fingerprint was published before the programmer started
+        run: cd verify/drawn/results && grep " ./${{ matrix.name }}/" ../judges.sha256 | sha256sum -c
+      - run: python verify/drawn/judge_all.py ${{ matrix.name }}
+      - run: python verify/drawn/faults.py ${{ matrix.name }}
+      - name: The author's own devices, a correct one and the faulty ones
+        run: cd verify/drawn/results/${{ matrix.name }} && PYTHONPATH=../.. python check.py

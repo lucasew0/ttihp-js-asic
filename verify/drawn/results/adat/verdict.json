@@ -1,0 +1,24 @@
+{
+ "try1": {
+  "right": 160,
+  "runs": 160,
+  "scenarios": {
+   "random contents": [
+    40,
+    40
+   ],
+   "extreme contents": [
+    40,
+    40
+   ],
+   "contents replaced before start": [
+    40,
+    40
+   ],
+   "long stream": [
+    40,
+    40
+   ]
+  }
+ }
+}

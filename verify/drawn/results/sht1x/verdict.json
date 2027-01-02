@@ -1,0 +1,28 @@
+{
+ "try1": {
+  "right": 200,
+  "runs": 200,
+  "scenarios": {
+   "one measurement": [
+    40,
+    40
+   ],
+   "two measurements": [
+    40,
+    40
+   ],
+   "crc wrong": [
+    40,
+    40
+   ],
+   "no acknowledge": [
+    40,
+    40
+   ],
+   "sensor missing": [
+    40,
+    40
+   ]
+  }
+ }
+}

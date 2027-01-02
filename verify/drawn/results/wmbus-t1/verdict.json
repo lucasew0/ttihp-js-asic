@@ -1,0 +1,28 @@
+{
+ "try1": {
+  "right": 200,
+  "runs": 200,
+  "scenarios": {
+   "one telegram": [
+    40,
+    40
+   ],
+   "block ends": [
+    40,
+    40
+   ],
+   "close together": [
+    40,
+    40
+   ],
+   "new reading": [
+    40,
+    40
+   ],
+   "extremes": [
+    40,
+    40
+   ]
+  }
+ }
+}

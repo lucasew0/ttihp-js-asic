@@ -1,0 +1,32 @@
+{
+ "try1": {
+  "right": 240,
+  "runs": 240,
+  "scenarios": {
+   "read the buttons": [
+    40,
+    40
+   ],
+   "buttons that change": [
+    40,
+    40
+   ],
+   "other addresses": [
+    40,
+    40
+   ],
+   "unknown commands": [
+    40,
+    40
+   ],
+   "traffic on the other port": [
+    40,
+    40
+   ],
+   "exchanges cut off": [
+    40,
+    40
+   ]
+  }
+ }
+}

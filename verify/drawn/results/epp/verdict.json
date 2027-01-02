@@ -1,0 +1,32 @@
+{
+ "try1": {
+  "right": 240,
+  "runs": 240,
+  "scenarios": {
+   "block": [
+    40,
+    40
+   ],
+   "address cycles": [
+    40,
+    40
+   ],
+   "mixture": [
+    40,
+    40
+   ],
+   "slow peripheral": [
+    40,
+    40
+   ],
+   "no answer": [
+    40,
+    40
+   ],
+   "stuck busy": [
+    40,
+    40
+   ]
+  }
+ }
+}

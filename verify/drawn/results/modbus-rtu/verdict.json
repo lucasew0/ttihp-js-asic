@@ -1,0 +1,32 @@
+{
+ "try1": {
+  "right": 240,
+  "runs": 240,
+  "scenarios": {
+   "read registers": [
+    40,
+    40
+   ],
+   "write registers": [
+    40,
+    40
+   ],
+   "exceptions": [
+    40,
+    40
+   ],
+   "damaged frames": [
+    40,
+    40
+   ],
+   "neighbours": [
+    40,
+    40
+   ],
+   "broadcast": [
+    40,
+    40
+   ]
+  }
+ }
+}

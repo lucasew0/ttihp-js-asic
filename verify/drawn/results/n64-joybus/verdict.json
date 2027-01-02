@@ -1,0 +1,28 @@
+{
+ "try1": {
+  "right": 200,
+  "runs": 200,
+  "scenarios": {
+   "info": [
+    40,
+    40
+   ],
+   "state": [
+    40,
+    40
+   ],
+   "mixed": [
+    40,
+    40
+   ],
+   "unknown command": [
+    40,
+    40
+   ],
+   "incomplete byte": [
+    40,
+    40
+   ]
+  }
+ }
+}

@@ -1,0 +1,26 @@
+name: drawn protocols
+# Shows in public when the files of verify/drawn were published, checks the draw, and judges the solutions that are there
+on:
+  push:
+    paths: ['verify/drawn/**']
+  workflow_dispatch:
+
+jobs:
+  drawn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: What is published at this moment
+        run: |
+          date -u
+          git rev-parse HEAD HEAD:src HEAD:sw HEAD:docs
+          cd verify/drawn && find . -type f | sort | xargs sha256sum
+      - name: The draw
+        if: hashFiles('verify/drawn/drawn.json') != ''
+        run: pip install py_ecc && python verify/drawn/draw.py --verify
+      - name: The judges
+        if: hashFiles('verify/drawn/results/*/judge.py') != ''
+        run: |
+          sudo apt-get update && sudo apt-get install -y verilator
+          python verify/drawn/judge_all.py

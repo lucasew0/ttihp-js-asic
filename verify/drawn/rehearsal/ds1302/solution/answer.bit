@@ -1,0 +1,12 @@
+; Engine 2: drives IO. Its guard lets go of IO while the gate is 1.
+; l0 the gate, l1 IO (out), l2 CE
+.wrap_target
+top:    undo tx                 ; what is left of the last answer
+        wait high l2
+shut:   jmp !pin l2 top
+        jmp pin l0 shut
+        out l1 tsr
+open:   jmp !pin l2 top
+        jmp !pin l0 open
+        jmp shut
+.wrap

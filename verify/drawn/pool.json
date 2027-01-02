@@ -1,0 +1,1540 @@
+[
+ {
+  "id": "adat",
+  "name": "ADAT Lightpipe (48 kHz)",
+  "kind": "one-way",
+  "what": "Eight channels of 24-bit audio over one optical fibre between mixers, preamps and sound cards.",
+  "source": "Alesis ADAT optical format (US patent 5,297,181); https://en.wikipedia.org/wiki/ADAT_Lightpipe ; XMOS lib_adat, https://www.xmos.com/documentation/XM-015136-UG/html/doc/rst/lib_adat.html",
+  "wires": [
+   {
+    "name": "OPT",
+    "driven_by": "sender",
+    "note": "logic side of the optical transmitter or receiver"
+   }
+  ],
+  "speed": "12.288 Mbit/s NRZI at 48 kHz (edges at least 81 ns apart), 256 bits per frame",
+  "roles": {
+   "sender": "Send frames without a break: sync of ten 0 bits and a 1, four user bits and a 1, then 8 x 24 bits most significant first with a 1 after every four bits, in NRZI (a 1 is a change of level). The samples come from a repeating table of a few values per channel.",
+   "receiver": "Recover the bit clock from the edges (no clock wire), find the sync (the only place with ten 0 bits), check the inserted 1 bits, and report the eight samples and the four user bits of each frame. Frames with a missing 1 bit or a wrong length are marked bad, and after a break in the signal the receiver must find the sync again within two frames."
+  }
+ },
+ {
+  "id": "adb",
+  "name": "Apple Desktop Bus",
+  "kind": "two-way",
+  "what": "Keyboard and mouse bus of the Macintosh from 1986 to 1998, one wire for up to 16 devices.",
+  "source": "Microchip AN591 'Apple Desktop Bus', https://bitsavers.mirrorservice.org/components/microchipTechnology/_appNotes/AN591B_ADB.pdf ; Apple 'Guide to the Macintosh Family Hardware', chapter 8",
+  "wires": [
+   {
+    "name": "ADB",
+    "driven_by": "both",
+    "note": "open collector with pull-up"
+   }
+  ],
+  "speed": "Attention 800 us low, sync 65 us high, bit cell 100 us (0 = 65 us low, 1 = 35 us low), answer 140 to 260 us after the stop bit",
+  "roles": {
+   "controller": "Send attention, sync, the command byte 'Talk register 0' for address 2 and 3 and a stop bit, and take the 16-bit answer with start and stop bit; also 'Listen register 3' to move a device to another address. Treat silence as 'no new data' (not an error), notice a service request (stop bit held low for 300 us) and then ask the other addresses.",
+   "device": "Be a keyboard at address 2: answer 'Talk register 0' only when there is a new key code, answer 'Talk register 3' with address and handler ID, obey 'Listen register 3', and let go if the line is low when it should be high (collision). Be silent for commands to other addresses, but ask for service by stretching their stop bit when it has data; 3 ms low is a reset."
+  }
+ },
+ {
+  "id": "adsb",
+  "name": "ADS-B / Mode S extended squitter (1090 MHz), pulse envelope",
+  "kind": "one-way",
+  "what": "Aircraft broadcast identity, position and speed twice a second; input of every flight-tracking receiver.",
+  "source": "ICAO Annex 10 Vol. IV, RTCA DO-260B; J. Sun, 'The 1090 Megahertz Riddle', https://books.open.tudelft.nl/home/catalog/book/11",
+  "wires": [
+   {
+    "name": "PULSE",
+    "driven_by": "sender",
+    "note": "envelope of the radio signal, high = pulse"
+   }
+  ],
+  "speed": "1 Mbit/s pulse-position code, 0.5 us pulses; preamble 8 us, 112 bits, 120 us in all",
+  "roles": {
+   "sender": "Send a DF17 frame: preamble pulses at 0, 1, 3.5 and 4.5 us, then 112 bits (pulse in the first half = 1, in the second = 0) with the 24-bit address, 56 bits of message and the 24-bit parity (generator FFF409h). Send at least an identification message (type code 4) and an airborne position message.",
+   "receiver": "Find the preamble in a line with other pulses on it, decode 112 bits, check the parity and report address, type code and the 56 message bits; for an identification message also the eight-character call sign. Drop frames with wrong parity or bits without exactly one pulse, and skip other formats (e.g. the 56-bit DF11) without losing the next frame."
+  }
+ },
+ {
+  "id": "ais",
+  "name": "AIS ship transponder, baseband packet",
+  "kind": "one-way",
+  "what": "Ships send their position in time slots on marine VHF; the bit stream before the modulator or after the demodulator.",
+  "source": "Recommendation ITU-R M.1371-5; https://www.itu.int/dms_pubrec/itu-r/rec/m/R-REC-M.1371-2-200603-S!!PDF-E.pdf (edition 2)",
+  "wires": [
+   {
+    "name": "DATA",
+    "driven_by": "sender",
+    "note": "NRZI bit stream"
+   }
+  ],
+  "speed": "9600 bit/s (104 us per bit), one slot of 256 bits = 26.7 ms",
+  "roles": {
+   "sender": "Send a position report (message 1, 168 bits): 24 bits of training sequence 0101..., start flag 7Eh, data with the bytes sent least significant bit first, 16-bit CRC-CCITT (start FFFF, inverted), zero insertion after five ones, end flag, all in NRZI (a 0 is a change of level).",
+   "receiver": "Lock on to the training sequence and flag with any polarity, undo NRZI and zero insertion, check the CRC and report message type, MMSI, longitude, latitude and speed. Drop packets with a wrong CRC, a wrong length or seven ones running, and be ready for a packet in the next slot; other message types are reported by number and MMSI only."
+  }
+ },
+ {
+  "id": "amiga-keyboard",
+  "name": "Amiga keyboard interface",
+  "kind": "two-way",
+  "what": "Serial link between keyboard and Amiga 500/1000/2000 with an acknowledge pulse from the computer on the data line.",
+  "source": "Commodore, 'Amiga Hardware Reference Manual', Appendix 'Keyboard'; https://amigadev.grimore.org/Hardware_Manual_guide/node0173.html",
+  "wires": [
+   {
+    "name": "KCLK",
+    "driven_by": "device",
+    "note": "idle high"
+   },
+   {
+    "name": "KDAT",
+    "driven_by": "both",
+    "note": "open collector with pull-up"
+   }
+  ],
+  "speed": "20 us data set-up, 20 us clock low, 20 us clock high (about 17 kbit/s); acknowledge pulse 85 us; time limit 143 ms",
+  "roles": {
+   "controller": "Be the computer: take eight bits at the clock pulses (order 6-5-4-3-2-1-0-7, low = 1), then pull KDAT low for 85 us as acknowledge, and report key code and up/down. Pass on the special codes F9h (last code was bad), FDh and FEh (start and end of the power-up list) as such and not as keys.",
+   "device": "Be the keyboard: send each key code in the prescribed order and wait for the acknowledge pulse (any low of 1 us or more) before the next one. If it does not come within 143 ms, clock out single 1 bits until the computer answers, then send F9h and repeat the lost code."
+  }
+ },
+ {
+  "id": "arcnet",
+  "name": "ARCNET (2.5 Mbit/s token bus)",
+  "kind": "two-way",
+  "what": "Local network of the 1980s offices, still used in air conditioning, trains and machine control.",
+  "source": "ANSI/ATA 878.1; SMSC/Microchip COM20020 data sheet (chapter 'Protocol description'), https://extranet.mandieselturbo.com/electronics/datasheets/MicroChip/COM20020/Old/20020_2001.pdf ; https://arccontrol.ccontrols.com/ppt/ArcnetTutorial.pdf",
+  "wires": [
+   {
+    "name": "BUS",
+    "driven_by": "both",
+    "note": "backplane mode: a 1 is a 200 ns low pulse in a 400 ns bit, a 0 is no pulse; open drain, idle high"
+   }
+  ],
+  "speed": "2.5 Mbit/s; byte of 11 bits (1, 1, 0, then 8 bits least significant first); answer about 12.6 us after a frame, missing answer after 74.7 us",
+  "roles": {
+   "controller": "In a network of two nodes hold the token first: send a free-buffer enquiry (alert burst of six 1s, 85h, node ID twice), wait for ACK (86h), send a short packet (01h, source, destination twice, count byte, 16 data bytes, CRC-16), wait for ACK and pass the token (04h, node ID twice). Report NAK (15h) on the enquiry, no ACK after the packet, and a token that the other node does not take up within 74.7 us.",
+   "device": "Answer a free-buffer enquiry with ACK if the buffer is free and NAK if not, take a packet that is addressed to it, check the CRC and send ACK (nothing if it is wrong), and when the token comes, send its own waiting packet or pass the token back. Ignore frames for other node IDs, and take broadcasts (ID 0) without ACK; building up the ring after a reconfiguration burst is not part of the test."
+  }
+ },
+ {
+  "id": "arinc429",
+  "name": "ARINC 429 avionics data bus",
+  "kind": "one-way",
+  "what": "One transmitter sends 32-bit words to up to 20 receivers; the data bus of most airliners.",
+  "source": "ARINC Specification 429; AIM 'ARINC 429 Specification Tutorial', https://www.aim-online.com/wp-content/uploads/2019/07/aim-tutorial-oview429-190712-u.pdf",
+  "wires": [
+   {
+    "name": "A",
+    "driven_by": "sender",
+    "note": "logic side, pulse for 1"
+   },
+   {
+    "name": "B",
+    "driven_by": "sender",
+    "note": "logic side, pulse for 0"
+   }
+  ],
+  "speed": "High speed, 100 kbit/s, return to zero: 5 us pulse, 5 us pause; at least 4 bit times between words",
+  "roles": {
+   "sender": "Send 32-bit words: label (8 bits, most significant first), source/destination bits, 19 data bits least significant first, sign/status bits and odd parity, with a gap of at least 4 bit times. One word carries a BCD value and one a two's-complement binary value.",
+   "receiver": "Collect words between gaps, check length and odd parity, and report label (octal), SDI, data and sign/status matrix only for the two labels that are set. Ignore other labels, and drop words with wrong parity, a wrong number of bits, or pulses on both wires at the same time."
+  }
+ },
+ {
+  "id": "as-interface",
+  "name": "AS-Interface (actuator sensor interface)",
+  "kind": "two-way",
+  "what": "Two-wire bus for simple switches, valves and lamps in machines: very short telegrams, up to 31 slaves polled in 5 ms.",
+  "source": "IEC 62026-2; Renesas ASI4U data sheet, https://renesas.com/en/document/dst/asi4u-datasheet",
+  "wires": [
+   {
+    "name": "MTX",
+    "driven_by": "controller",
+    "note": "logic side, Manchester-coded master telegrams, idle high"
+   },
+   {
+    "name": "STX",
+    "driven_by": "device",
+    "note": "logic side, Manchester-coded slave answers, idle high"
+   }
+  ],
+  "speed": "167 kbit/s (6 us per bit, edges 3 us apart); master telegram 14 bits, slave answer 7 bits, pause of 3 to 10 bit times between them",
+  "roles": {
+   "controller": "Send 14-bit telegrams (start bit 0, control bit, 5 address bits, 5 information bits, even parity, end bit 1) for data exchange with at least three addresses, read status and read ID code, and take the 7-bit answers (start bit 0, 4 bits, even parity, end bit 1). Report a missing answer after 10 bit times or a broken answer, and repeat the telegram once before doing so.",
+   "device": "Check start bit, line code, parity, end bit and the pause behind a master telegram, and answer data exchange, write parameter, read status and read ID for its own address with four bits. Stay silent for other addresses, and for any telegram with an error or with extra bits."
+  }
+ },
+ {
+  "id": "atsha204-swi",
+  "name": "Atmel/Microchip CryptoAuthentication single-wire interface",
+  "kind": "two-way",
+  "what": "One-wire interface of the security chips (ATSHA204A) in ink cartridges, batteries and accessories.",
+  "source": "Microchip, 'ATSHA204A Data Sheet' DS40002025A; https://www.microchip.com/content/dam/mchp/documents/OTH/ProductDocuments/DataSheets/ATSHA204A-Data-Sheet-40002025A.pdf",
+  "wires": [
+   {
+    "name": "SDA",
+    "driven_by": "both",
+    "note": "open drain with pull-up, idle high"
+   }
+  ],
+  "speed": "Tokens as 7-bit characters at 230.4 kBd (4.34 us pulses, about 39 us per bit); wake-up 60 us low and 2.5 ms wait; answer 64 to 131 us after the transmit flag",
+  "roles": {
+   "controller": "Wake the chip, send the transmit flag (88h) and check the answer 04 11 33 43, then send a command block with flag 77h (count, opcode 02h 'Read', 4 bytes of the configuration zone, CRC-16 with polynomial 8005h), ask with 88h again until the answer is there, and check count and CRC. End with the sleep flag CCh; on status FFh (CRC error) send the command again, and after silence start again with the wake-up.",
+   "device": "Sleep until a low pulse of 60 us or more, then answer the transmit flag with 04 11 33 43, take command blocks, and give back four configuration bytes with count and CRC for 'Read'. Answer a block with a wrong CRC with status FFh and an unknown command with 03h, stay silent when asked too early, and go to sleep at CCh."
+  }
+ },
+ {
+  "id": "avr-isp",
+  "name": "AVR in-system programming (serial programming instructions)",
+  "kind": "two-way",
+  "what": "Four-byte instructions over SPI lines while reset is held low, the usual way to program ATmega and ATtiny microcontrollers.",
+  "source": "Microchip/Atmel, AVR910 'In-System Programming' and the chapter 'Serial Downloading' of the ATmega328P data sheet; https://onlinedocs.microchip.com/oxy/GUID-74F8229E-4C43-4FA0-BE7D-1AA303C6F8A4-en-US-6/GUID-737FF6A5-3611-41DC-AC95-55D5B0568D27.html",
+  "wires": [
+   {
+    "name": "/RESET",
+    "driven_by": "controller"
+   },
+   {
+    "name": "SCK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "MOSI",
+    "driven_by": "controller"
+   },
+   {
+    "name": "MISO",
+    "driven_by": "device"
+   }
+  ],
+  "speed": "SCK 250 kHz; 20 ms wait after reset goes low; page write up to 4.5 ms, chip erase up to 9 ms",
+  "roles": {
+   "controller": "Hold /RESET low, wait, send 'programming enable' (AC 53 00 00) and check that 53 comes back in the third byte, with a pulse on /RESET and up to three new tries if it does not; then read the three signature bytes (30h), load and write one flash page of at least 16 words (40h, 48h, 4Ch), poll busy (F0h) and verify with 20h and 28h. Report a wrong signature or a difference.",
+   "device": "While /RESET is low, echo each byte during the next one, accept instructions only after AC 53, and carry out signature read, chip erase (AC 80), page load, page write, busy poll and flash read on one page of 128 bytes. Without 'programming enable' give no 53 and change nothing; release MISO while /RESET is high."
+  }
+ },
+ {
+  "id": "ay-3-8910",
+  "name": "AY-3-8910 sound generator bus",
+  "kind": "two-way",
+  "what": "Multiplexed 8-bit bus of the sound chip in arcade machines, MSX, Amstrad CPC, ZX Spectrum 128 and Atari ST.",
+  "source": "General Instrument, 'AY-3-8910/8912 Programmable Sound Generator Data Manual'; https://cdn.hackaday.io/files/1689687229126912/AY-3-8910-manual.pdf",
+  "wires": [
+   {
+    "name": "DA0-DA7",
+    "driven_by": "both",
+    "note": "8 wires"
+   },
+   {
+    "name": "BDIR",
+    "driven_by": "controller"
+   },
+   {
+    "name": "BC1",
+    "driven_by": "controller",
+    "note": "BC2 and A8 are tied high, A9 low"
+   },
+   {
+    "name": "/RESET",
+    "driven_by": "controller"
+   }
+  ],
+  "speed": "Bus cycles of about 1 to 2 us as in a computer with a 1.77 MHz clock: address set up 400 ns, write pulse 500 ns to 10 us, read data valid 500 ns after the request",
+  "roles": {
+   "controller": "Do the three cycles latch address (BDIR 1, BC1 1), write (1, 0) and read (0, 1) with the inactive state (0, 0) between them and the set-up and hold times of the data sheet: program the registers 0 to 13 for a tone, read them back and report differences. Release the data lines before a read.",
+   "device": "Take the register number at a latch cycle only if its upper four bits are 0, keep 16 registers of the prescribed widths, accept writes and put the register on the lines in read cycles only, with unused bits as 0. After an address with other upper bits ignore writes and do not drive the bus until the next good address; /RESET clears all registers, and making sound is not part of the test."
+  }
+ },
+ {
+  "id": "biss-c",
+  "name": "BiSS C encoder interface (point to point, position only)",
+  "kind": "two-way",
+  "what": "Open serial interface of absolute rotary and linear encoders in servo drives and machine tools.",
+  "source": "iC-Haus, 'BiSS Interface Protocol Description (C-Mode)' and 'BiSS C Unidirectional Protocol Description'; https://biss-interface.com/download/biss-c-protocol-description-english/",
+  "wires": [
+   {
+    "name": "MA",
+    "driven_by": "controller",
+    "note": "clock, idle high"
+   },
+   {
+    "name": "SLO",
+    "driven_by": "device",
+    "note": "data, idle high"
+   }
+  ],
+  "speed": "MA 5 MHz; 26-bit position; encoder timeout 20 us",
+  "roles": {
+   "controller": "Clock a frame: wait for the acknowledge (SLO low), the start bit (high) and the CDS bit, then read 26 position bits most significant first, error and warning bits (both active low) and the 6-bit CRC (x^6+x+1, start value 0, sent inverted), and hold MA high until the timeout has passed. Cope with an acknowledge of unknown length (1 to 40 clocks), and report position, error, warning or 'CRC wrong'; if no start bit comes, give up and say so (the high MA in the timeout also means that the master's own control bit is always 0).",
+   "device": "Latch the position at the first rising edge of MA, pull SLO low at the second, send start bit, CDS = 0, 26 bits of position, error and warning bits and the inverted CRC-6, then hold SLO low for the 20 us timeout after the last clock edge and release it. Do not take a new frame before SLO is high again; if the clock stops in the middle of a frame, the timeout ends the frame."
+  }
+ },
+ {
+  "id": "cc-debug",
+  "name": "TI/Chipcon CC debug interface",
+  "kind": "two-way",
+  "what": "Two-wire debug and programming interface of the 8051 radio chips CC1110, CC2430, CC2510 and CC2530 in Zigbee devices, toys and remotes.",
+  "source": "Texas Instruments, SWRA124 'CC1110/CC2430/CC2510 Debug and Programming Interface Specification'; https://ti.com/lit/pdf/swra124",
+  "wires": [
+   {
+    "name": "/RESET",
+    "driven_by": "controller"
+   },
+   {
+    "name": "DC",
+    "driven_by": "controller",
+    "note": "debug clock"
+   },
+   {
+    "name": "DD",
+    "driven_by": "both",
+    "note": "debug data"
+   }
+  ],
+  "speed": "DC 1 MHz",
+  "roles": {
+   "controller": "Enter debug mode (two clock pulses on DC while /RESET is low), then send GET_CHIP_ID (68h), READ_STATUS (34h), HALT (44h), one DEBUG_INSTR with two bytes (56h, reading the accumulator back) and RESUME (4Ch), most significant bit first, turning DD round for each answer. Check the chip ID and the 'halted' bit and report if they are not as expected (all ones or all zeros means no target).",
+   "device": "Enter debug mode only with the right entry sequence, then take command bytes most significant bit first (sampled on the falling edge of DC), answer GET_CHIP_ID with two bytes and READ_STATUS, HALT, RESUME and DEBUG_INSTR with one, and keep a 'halted' state that the status shows. Without the entry sequence or after a plain reset DD stays released."
+  }
+ },
+ {
+  "id": "digimatic",
+  "name": "Mitutoyo Digimatic (SPC) gauge output",
+  "kind": "two-way",
+  "what": "Data output of calipers, micrometers and dial indicators in workshops and quality control: the computer asks, the gauge sends one reading as 13 decimal digits.",
+  "source": "Mitutoyo Digimatic gauge manuals, section 'output data format and timing chart' (e.g. series 543 indicators); format also described in https://www.proscale.com/pub/media/wysiwyg/Digimatic_SPC_data_transfer.pdf",
+  "wires": [
+   {
+    "name": "/REQ",
+    "driven_by": "controller",
+    "note": "active low"
+   },
+   {
+    "name": "CK",
+    "driven_by": "device",
+    "note": "open drain"
+   },
+   {
+    "name": "DATA",
+    "driven_by": "device",
+    "note": "open drain"
+   }
+  ],
+  "speed": "Gauge's clock period about 0.5 ms (low about 100 us or more), first clock within 100 ms after /REQ; 52 bits in about 30 ms",
+  "roles": {
+   "controller": "Pull /REQ low, release it after the first clock pulse, take 52 bits on the falling edges of CK (13 digits, least significant bit first) and report sign, six digits, decimal point and unit. Reject the reading if the first four digits are not F, if a digit is not decimal, or if the clock stops before bit 52.",
+   "device": "Stay silent until /REQ goes low, then send the digits F F F F, sign (0 or 8), six decimal digits most significant first, decimal-point position and unit (0 mm, 1 inch), with data valid around each falling edge of CK. One request gives exactly one reading; the next one starts only after /REQ has been high and goes low again."
+  }
+ },
+ {
+  "id": "e1-framing",
+  "name": "E1 line, HDB3 and basic frame alignment (G.703/G.704)",
+  "kind": "one-way",
+  "what": "2 Mbit/s trunk line of telephone exchanges and mobile base stations outside North America.",
+  "source": "ITU-T Recommendations G.703, G.704 and G.706; HP Application Note 1211-1, https://www.qsl.net/iv3cve/hp/an/pdf/an_1211-1.pdf",
+  "wires": [
+   {
+    "name": "POS",
+    "driven_by": "sender",
+    "note": "positive pulses"
+   },
+   {
+    "name": "NEG",
+    "driven_by": "sender",
+    "note": "negative pulses"
+   }
+  ],
+  "speed": "2.048 Mbit/s, pulses of 244 ns, frame of 256 bits every 125 us",
+  "roles": {
+   "sender": "Send frames of 32 time slots in HDB3 (four zeros replaced by 000V or B00V): time slot 0 holds the frame alignment word 0011011 in every other frame and bit 2 = 1 with the alarm bit in the frames between, the other slots hold known bytes. International and national bits are 1; CRC-4 is not used.",
+   "receiver": "Recover the clock from the pulses, undo HDB3 and count code violations, gain alignment by the G.706 rule (alignment word, bit 2 = 1 in the next frame, alignment word again) and report the bytes of one chosen time slot and the far-end alarm bit. Three wrong alignment words running mean loss of alignment, which is reported, and the search starts again."
+  }
+ },
+ {
+  "id": "endat22",
+  "name": "EnDat 2.2 encoder interface (position request with mode command)",
+  "kind": "two-way",
+  "what": "Heidenhain's two-way interface for absolute encoders in machine tools, robots and elevators; the drive sends a command and the encoder answers on the same data line.",
+  "source": "Heidenhain, 'EnDat 2.2 - Bidirectional Interface for Position Encoders', technical information; https://www.kollmorgen.com/sites/default/files/EnDat%202.2%20brochure.pdf ; also Analog Devices AN-2634",
+  "wires": [
+   {
+    "name": "CLOCK",
+    "driven_by": "controller",
+    "note": "idle high"
+   },
+   {
+    "name": "DATA",
+    "driven_by": "both",
+    "note": "logic side of the RS-485 pair"
+   }
+  ],
+  "speed": "CLOCK 2 MHz, 25-bit position",
+  "roles": {
+   "controller": "Give the two leading clocks, send the 6-bit mode command 000111 ('encoder transmit position values'), release DATA, wait for the start bit, then read the error bit F1, 25 position bits least significant first and the 5-bit CRC (x^5+x^3+x+1, as calculated in the Heidenhain description), and observe the recovery time tm before the next clock. Report position, 'encoder error' or 'CRC wrong', and give up if no start bit comes.",
+   "device": "Receive the six mode bits on the controller's clock, and for 000111 drive DATA, send zeros while the position is being formed, then start bit, F1, 25 position bits least significant first and a correct CRC, and release DATA after tm. Give no position for any other mode command, and be ready again after the clock has rested high."
+  }
+ },
+ {
+  "id": "epc-gen2",
+  "name": "EPC Gen2 UHF RFID, baseband (Query - RN16 - ACK - EPC)",
+  "kind": "two-way",
+  "what": "Air protocol of the tags on clothes, parcels and pallets; logic side of reader and tag without the radio carrier.",
+  "source": "GS1 EPCglobal, 'Class-1 Generation-2 UHF RFID Protocol' (ISO/IEC 18000-63); https://www.gs1.org/sites/default/files/docs/epc/uhfc1g2_1_2_0-standard-20080511.pdf",
+  "wires": [
+   {
+    "name": "READER",
+    "driven_by": "controller",
+    "note": "envelope, high = carrier on"
+   },
+   {
+    "name": "TAG",
+    "driven_by": "device",
+    "note": "state of the tag's reflection"
+   }
+  ],
+  "speed": "Tari 25 us, RTcal 75 us, TRcal 133.3 us, divide ratio 64/3: tag answers with FM0 at 160 kbit/s; answer 75 us after the command",
+  "roles": {
+   "controller": "Send a preamble and a Query (22 bits with CRC-5, Q = 0, FM0, no pilot tone) in pulse-interval code, take the tag's preamble and 16-bit random number, send ACK with that number within 20 tag bit times, and take protocol bits, 96-bit EPC and CRC-16. Report the EPC only if the CRC is right, and 'no tag' if no answer begins in the time window.",
+   "device": "Measure RTcal and TRcal from the preamble, check the CRC-5 of the Query, answer with FM0 preamble and a 16-bit number after the prescribed time, and after an ACK with exactly this number send protocol bits, EPC and CRC-16. Stay silent after a broken command, for a Query whose Sel, session or target does not match, and after an ACK with another number."
+  }
+ },
+ {
+  "id": "epp",
+  "name": "IEEE 1284 EPP (Enhanced Parallel Port)",
+  "kind": "two-way",
+  "what": "Interlocked 8-bit parallel port of PCs for scanners, external drives, JTAG cables and instruments.",
+  "source": "IEEE Std 1284-1994; https://pic.hallikainen.org/techref/io/parallel/1284/eppmode.htm",
+  "wires": [
+   {
+    "name": "AD0-AD7",
+    "driven_by": "both",
+    "note": "8 wires"
+   },
+   {
+    "name": "nWRITE",
+    "driven_by": "controller"
+   },
+   {
+    "name": "nDATASTB",
+    "driven_by": "controller"
+   },
+   {
+    "name": "nADDRSTB",
+    "driven_by": "controller"
+   },
+   {
+    "name": "nRESET",
+    "driven_by": "controller"
+   },
+   {
+    "name": "nWAIT",
+    "driven_by": "device"
+   },
+   {
+    "name": "nINTR",
+    "driven_by": "device"
+   }
+  ],
+  "speed": "About 1 us per cycle (the usual ISA-bus rate), every edge waits for the other side; time limit 10 us",
+  "roles": {
+   "controller": "Do all four cycles, address write, data write, address read and data read, with the full handshake: strobe low only while nWAIT is low, data held until nWAIT is high, strobe high, then wait for nWAIT low. Write 16 bytes to a register address and read them back, and if nWAIT does not move within 10 us, end the cycle and report a timeout.",
+   "device": "Keep an address register and 256 bytes of data, take or give bytes in the four cycles with auto-increment after data cycles, and raise nWAIT only when the byte has been taken or is valid on the lines. Drive the data lines only in read cycles (nWRITE high and a strobe low), and nRESET low brings everything to the initial state."
+  }
+ },
+ {
+  "id": "floppy-sa800",
+  "name": "Shugart SA800 floppy disk drive interface, IBM 3740 format (read)",
+  "kind": "two-way",
+  "what": "Interface of the 8-inch floppy drive, the ancestor of all later floppy drives, with the single-density format that CP/M computers used to exchange disks.",
+  "source": "Shugart Associates, 'SA800/801 Diskette Storage Drive OEM Manual', https://hxc2001.com/download/datasheet/floppy/thirdparty/Shugart_Associates/shugart%20SA800%20Floppy%20OEM%20Manual.pdf ; format: ECMA-54 / ISO 5654",
+  "wires": [
+   {
+    "name": "/SELECT",
+    "driven_by": "controller",
+    "note": "also loads the head"
+   },
+   {
+    "name": "/DIR",
+    "driven_by": "controller",
+    "note": "low = towards the centre"
+   },
+   {
+    "name": "/STEP",
+    "driven_by": "controller"
+   },
+   {
+    "name": "/INDEX",
+    "driven_by": "device"
+   },
+   {
+    "name": "/TRACK00",
+    "driven_by": "device"
+   },
+   {
+    "name": "/READY",
+    "driven_by": "device"
+   },
+   {
+    "name": "/READDATA",
+    "driven_by": "device",
+    "note": "low pulses of 200 ns"
+   }
+  ],
+  "speed": "360 rpm (index every 166.7 ms), FM at 250 kbit/s (4 us cell, pulses 2 or 4 us apart), step 8 ms, settling 8 ms, head load 35 ms, 26 sectors of 128 bytes",
+  "roles": {
+   "controller": "Select the drive, wait for ready, step up to three tracks with the right direction and waiting times, then find the wanted sector by its ID field (address mark FE with clock C7, track, side, sector, length, CRC-16) and read the 128 data bytes behind mark FB or F8 (clock C7) with their CRC-CCITT (start FFFF, mark included). Step over other sectors, and report ID errors, data CRC errors, deleted data and 'sector not found' after two index pulses (this last case may take longer than one exchange).",
+   "device": "When selected and only then, drive ready, track 00 and index, follow the step pulses with the direction line, and put out the FM stream of the present track with gaps, at least three numbered sectors, correct address marks and CRCs, continuously in the same place after each index pulse. All outputs stay released (high) while /SELECT is high, and a step outwards at track 0 changes nothing."
+  }
+ },
+ {
+  "id": "gb-printer",
+  "name": "Game Boy Printer protocol",
+  "kind": "two-way",
+  "what": "Packets with acknowledge over the Game Boy's link cable, used by the thermal printer of 1998.",
+  "source": "Pan Docs, 'Game Boy Printer'; https://gbdev.io/pandocs/Gameboy_Printer.html (also https://gbdev.gg8.se/wiki/articles/Gameboy_Printer)",
+  "wires": [
+   {
+    "name": "SCK",
+    "driven_by": "controller",
+    "note": "idle high"
+   },
+   {
+    "name": "SOUT",
+    "driven_by": "controller",
+    "note": "Game Boy to printer"
+   },
+   {
+    "name": "SIN",
+    "driven_by": "device",
+    "note": "printer to Game Boy"
+   }
+  ],
+  "speed": "Clock 8192 Hz, most significant bit first, output on falling and sampled on rising edges; about 1 ms per byte",
+  "roles": {
+   "controller": "Send the packets 'initialise' (88 33 01 00 00 00, checksum, 00 00) and 'status' (command 0Fh), and read the two answer bytes: 81h (printer present) and the status byte. Report 'no printer' if the first is not 81h, and the checksum-error bit and the other error bits if they are set.",
+   "device": "Look for 88 33, take command, compression byte, 16-bit length, data of up to 64 bytes and the 16-bit checksum (sum of everything between the magic bytes and the checksum), and answer 81h and the status in the two last bytes. Carry out 01h (clear), 04h (take data, sets 'unprocessed data') and 0Fh; a wrong checksum sets bit 0 of the status and the data are not used; a silence of 100 ms resets the state."
+  }
+ },
+ {
+  "id": "hcs08-bdm",
+  "name": "Freescale single-wire background debug (BDM) of HC(S)08 and HC(S)12",
+  "kind": "two-way",
+  "what": "One-wire debug and programming interface of Freescale/NXP 8- and 16-bit microcontrollers, common in car electronics and appliances.",
+  "source": "NXP, AN3335 'Introduction to HCS08 Background Debug Mode', https://nxp.com/docs/en/application-note/AN3335.pdf ; bit timing and command table in the chapter 'Development Support' of any MC9S08 data sheet (e.g. MC9S08QG8)",
+  "wires": [
+   {
+    "name": "BKGD",
+    "driven_by": "both",
+    "note": "pseudo open drain, pull-up"
+   },
+   {
+    "name": "/RESET",
+    "driven_by": "controller"
+   }
+  ],
+  "speed": "BDC clock 4 MHz, 16 clocks per bit (4 us); SYNC answer 128 clocks (32 us)",
+  "roles": {
+   "controller": "Send SYNC (low for at least 128 clocks), measure the target's answering pulse and use it for the bit time, then send READ_STATUS (E4h), WRITE_BYTE (C0h, address, data) and READ_BYTE (E0h, address) most significant bit first with the 16-clock pause where the command format has one, and compare what is read back. Report 'no target' if SYNC is not answered.",
+   "device": "Answer SYNC with a 128-clock low pulse after the 16-clock pause, tell 1 from 0 by sampling 10 clocks after each falling edge, drive read bits in the prescribed way (a short low for 0, a speed-up pulse for 1), and carry out READ_STATUS, WRITE_CONTROL (C4h), BACKGROUND (90h), READ_BYTE and WRITE_BYTE on 256 bytes of memory. Unknown commands are ignored, and after 512 clocks without an edge inside a command the command is dropped."
+  }
+ },
+ {
+  "id": "hdq",
+  "name": "TI HDQ single-wire battery gauge bus",
+  "kind": "two-way",
+  "what": "One-wire interface of the fuel-gauge chips in phone, camera and scanner batteries.",
+  "source": "Texas Instruments, SLUA408 'HDQ Communication Basics'; https://ti.com/lit/pdf/slua408",
+  "wires": [
+   {
+    "name": "HDQ",
+    "driven_by": "both",
+    "note": "open drain with pull-up"
+   }
+  ],
+  "speed": "Bit cell about 200 us (host: 1 = 32 to 50 us low, 0 = 100 to 145 us low); break at least 190 us low, recovery at least 40 us; answer 190 to 320 us after the last command bit",
+  "roles": {
+   "controller": "Send a break, then 7 address bits and the read/write bit (1 = write), least significant bit first, read one byte from the gauge or write one, and read a 16-bit value from two registers. If no answer begins in time, send a new break, try twice more and then report 'no device'.",
+   "device": "Recognise the break at any time, take the command byte, and for a read send the register byte with the device's own bit times after the response time, for a write store the following eight bits. Measure the host's pulses with the tolerance of the table, and drop a byte that stops in the middle when the next break comes."
+  }
+ },
+ {
+  "id": "hp-hil",
+  "name": "HP-HIL (Hewlett-Packard Human Interface Link)",
+  "kind": "two-way",
+  "what": "Ring of keyboards, mice and digitisers on HP 9000 workstations and Vectra PCs; the host sends commands round the chain and every device passes them on.",
+  "source": "Hewlett-Packard, 'HP-HIL Technical Reference Manual' 45918A-90001, 1986; https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/hp/hp-hil/45918A-90001_HP-HIL_Technical_Reference_Manual_Jan86.pdf",
+  "wires": [
+   {
+    "name": "SO",
+    "driven_by": "controller",
+    "note": "host to device, idle high"
+   },
+   {
+    "name": "SI",
+    "driven_by": "device",
+    "note": "device back to host, idle high"
+   }
+  ],
+  "speed": "100 kbit/s (10 us per bit), frames of 15 bits, at least 4 us between frames, answer within 500 us per frame",
+  "roles": {
+   "controller": "Send frames (start bit 0, command bit, 3 address bits, 8 data bits, odd parity, stop bit 1): IFC (00h), auto-configure (09h, count the devices from the returned number), identify (03h) for device 1 and poll (10h), and take the data frames that come before the returned command. Check parity and framing, report 'no device' if nothing comes back within 10 ms, and send IFC again after an error.",
+   "device": "Be the last device of the chain in loop-back: pass IFC on, take its address from auto-configure and send the command back increased by one, answer identify with its ID bytes and poll with its waiting data (the count added to the returned poll command), always data first and then the command. Send commands for other addresses back unchanged, and do not carry out frames with wrong parity or framing."
+  }
+ },
+ {
+  "id": "hx711",
+  "name": "HX711 load-cell converter interface",
+  "kind": "two-way",
+  "what": "24-bit converter for strain gauges in kitchen scales, industrial weighing and hobby projects; the number of clock pulses in one reading selects the gain of the next.",
+  "source": "Avia Semiconductor, 'HX711 24-Bit Analog-to-Digital Converter (ADC) for Weigh Scales' data sheet; https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/73/HX711.pdf",
+  "wires": [
+   {
+    "name": "PD_SCK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "DOUT",
+    "driven_by": "device"
+   }
+  ],
+  "speed": "10 conversions per second (100 ms); clock pulses 1 us high, 1 us low (high time never above 50 us while reading)",
+  "roles": {
+   "controller": "Wait for DOUT low, then give 25, 26 or 27 clock pulses (channel A gain 128, channel B gain 32, channel A gain 64) and take 24 bits, most significant first, as a two's-complement number. Never start a reading while DOUT is high, and report 'no sensor' if DOUT does not go low within 150 ms.",
+   "device": "Pull DOUT low when a conversion is ready, shift out 24 bits on the rising edges of PD_SCK, raise DOUT at the 25th pulse, and use the count of 25, 26 or 27 pulses to choose the channel and gain of the next value. PD_SCK high for more than 60 us is power-down: DOUT goes high and the setting returns to channel A, gain 128."
+  }
+ },
+ {
+  "id": "io-link",
+  "name": "IO-Link (SDCI), start-up and cyclic exchange",
+  "kind": "two-way",
+  "what": "Point-to-point link between an automation master and an intelligent sensor or actuator over the old switching wire.",
+  "source": "IO-Link Community, 'IO-Link Interface and System Specification V1.1.2' (IEC 61131-9); https://io-link.com/fileadmin/user_upload/Downloads/Package_2015/IOL-Interface-Spec_10002_V112_Jul13.pdf",
+  "wires": [
+   {
+    "name": "CQ",
+    "driven_by": "both",
+    "note": "logic side of the C/Q line, idle level 1, the wake-up current pulse appears as an 80 us pulse of the opposite level"
+   }
+  ],
+  "speed": "COM2, 38.4 kbit/s, 8 data bits, even parity, 1 stop bit",
+  "roles": {
+   "controller": "Send the wake-up pulse of 80 us, then after the prescribed delay read parameter 'MinCycleTime' with an M-sequence of type 0 (bytes A2h and check byte), take the device's two bytes, and then read the M-sequence capability, the revision and the two vendor ID bytes in the same way. Calculate and check the 6-bit checksum (seed 52h, compressed as in annex A) in both directions, repeat a message up to twice if the answer is missing or wrong, then report 'communication lost'.",
+   "device": "Wait as a plain switching output until the wake-up pulse, then answer type-0 reads of the direct parameter page with data and status/check byte within 10 bit times, and accept a type-0 write of the MasterCommand byte. Say nothing to messages with a wrong checksum, parity or type, and go on waiting for the next message."
+  }
+ },
+ {
+  "id": "iom-2",
+  "name": "IOM-2 / GCI interface, C/I and monitor channel",
+  "kind": "two-way",
+  "what": "Four-wire bus between the chips of ISDN telephones, terminal adapters and line cards, with a monitor channel whose bytes are acknowledged by handshake bits.",
+  "source": "Siemens, 'IOM-2 Interface Reference Guide' (1991); Texas Instruments BPRA074, https://www.ti.com/lit/pdf/bpra074 ; also in the PEB 2081 and PEB 2465 data sheets",
+  "wires": [
+   {
+    "name": "FSC",
+    "driven_by": "controller",
+    "note": "8 kHz frame sync"
+   },
+   {
+    "name": "DCL",
+    "driven_by": "controller",
+    "note": "double-rate clock"
+   },
+   {
+    "name": "DD",
+    "driven_by": "controller",
+    "note": "data downstream, open drain"
+   },
+   {
+    "name": "DU",
+    "driven_by": "device",
+    "note": "data upstream, open drain"
+   }
+  ],
+  "speed": "Terminal mode: DCL 1.536 MHz (two clocks per bit), 768 kbit/s, frame of 12 bytes every 125 us; channel 0 is used",
+  "roles": {
+   "controller": "Give FSC and DCL, send a C/I command until the answering C/I code has been seen in two frames running, then send a monitor message of two bytes (80h 00h, 'identify') with the MX/MR handshake and take the two-byte answer, acknowledging every byte. Every byte must be seen alike in two frames running; if an acknowledge does not come within 5 ms or the other side aborts (MR inactive in two frames), stop and report it.",
+   "device": "Synchronise to FSC, drive only the bits of channel 0 on DU, follow C/I commands with the matching indication, receive a monitor message with the MR handshake and answer 'identify' with its two bytes using MX. A byte that is not the same in two frames running is not acknowledged and leads to an abort; messages with other addresses are not answered."
+  }
+ },
+ {
+  "id": "iso7816-t0",
+  "name": "ISO/IEC 7816-3 contact smart card, protocol T=0",
+  "kind": "two-way",
+  "what": "Bank, SIM and health cards: the card announces itself after reset, then answers commands byte by byte on one line.",
+  "source": "ISO/IEC 7816-3:2006 and ETSI TS 102 221; ATR: https://en.wikipedia.org/wiki/Answer_to_reset ; character format: Microchip AN1370",
+  "wires": [
+   {
+    "name": "CLK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "RST",
+    "driven_by": "controller"
+   },
+   {
+    "name": "IO",
+    "driven_by": "both",
+    "note": "open drain with pull-up"
+   }
+  ],
+  "speed": "CLK 3.57 MHz, 372 clocks per bit (about 9600 bit/s), 8 data bits, even parity, 2 etu guard time",
+  "roles": {
+   "controller": "Give the clock, release RST, read the answer to reset (TS 3Bh, T0, interface and historical bytes) to its right length, then send SELECT (A0 A4 00 00 02), take the procedure byte, send the two bytes 3F 00 and report the status SW1 SW2. Pull the line low for a wrong parity bit so that the byte is repeated, repeat own bytes when the card does so (up to 3 times), and report 'no card' if nothing comes within 40 000 clocks after reset.",
+   "device": "After RST goes high wait 400 to 40 000 clocks and send a short answer to reset, take the five header bytes, answer with the procedure byte A4h, take two bytes and send 90 00 for 3F 00 and 6A 82 (or 94 04) for an unknown file. Use the parity error signal and repetition in both directions, answer an unknown instruction with 6D 00 and an unknown class with 6E 00."
+  }
+ },
+ {
+  "id": "j1850-vpw",
+  "name": "SAE J1850 VPW (10.4 kbit/s)",
+  "kind": "two-way",
+  "what": "Diagnostic and data bus of General Motors and Chrysler cars up to about 2008, one of the OBD-II protocols.",
+  "source": "SAE J1850 'Class B Data Communications Network Interface', NXP AN1731, https://nxp.com/docs/en/application-note/AN1731.pdf ; summary https://www.ceias.nau.edu/capstone/projects/CSE/1999/Cars/documents/J1850_Summary.txt",
+  "wires": [
+   {
+    "name": "BUS",
+    "driven_by": "both",
+    "note": "logic side, high = active (dominant), joined as wired OR"
+   }
+  ],
+  "speed": "Variable pulse width: 64 us and 128 us symbols, start of frame 200 us active, end of data 200 us passive, end of frame 280 us",
+  "roles": {
+   "controller": "Wait for a free bus, send the OBD request 68 6A F1 01 00 with its CRC-8 (polynomial 1Dh, start FFh, inverted) and take the answer 48 6B xx 41 00 and four data bytes from any module, checking its CRC. Give way when arbitration is lost (sending passive but seeing active) and try again after the bus is free; report 'no answer' after 100 ms.",
+   "device": "Recognise start of frame and symbols within the tolerance windows, and if header 68 6A F1, request 01 00 and CRC are right, answer within 100 ms with 48 6B 10 41 00 and four data bytes and CRC, with arbitration. Ignore frames with other headers, a wrong CRC, a wrong length or a break symbol."
+  }
+ },
+ {
+  "id": "keeloq-frame",
+  "name": "KeeLoq (HCS301) code word of a radio key",
+  "kind": "one-way",
+  "what": "Garage door and car radio keys: a 66-bit word with a hopping part, the button and the serial number.",
+  "source": "Microchip, 'HCS301 KEELOQ Code Hopping Encoder' data sheet DS21143 (timing and word layout); HCS512 decoder DS40151E, https://microchip.com/content/dam/mchp/documents/MCU08/ProductDocuments/DataSheets/40151E.pdf",
+  "wires": [
+   {
+    "name": "RF",
+    "driven_by": "sender",
+    "note": "data output of the encoder or of the radio receiver, high = carrier on"
+   }
+  ],
+  "speed": "Pulse element 400 us: preamble 23 elements (50 % duty), pause 10 elements, 66 bits of 3 elements each, guard time 39 elements; about 108 ms per word",
+  "roles": {
+   "sender": "Send the code word twice: preamble, header pause, then least significant bit first 32 bits of hopping code (given ready-made; the cipher is not part of the test), 28 bits of serial number, 4 button bits, low-battery bit and repeat bit, a 1 being one element high and two low and a 0 two high and one low. The second word has the repeat bit set.",
+   "receiver": "Measure the element length from the preamble (400 us +/- 30 %), take 66 bits after the header, and report hopping code, serial number, button, battery and repeat bit for the one serial number it has learned. Ignore words with other serial numbers, with fewer or more than 66 bits or with impossible pulse widths, and report the same word only once per key press."
+  }
+ },
+ {
+  "id": "knx-tp1",
+  "name": "KNX TP1 (twisted pair building bus)",
+  "kind": "two-way",
+  "what": "Bus of light switches, blinds and heating valves in buildings, with bitwise arbitration and an acknowledge from every addressed receiver.",
+  "source": "ISO/IEC 14543-3-6, EN 50090-5-2; KNX specification chapter 3/2/2 'Twisted Pair 1'; telegram layout: https://www.mikrocontroller.net/attachment/151008/KNX_Twisted_Pair_Protokollbeschreibung.pdf",
+  "wires": [
+   {
+    "name": "BUS",
+    "driven_by": "both",
+    "note": "logic side, pulse = dominant (0), no pulse = 1, joined so that a pulse of anybody is seen by all"
+   }
+  ],
+  "speed": "9600 bit/s (104 us per bit), a 0 is a 35 us pulse; characters of 8 bits with even parity and 2 bits pause; acknowledge 15 bit times after the last character",
+  "roles": {
+   "controller": "Wait for at least 50 bit times of idle line, send a group telegram 'switch on' (control byte, source, group address, length, two data bytes, check byte = inverted XOR) while listening for collisions, and wait for the acknowledge CCh. Repeat up to three times with the repeat flag cleared after NAK (0Ch), BUSY (C0h) or silence, and leave off at once when arbitration is lost.",
+   "device": "Receive telegrams, check parity and check byte, and for its own group address send ACK (CCh) exactly in the acknowledge slot, or NAK (0Ch) if the telegram was damaged, and then report the value once, even if the telegram is repeated. Give no acknowledge to telegrams for other group addresses."
+  }
+ },
+ {
+  "id": "lanc",
+  "name": "Sony LANC (Control-L)",
+  "kind": "two-way",
+  "what": "Camcorder and video recorder remote control: the camera sends a start bit for every byte, and remote and camera fill in the bits on the same wire.",
+  "source": "'The LANC protocol', https://boehmel.de/lanc.htm ; https://en.wikipedia.org/wiki/LANC",
+  "wires": [
+   {
+    "name": "LANC",
+    "driven_by": "both",
+    "note": "open collector with pull-up, idle high, start bit low, data bits inverted (1 = low)"
+   }
+  ],
+  "speed": "9600 bit/s (104 us per bit), 8 bytes per frame, 1.2 to 1.4 ms from start bit to start bit, frames every 20 ms (PAL)",
+  "roles": {
+   "controller": "Be the remote: find the long pause of 5 ms or more, then put the command bytes 18h 33h (record start/stop) bit by bit, least significant first, after the camera's start bits of bytes 0 and 1, in five frames running. Leave the line alone at all other times, decode bytes 4 to 7 as status, and report when no start bits come for 50 ms.",
+   "device": "Be the camera: send the eight start bits of each frame on time, read bytes 0 and 1 from the line, send status in bytes 4 to 7, and carry out a command only when it has been the same in at least three frames running. A frame without a command (line left high, read as 00 00) changes nothing except that it ends a repetition, and unknown commands set the bit 'invalid code' in byte 5."
+  }
+ },
+ {
+  "id": "lapb",
+  "name": "X.25 LAPB (HDLC balanced mode) on a synchronous line",
+  "kind": "two-way",
+  "what": "Link layer of X.25 packet networks, leased lines, bank terminals and packet radio: frames between flags with zero insertion, numbered and acknowledged.",
+  "source": "ITU-T Recommendation X.25, section 2 (and ISO/IEC 7776); https://stuff.mit.edu/afs/net.mit.edu/dev/reference/ccitt/1992/x/x25_2.asc",
+  "wires": [
+   {
+    "name": "CLK",
+    "driven_by": "device",
+    "note": "transmit and receive clock, from the network side"
+   },
+   {
+    "name": "TXD",
+    "driven_by": "controller"
+   },
+   {
+    "name": "RXD",
+    "driven_by": "device"
+   }
+  ],
+  "speed": "64 kbit/s (15.6 us per bit); data change on the falling clock edge and are sampled on the rising one",
+  "roles": {
+   "controller": "Be the terminal (DTE): send flags, set up the link with SABM (poll bit set) and wait for UA, send two I frames of 16 bytes with modulo-8 numbers, take the RR, acknowledge an I frame from the other side and end with DISC and UA. Repeat an unanswered command after 100 ms (shortened for this test), and after REJ send again from the number it names.",
+   "device": "Be the network side (DCE): give the clock, answer SABM and DISC with UA, acknowledge I frames in order with RR, answer one out of order with REJ, and send one I frame of its own. Drop frames with a wrong frame check, fewer than 32 bits, an abort or an unknown address, and answer commands with DM while the link is down."
+  }
+ },
+ {
+  "id": "lin",
+  "name": "LIN 2.x bus (commander and responder)",
+  "kind": "two-way",
+  "what": "Single-wire sub-bus in cars for windows, mirrors, seats, lamps and climate flaps.",
+  "source": "LIN Consortium, 'LIN Specification Package Revision 2.2A' (now ISO 17987); https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/16-bit/18786/3/LIN_Specification_Package_2.2A.pdf",
+  "wires": [
+   {
+    "name": "LIN",
+    "driven_by": "both",
+    "note": "logic side, recessive = high, joined as wired AND"
+   }
+  ],
+  "speed": "19.2 kbit/s",
+  "roles": {
+   "controller": "Send headers (break of at least 13 bits, sync 55h, identifier with its two parity bits), in one frame followed by its own 4 data bytes, in another frame waiting for the responder's 4 bytes, both with the enhanced checksum (inverted sum with carry over identifier and data). Report a missing answer after the maximum frame time of 1.4 times the nominal one, and a wrong checksum.",
+   "device": "Recognise break and sync, adapt to the bit time within the allowed deviation, check the identifier parity, answer exactly one set identifier with 4 data bytes and enhanced checksum, and take over the data of a second identifier only if its checksum is right. Do nothing for other identifiers, for wrong parity or for traffic without a break, and stop sending if the line does not follow."
+  }
+ },
+ {
+  "id": "localtalk",
+  "name": "LocalTalk Link Access Protocol (LLAP)",
+  "kind": "two-way",
+  "what": "Network of Macintosh computers and LaserWriter printers from 1985, over RS-422 with self-clocking code.",
+  "source": "Apple, 'Inside AppleTalk', second edition, chapter 1 and appendix B; https://obsoletemadness.github.io/Inside-AppleTalk/books/inside-appletalk-second-edition/01-localtalk-link-access-protocol.html",
+  "wires": [
+   {
+    "name": "BUS",
+    "driven_by": "both",
+    "note": "logic side of the RS-422 pair; released between frames"
+   }
+  ],
+  "speed": "230.4 kbit/s FM0 (4.34 us per bit, edges at least 2.17 us apart); less than 200 us between the frames of one dialogue, at least 400 us between dialogues",
+  "roles": {
+   "controller": "After 400 us of silence send RTS (type 84h) to a node, wait for CTS (85h), and send a data frame (type 1, 16 bytes) within 200 us; each frame has two flags, addresses, type, zero insertion, CRC-CCITT, a closing flag and 12 to 18 ones. Also send ENQ (81h) for an address and report whether an ACK (82h) shows it is in use; without CTS try again after a back-off, at most 32 times.",
+   "device": "Answer an RTS to its own address with CTS within 200 us, take the data frame if its CRC is right, and answer an ENQ for its own address with ACK. Ignore frames for other nodes and unknown types, take broadcasts (FFh) without CTS, and drop frames with a wrong CRC, missing clock edges or an abort."
+  }
+ },
+ {
+  "id": "magstripe-f2f",
+  "name": "Magnetic stripe card, track 2 (F2F raw signal)",
+  "kind": "one-way",
+  "what": "Bank, hotel and access cards: the self-clocking signal of the reading head as the card is swiped by hand.",
+  "source": "ISO/IEC 7811-2 and -6, ISO/IEC 7813; MagTek 'Magnetic Stripe Card Standards', https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/s2009/hh236_qc36/hh236_qc36/references/99800004_103_magnetic_stripe_standards.pdf",
+  "wires": [
+   {
+    "name": "F2F",
+    "driven_by": "sender",
+    "note": "logic level that changes at every flux change"
+   }
+  ],
+  "speed": "75 bits per inch at 20 inches per second: 1500 bit/s (edges 333 or 667 us apart), speed changing by up to 20 % within a swipe; about 170 ms",
+  "roles": {
+   "sender": "Send at least 20 zero bits, start sentinel (;), up to 37 characters of 4 bits and odd parity, least significant bit first, end sentinel (?), LRC character and zero bits again; a change at every bit limit, one more in the middle of a 1. The speed rises or falls slowly during the swipe as with a real hand.",
+   "receiver": "Follow the bit length from bit to bit, find the start sentinel after the zeros, and report the characters only if every parity bit and the LRC are right, otherwise 'bad read'. Also read a card swiped backwards (bits in reverse order), and be ready for the next card after 20 ms without an edge."
+  }
+ },
+ {
+  "id": "midi",
+  "name": "MIDI 1.0 over the 5-pin DIN cable",
+  "kind": "one-way",
+  "what": "Connection of keyboards, synthesisers, drum machines and stage equipment.",
+  "source": "MIDI Association, 'MIDI 1.0 Detailed Specification'; https://midi.org/midi-1-0-detailed-specification",
+  "wires": [
+   {
+    "name": "MIDI",
+    "driven_by": "sender",
+    "note": "logic side of the current loop, idle high"
+   }
+  ],
+  "speed": "31 250 bit/s, 8 data bits, no parity, 1 stop bit (32 us per bit)",
+  "roles": {
+   "sender": "Send note on, note off, control change, program change and pitch bend on a set channel, with running status (status byte left out when it is the same), a system exclusive message of up to 32 bytes, and timing clock (F8h) put in between the bytes of other messages.",
+   "receiver": "Turn the byte stream into messages for its own channel, with running status, note on with velocity 0 taken as note off, and real-time bytes (F8h to FFh) accepted in the middle of other messages. Skip messages on other channels, system exclusive messages of other makers, undefined status bytes and data bytes without a status, and stay in step; a byte with a wrong stop bit is dropped."
+  }
+ },
+ {
+  "id": "modbus-rtu",
+  "name": "Modbus RTU over serial line",
+  "kind": "two-way",
+  "what": "The most widespread fieldbus of factories, drives, meters and building plant: a client asks, the addressed server answers.",
+  "source": "Modbus Organization, 'MODBUS over Serial Line Specification and Implementation Guide V1.02', https://cars.uchicago.edu/software/epics/Modbus_over_serial_line_V1_02.pdf , and 'MODBUS Application Protocol Specification V1.1b3'",
+  "wires": [
+   {
+    "name": "BUS",
+    "driven_by": "both",
+    "note": "logic side of the RS-485 pair, idle high"
+   }
+  ],
+  "speed": "19 200 bit/s, 8 data bits, even parity, 1 stop bit; frames separated by 3.5 characters (about 2 ms)",
+  "roles": {
+   "controller": "Send function 03 (read up to 8 holding registers) and function 06 (write one register) with CRC-16 (A001h reflected, start FFFF, low byte first) and check address, function, length and CRC of the answer. Report exception answers with their code, a wrong CRC, and a missing answer after 100 ms, and keep the 3.5-character silence between frames.",
+   "device": "Find frames by the 3.5-character silence, and for its own address with right CRC carry out functions 03 and 06 on 16 registers and answer; give exception 01 for other functions, 02 for a wrong register address, 03 for a wrong count. Stay silent for other addresses, for CRC or parity errors and after a broadcast (address 0), whose write it does carry out."
+  }
+ },
+ {
+  "id": "mvb",
+  "name": "Multifunction Vehicle Bus (MVB), process data",
+  "kind": "two-way",
+  "what": "Bus inside locomotives and train cars that connects brakes, doors, drives and the driver's desk; a bus master polls, the device that owns the address answers.",
+  "source": "IEC 61375-3-1 'Electronic railway equipment - Train communication network - Multifunction Vehicle Bus'; overview https://en.wikipedia.org/wiki/Train_communication_network",
+  "wires": [
+   {
+    "name": "BUS",
+    "driven_by": "both",
+    "note": "logic side of the RS-485 (ESD) line, with driver enable from whoever sends"
+   }
+  ],
+  "speed": "1.5 Mbit/s Manchester (667 ns per bit, edges 333 ns apart); reply within 42.7 us",
+  "roles": {
+   "controller": "Send master frames (start bit, master start delimiter with its code violations, 4-bit F_code 0, 1 or 2 for 16, 32 or 64 bits of process data, 12-bit address, 8-bit check sequence, end delimiter) and take the slave frame that follows, checking its start delimiter, length and check sequence (7-bit CRC x^7+x^6+x^5+x^2+1 plus even parity, inverted). Report 'no reply' after 42.7 us, and wrong check, length or line code.",
+   "device": "Listen to all frames, and if a good master frame asks for the one address it owns with the right F_code, answer with a slave frame (slave start delimiter, 16, 32 or 64 data bits, check sequence, end delimiter) 2 to 10 us after the master frame. For a second address take over the data that another device sends; stay silent for other addresses, other F_codes and broken master frames."
+  }
+ },
+ {
+  "id": "n64-joybus",
+  "name": "Nintendo 64 controller (Joybus)",
+  "kind": "two-way",
+  "what": "One-wire protocol between the N64 console and its controllers, memory paks and cartridge EEPROMs.",
+  "source": "N64brew wiki, 'Joybus Protocol' (reverse engineered); https://n64brew.dev/wiki/Joybus_Protocol",
+  "wires": [
+   {
+    "name": "DATA",
+    "driven_by": "both",
+    "note": "open drain with pull-up"
+   }
+  ],
+  "speed": "4 us per bit: 0 = 3 us low and 1 us high, 1 = 1 us low and 3 us high; the answer begins within a few microseconds after the stop bit",
+  "roles": {
+   "controller": "Send command 00h (info) with the console stop bit and read three bytes, then command 01h (state) and read four bytes, most significant bit first, and report buttons and stick. Report 'no controller' if no answer starts within 100 us, and throw away an answer with too few bits.",
+   "device": "Answer 00h and FFh with 05 00 02 (controller, no pak), and 01h with four bytes of buttons and signed stick positions, each with the controller stop bit. Stay silent for commands it does not know (tested with 55h) and for incomplete bytes, and be ready again once the line has been high for 100 us."
+  }
+ },
+ {
+  "id": "nmra-dcc",
+  "name": "NMRA Digital Command Control (DCC)",
+  "kind": "one-way",
+  "what": "Track signal of digital model railways in which the width of the half waves carries speed and function commands.",
+  "source": "NMRA Standards S-9.1 and S-9.2, RP/S-9.2.1; https://dccwiki.com/images/3/3c/NMRA_s-9.2_communications_standards_2004.pdf",
+  "wires": [
+   {
+    "name": "DCC",
+    "driven_by": "sender",
+    "note": "logic level that gives the polarity of the track"
+   }
+  ],
+  "speed": "1 bit: two halves of 58 us; 0 bit: two halves of 100 us; about 5 to 8 ms per packet",
+  "roles": {
+   "sender": "Send packets without a break: at least 14 one-bits of preamble, start bits 0, address byte, data bytes, XOR check byte and end bit 1. Send the speed-and-direction packet (28 steps) for short addresses, function group one, the idle packet (FF 00 FF) and the broadcast stop.",
+   "receiver": "Tell 1 from 0 by the decoder's tolerances (52 to 64 us and 90 to 10 000 us per half), need at least 10 preamble bits, check the XOR byte, and carry out speed, direction and lamp commands for its own short address and for broadcast address 0. Ignore packets for other addresses, idle packets and packets with a wrong check byte, whatever the polarity of the track."
+  }
+ },
+ {
+  "id": "opentherm",
+  "name": "OpenTherm/Plus",
+  "kind": "two-way",
+  "what": "Point-to-point link between a room thermostat and a boiler.",
+  "source": "OpenTherm Association, 'The OpenTherm Communications Protocol, Protocol Specification V2.2', 2003; https://support.wirenboard.com/uploads/short-url/oyYjzxy1Yrz5MB1zi3wHE068KU0.pdf",
+  "wires": [
+   {
+    "name": "MOUT",
+    "driven_by": "controller",
+    "note": "logic side of the master's voltage signal, active high"
+   },
+   {
+    "name": "SOUT",
+    "driven_by": "device",
+    "note": "logic side of the slave's current signal, active high"
+   }
+  ],
+  "speed": "1000 bit/s Manchester (edges 500 us or 1 ms apart); 34 bits per frame; in this test the slave answers 20 to 100 ms after the request (the standard allows up to 800 ms)",
+  "roles": {
+   "controller": "Send READ-DATA for data ID 0 (status) and 25 (boiler water temperature) and WRITE-DATA for ID 1 (control setpoint): start bit, even parity, 3-bit type, 4 spare bits, ID, 16-bit value, stop bit, with at least 100 ms between one answer and the next request. Check line code, parity, type and ID of the answer, and report the types DATA-INVALID and UNKNOWN-DATAID and a missing answer.",
+   "device": "Answer a good request after 20 ms or more with READ-ACK or WRITE-ACK for the IDs 0, 1, 3 and 25, and UNKNOWN-DATAID with the same ID for all others. Throw away frames with errors in the line code, parity, start or stop bit without any answer."
+  }
+ },
+ {
+  "id": "philips-l3",
+  "name": "Philips L3 bus (UDA1341 audio codec control)",
+  "kind": "two-way",
+  "what": "Three-wire control bus of Philips audio converters in MiniDisc players, sound cards and early pocket computers.",
+  "source": "Philips/NXP, 'UDA1341TS Economy audio CODEC for MiniDisc home stereo and portable applications' data sheet, chapter L3 interface; https://www.fdi.ucm.es/profesor/mendias/psyd/docs/UDA1341TS.pdf",
+  "wires": [
+   {
+    "name": "L3MODE",
+    "driven_by": "controller"
+   },
+   {
+    "name": "L3CLOCK",
+    "driven_by": "controller",
+    "note": "idle high"
+   },
+   {
+    "name": "L3DATA",
+    "driven_by": "both"
+   }
+  ],
+  "speed": "L3CLOCK 1 MHz (cycle at least 500 ns), least significant bit first, halt between bytes at least 190 ns",
+  "roles": {
+   "controller": "Send an address byte with L3MODE low (device 000101 and transfer type), then data bytes with L3MODE high and a halt (L3MODE low without clock) between them: reset and set the status register (type 10), set the volume (type 00), and read the peak level (type 01) with L3DATA released. Keep the data in place around the rising clock edges with the set-up and hold times of the data sheet.",
+   "device": "Take the address byte, and only if the device address is 000101 accept the following bytes into status, volume, bass/treble and mute registers, or drive L3DATA with the 6-bit peak level and clear it after the reading. Another device address takes it off the bus until its own comes again; a byte with fewer than eight clocks is not used."
+  }
+ },
+ {
+  "id": "pic-icsp",
+  "name": "Microchip PIC ICSP, low-voltage entry (enhanced mid-range PIC16F1xxx)",
+  "kind": "two-way",
+  "what": "Two-wire serial programming of PIC microcontrollers in production and by every PIC programmer.",
+  "source": "Microchip, 'PIC16F193X/LF193X/PIC16F194X/LF194X/PIC16LF190X Memory Programming Specification' (DS41397); https://static.chipdip.ru/lib/456/DOC012456795.pdf",
+  "wires": [
+   {
+    "name": "/MCLR",
+    "driven_by": "controller"
+   },
+   {
+    "name": "ICSPCLK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "ICSPDAT",
+    "driven_by": "both"
+   }
+  ],
+  "speed": "ICSPCLK 1 MHz; at least 1 us between command and data; programming time 2.5 ms",
+  "roles": {
+   "controller": "Pull /MCLR low, send the 32-bit key 'MCHP' least significant bit first plus one more clock, then use the 6-bit commands 00h (load configuration), 06h (increment address) and 04h (read) to read the device ID at 8006h, and 16h, 02h, 08h and 04h to program one word and verify it. Report when the ID or the verified word is not the expected one.",
+   "device": "Enter programming mode only after the complete right key with /MCLR low, and carry out the commands 00h, 02h, 04h, 06h, 08h and 16h with 14-bit words between a start and a stop bit, least significant bit first, driving ICSPDAT only in the data part of a read. A wrong key must leave the device silent, unknown commands change nothing, and /MCLR high ends the mode at once."
+  }
+ },
+ {
+  "id": "psi5",
+  "name": "PSI5 synchronous sensor bus (P10P-500/3L)",
+  "kind": "two-way",
+  "what": "Two-wire interface between airbag or engine control units and pressure and acceleration sensors: the control unit sends a sync pulse, up to three sensors answer in time slots.",
+  "source": "PSI5 consortium, 'PSI5 Technical Specification V2.1' (base standard); practical values in Infineon's KP305 data sheet, https://www.infineon.com/assets/row/public/documents/24/49/infineon-kp305-datasheet-en.pdf",
+  "wires": [
+   {
+    "name": "SYNC",
+    "driven_by": "controller",
+    "note": "logic side of the voltage pulse, high about 30 us"
+   },
+   {
+    "name": "IDATA",
+    "driven_by": "device",
+    "note": "logic side of the current modulation, high = raised current, joined (OR) for several sensors"
+   }
+  ],
+  "speed": "Sync every 500 us; 125 kbit/s Manchester (8 us per bit); slots start nominally about 46, 191 and 346 us after the sync edge",
+  "roles": {
+   "controller": "Send the sync pulses at 500 us, and in each of the three slots decode the 13-bit frame: two start bits 0, 10 data bits least significant first, even parity. Report the value together with its slot, tell sensor data (-480 to +480) from status codes (0x1E7 'ready', 0x1F4 'defect'), and mark wrong parity, broken Manchester code and an empty slot.",
+   "device": "After every sync pulse send exactly one 13-bit frame in the slot that is set (1, 2 or 3) with correct parity, timed from the sync edge, and take the values from a list, beginning with the status word 0x1E7. Send nothing without a sync pulse and never outside its own slot, because the other slots belong to other sensors; the long start-up phases of a real sensor are not part of the test."
+  }
+ },
+ {
+  "id": "psx-pad",
+  "name": "Sony PlayStation controller and memory card port (digital pad)",
+  "kind": "two-way",
+  "what": "Serial port of the PlayStation with select line and an acknowledge pulse after every byte; pads and memory cards share the lines and are told apart by the first byte.",
+  "source": "Martin Korth, 'PSX-SPX' (Nocash PSX specifications), chapter 'Controllers and Memory Cards'; https://psx-spx.consoledev.net/controllersandmemorycards/ ; older copy https://kraptor.github.io/psx-docs/controllersandmemorycards",
+  "wires": [
+   {
+    "name": "/ATT",
+    "driven_by": "controller",
+    "note": "select"
+   },
+   {
+    "name": "CLK",
+    "driven_by": "controller",
+    "note": "idle high"
+   },
+   {
+    "name": "CMD",
+    "driven_by": "controller"
+   },
+   {
+    "name": "DAT",
+    "driven_by": "device",
+    "note": "open drain"
+   },
+   {
+    "name": "/ACK",
+    "driven_by": "device",
+    "note": "open drain"
+   }
+  ],
+  "speed": "CLK 250 kHz; /ACK low for at least 2 us within 100 us after each byte",
+  "roles": {
+   "controller": "Select the port, send 01 42 00 00 00 least significant bit first (output on falling, sampled on rising edges), wait for /ACK after every byte but the last, and check the answer 41 5A before reporting the 16 buttons (0 = pressed). If /ACK does not come within 100 us, end the exchange and report 'nothing connected'.",
+   "device": "Answer only when /ATT is low and the first byte is 01h: send 41 5A and two button bytes, with an /ACK pulse after each byte except the last. For any other first byte (81h calls the memory card) or an unknown second byte, leave DAT and /ACK released until /ATT has gone high."
+  }
+ },
+ {
+  "id": "rds",
+  "name": "RDS radio data, clock and data from the demodulator",
+  "kind": "one-way",
+  "what": "Station name, traffic announcements and programme type on FM radio, as the demodulator chip (SAA6579, TDA7330) hands it to the radio's controller.",
+  "source": "CENELEC EN 50067 / IEC 62106, https://www.mikrocontroller.net/attachment/213681/EN50067_RDS_Standard.pdf",
+  "wires": [
+   {
+    "name": "RDCL",
+    "driven_by": "sender",
+    "note": "clock"
+   },
+   {
+    "name": "RDDA",
+    "driven_by": "sender",
+    "note": "data"
+   }
+  ],
+  "speed": "1187.5 bit/s, groups of 104 bits in 87.6 ms",
+  "roles": {
+   "sender": "Send groups of four blocks with 16 information bits and 10-bit check word (x^10+x^8+x^7+x^5+x^4+x^3+1) with the offset words A, B, C or C' and D added, most significant bit first. Send groups 0A with programme identification, programme type, traffic flags and two letters of the station name each, data steady around the rising clock edge.",
+   "receiver": "Sample RDDA with RDCL, find block limits by the syndromes of the offset words alone, and report programme identification, group type, programme type and the two letters with their place for every good group. Blocks with a wrong check word are not used (error correction is not asked for); synchronisation must come within two groups and be given up and sought again after a bit slip."
+  }
+ },
+ {
+  "id": "saturn-pad",
+  "name": "Sega Saturn peripheral port, three-wire handshake (3D Control Pad)",
+  "kind": "two-way",
+  "what": "The Saturn reads its analogue pad in 4-bit pieces with a request line and an answering line, so each side waits for the other.",
+  "source": "Sega, 'SMPC User's Manual' ST-169-R1-072694, https://www.infochunk.com/saturn/segahtml_en/hard/smpc/index.htm ; handshake described at https://codeberg.org/abrasive/saturn-pad-emulator",
+  "wires": [
+   {
+    "name": "TH",
+    "driven_by": "controller",
+    "note": "select, active low"
+   },
+   {
+    "name": "TR",
+    "driven_by": "controller",
+    "note": "request"
+   },
+   {
+    "name": "TL",
+    "driven_by": "device",
+    "note": "acknowledge"
+   },
+   {
+    "name": "D0-D3",
+    "driven_by": "device",
+    "note": "4 wires"
+   }
+  ],
+  "speed": "The pad answers each change of TR within 2 to 40 us; the packet of 14 nibbles takes less than 1 ms",
+  "roles": {
+   "controller": "Pull TH low, and for every nibble change TR (low first) and wait until TL has the same level before taking D0 to D3, high nibble first; the first byte gives type and length (16h: analogue pad, six bytes), then read that many bytes and raise TH and TR. Accept also type 02h (digital pad, two bytes), and if TL does not follow within 100 us, give up, release the lines and report it.",
+   "device": "When idle show 0001 on D0 to D3 with TL high; after TH goes low send 16h, two button bytes (0 = pressed) and the four analogue bytes X, Y, right, left, putting each nibble on the lines before TL follows TR. If TH goes high at any point, drop the packet and return to idle at once."
+  }
+ },
+ {
+  "id": "sent",
+  "name": "SENT (SAE J2716), fast channel",
+  "kind": "one-way",
+  "what": "One-wire output of pressure, throttle and temperature sensors in cars: the distance between falling edges is the value of a nibble.",
+  "source": "SAE J2716; Texas Instruments SPRAB22, https://ti.com/lit/pdf/sprab22 ; https://en.wikipedia.org/wiki/SENT_(protocol)",
+  "wires": [
+   {
+    "name": "SENT",
+    "driven_by": "sender",
+    "note": "idle high"
+   }
+  ],
+  "speed": "Tick 3 us; calibration pulse 56 ticks, nibble 12 to 27 ticks, low part 5 ticks; about 0.5 to 0.9 ms per message",
+  "roles": {
+   "sender": "Send messages without a gap: calibration pulse, status nibble, six data nibbles (two 12-bit values) and the CRC-4 (x^4+x^3+x^2+1, start value 5, with the extra zero nibble of the 2010 and later editions). Each pulse is measured from falling edge to falling edge with a low part of 5 ticks.",
+   "receiver": "Measure the calibration pulse, derive the tick from it (sender's clock up to 20 % off), and report status and the two 12-bit values of every message with the right CRC. Drop a message with a wrong CRC, a nibble outside 12 to 27 ticks or a calibration pulse that differs from the one before by more than 1/64, and find the next message again."
+  }
+ },
+ {
+  "id": "sgpio",
+  "name": "SGPIO (SFF-8485) drive backplane bus",
+  "kind": "two-way",
+  "what": "Four-wire bus between a disk controller and the backplane of a server: activity, locate and fault lamps out, drive-present bits back.",
+  "source": "SNIA SFF Committee, 'SFF-8485 Specification for Serial GPIO (SGPIO) Bus', rev. 0.7; https://members.snia.org/document/dl/25923",
+  "wires": [
+   {
+    "name": "SCLOCK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "SLOAD",
+    "driven_by": "controller"
+   },
+   {
+    "name": "SDATAOUT",
+    "driven_by": "controller"
+   },
+   {
+    "name": "SDATAIN",
+    "driven_by": "device"
+   }
+  ],
+  "speed": "SCLOCK 100 kHz; four drives, 12 bits per frame; lines change on rising and are sampled on falling edges",
+  "roles": {
+   "controller": "Run the clock without a break and send frames for four drives: SLOAD high on the last clock of a frame, then the four bits L0 to L3, then low; three bits per drive on SDATAOUT (activity, locate, fault). Read three bits per drive on SDATAIN, and report them only from complete frames; begin after start with at least five clocks of SLOAD low.",
+   "device": "Find the start of a frame (SLOAD high after at least five zeros), take the three bits of each of the four drives and bring out the lamps at the end of the frame, and send its own three bits per drive at the right positions. Cope with longer frames (the extra drives are ignored and SDATAIN is released), and switch the lamps off when SCLOCK, SLOAD and SDATAOUT have all been high for 64 ms."
+  }
+ },
+ {
+  "id": "sharp-memory-lcd",
+  "name": "Sharp Memory LCD (LS013B7DH03)",
+  "kind": "one-way",
+  "what": "Reflective display of smart watches and handheld instruments that keeps its picture and is written line by line.",
+  "source": "Sharp, 'LS013B7DH03' specification, https://cdn.sparkfun.com/assets/d/e/8/9/7/LS013B7DH03_datasheet.pdf , and application note 'Memory LCD Programming', https://www.mikrocontroller.net/attachment/433460/Memory_LCD_Theory__Programming__and_Interfaces.pdf",
+  "wires": [
+   {
+    "name": "SCLK",
+    "driven_by": "sender"
+   },
+   {
+    "name": "SI",
+    "driven_by": "sender"
+   },
+   {
+    "name": "SCS",
+    "driven_by": "sender",
+    "note": "select, active high"
+   }
+  ],
+  "speed": "SCLK 1 MHz; 128 pixels per line, 128 lines; VCOM bit changed at least once a second",
+  "roles": {
+   "sender": "Send 'all clear' (mode bits M0 = 0, M2 = 1), then 'write several lines' (M0 = 1) with 8-bit line address least significant bit first, 128 pixels, 8 trailing clocks per line and 8 more at the end, and the 'hold' command that only changes the VCOM bit M1. Keep the set-up and hold times of SCS, and turn M1 over with each transfer.",
+   "receiver": "Be the panel: sample SI on rising edges while SCS is high, carry out the three commands, and put a line into the picture only when its data and its trailing clocks are complete. Ignore clocks while SCS is low, line numbers outside 1 to 128 and a line cut off by SCS, and show the state of the VCOM bit."
+  }
+ },
+ {
+  "id": "sht1x",
+  "name": "Sensirion SHT1x two-wire sensor interface",
+  "kind": "two-way",
+  "what": "Humidity and temperature sensor with its own two-wire protocol (not I2C: other start sequence, no device address), used in weather stations, data loggers and climate control.",
+  "source": "Sensirion, 'Datasheet SHT1x (SHT10, SHT11, SHT15)', and application note on its CRC-8; copy: https://courses.cs.tau.ac.il/0368-4166/docs/TelosB/SHT11.pdf",
+  "wires": [
+   {
+    "name": "SCK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "DATA",
+    "driven_by": "both",
+    "note": "open drain with pull-up"
+   }
+  ],
+  "speed": "SCK 500 kHz; 12-bit humidity measurement, up to 80 ms until DATA goes low",
+  "roles": {
+   "controller": "Send the transmission start, command 00101 with address 000 (measure relative humidity), check the device's acknowledge, wait for DATA low, read two bytes and the CRC-8 (x^8+x^5+x^4+1, sent bit-reversed) with the right acknowledges, and report the 12-bit value or 'CRC wrong'. If no acknowledge comes, send the connection reset (9 clocks or more with DATA high, then a transmission start) and report the failure.",
+   "device": "Recognise the transmission start, acknowledge command 00101 (measure humidity) and 00111 (read status register), hold DATA released during the measurement, pull it low when ready, and send the bytes and a correct CRC-8, stopping when the controller leaves out an acknowledge. Do not acknowledge any other address or command code; the connection reset must always bring the interface back."
+  }
+ },
+ {
+  "id": "silabs-c2",
+  "name": "Silicon Labs C2 interface",
+  "kind": "two-way",
+  "what": "Two-wire debug and flash programming interface of the C8051F and EFM8 microcontrollers, found in many radio modules, drones and motor controllers.",
+  "source": "Silicon Labs, AN127 'FLASH Programming via the C2 Interface'; https://www.silabs.com/documents/public/application-notes/AN127.pdf",
+  "wires": [
+   {
+    "name": "C2CK",
+    "driven_by": "controller",
+    "note": "also the reset line of the target"
+   },
+   {
+    "name": "C2D",
+    "driven_by": "both"
+   }
+  ],
+  "speed": "C2CK strobes 1 us low, 1 us high (low never between 5 and 20 us); reset 20 us low",
+  "roles": {
+   "controller": "Reset the target, then use the four frames (address write, address read, data write, data read; least significant bit first) to read the device ID (register 00h) and revision ID (01h), and to write and read back one register. Wait for the '1' that ends the wait bits, and report a timeout if it does not come.",
+   "device": "Recognise reset (C2CK low for 20 us or more) and the start bit, obey all four instructions with one-byte data, put wait bits (at least one case with several zeros) before the closing '1', and drive C2D only in its own parts of a frame. A data read of a register that is not there returns 00h, and a reset in the middle of a frame puts the interface back to idle."
+  }
+ },
+ {
+  "id": "sle4442",
+  "name": "SLE 4442 memory card (synchronous chip card)",
+  "kind": "two-way",
+  "what": "256-byte chip card with a 3-byte secret code, used for laundry, copier, canteen and hotel cards.",
+  "source": "Siemens/Infineon, 'SLE 4432 / SLE 4442 Intelligent 256-Byte EEPROM' data sheet, 07.95; https://www.mikrocontroller.net/attachment/316/sle4432_0795.pdf",
+  "wires": [
+   {
+    "name": "RST",
+    "driven_by": "controller"
+   },
+   {
+    "name": "CLK",
+    "driven_by": "controller"
+   },
+   {
+    "name": "IO",
+    "driven_by": "both",
+    "note": "open drain with pull-up"
+   }
+  ],
+  "speed": "CLK 50 kHz",
+  "roles": {
+   "controller": "Reset the card and read the 4-byte answer to reset, read 16 bytes of main memory (command 30h), then do the full code check: read security memory (31h), mark one bit in the error counter (39h), compare three code bytes (33h), erase the counter, check it, and write one byte with 38h. Stop and report if the code was wrong, and do not try again with attempts running out.",
+   "device": "Send the 32 bits of the answer to reset, recognise start and stop conditions, and carry out 30h, 31h, 33h, 38h and 39h least significant bit first, with IO low for the processing clocks of a write. Refuse writes until the correct code has been given, count wrong attempts (three, then locked), give the code bytes as 00 until they have been verified, and ignore unknown commands."
+  }
+ },
+ {
+  "id": "smpte-ltc",
+  "name": "SMPTE/EBU linear timecode (LTC)",
+  "kind": "one-way",
+  "what": "Time of day or tape position as an audio-like signal that keeps cameras, recorders and light desks together.",
+  "source": "SMPTE ST 12-1:2008, https://pub.smpte.org/doc/st12-1/20080207-pub/S012m-1-2008corr.pdf ; https://en.wikipedia.org/wiki/Linear_timecode",
+  "wires": [
+   {
+    "name": "LTC",
+    "driven_by": "sender",
+    "note": "biphase mark"
+   }
+  ],
+  "speed": "25 frames per second, 80 bits per frame, 2000 bit/s (edges 250 or 500 us apart)",
+  "roles": {
+   "sender": "Send successive frames of 80 bits with BCD hours, minutes, seconds and frames, user bits, the polarity correction bit for 25 frames and the sync word 0011111111111101, a change of level at every bit limit and one more in the middle of a 1. The time goes up by one frame each time, also over the limits of seconds, minutes, hours and the day.",
+   "receiver": "Recover the bits at speeds within 10 % of nominal and with either polarity, find the sync word and report hours:minutes:seconds:frames for every complete frame. Drop frames that are not exactly 80 bits long or have impossible digits; also recognise a frame that is played backwards by its reversed sync word and report the direction."
+  }
+ },
+ {
+  "id": "sony-sirc",
+  "name": "Sony SIRC infrared remote control (12 bits)",
+  "kind": "one-way",
+  "what": "Remote controls of Sony televisions, recorders and cameras.",
+  "source": "SB-Projects, 'Sony SIRC Protocol', https://www.sbprojects.net/knowledge/ir/sirc.php",
+  "wires": [
+   {
+    "name": "IR",
+    "driven_by": "sender",
+    "note": "envelope without the 40 kHz carrier, high = light"
+   }
+  ],
+  "speed": "Start 2.4 ms on, 1 = 1.2 ms on, 0 = 0.6 ms on, 0.6 ms off after each; frames every 45 ms, at least three per key press",
+  "roles": {
+   "sender": "Send a key press as three frames 45 ms apart from start to start: start pulse, 7 command bits and 5 address bits, least significant bit first.",
+   "receiver": "Decode frames with 20 % tolerance and report command and address once per key press, when two frames running are alike, and 'repeat' while the key is held. Ignore frames for other addresses, with 15 or 20 bits, or with pulses outside the tolerance, and light flashes shorter than 0.3 ms."
+  }
+ },
+ {
+  "id": "sony-slink",
+  "name": "Sony S-Link / Control-A1",
+  "kind": "two-way",
+  "what": "One-wire bus between Sony CD and MiniDisc players, amplifiers and tuners, with pulse-width bits and answers from the devices.",
+  "source": "Reverse-engineered: https://boehmel.de/slink.htm (commands and answers); timing in https://www.github.com/Ircama/Sony_SLink/blob/master/Sony_SLink.h",
+  "wires": [
+   {
+    "name": "SLINK",
+    "driven_by": "both",
+    "note": "open collector with pull-up, idle high"
+   }
+  ],
+  "speed": "Sync 2400 us low, bit 1 = 1200 us low, bit 0 = 600 us low, 600 us high after each; most significant bit first",
+  "roles": {
+   "controller": "Wait until the line has been high for 3 ms, send the message B0 6A (MiniDisc recorder: give your name) and take the answer B8 6A with up to 14 characters, and send B0 01 (stop). Watch the line while sending and leave off and try again if another device pulls it low in a pause; report 'no answer' after 100 ms, and ignore messages with other device numbers.",
+   "device": "Act as the MiniDisc recorder: recognise sync and bits with 20 % tolerance, answer B0 6A with B8 6A and its name after the line has been high for 3 ms, and carry out B0 00 (play) and B0 01 (stop). Ignore messages for other device numbers (90h CD, C0h amplifier), incomplete bytes and unknown commands."
+  }
+ },
+ {
+  "id": "spacewire",
+  "name": "SpaceWire link",
+  "kind": "two-way",
+  "what": "Point-to-point data link inside satellites and scientific instruments, with data-strobe coding and flow control by credits.",
+  "source": "ECSS-E-ST-50-12C Rev.1 'SpaceWire - Links, nodes, routers and networks'; https://ecss.nl/wp-content/uploads/2019/05/ECSS-E-ST-50-12C-Rev.1(15May2019).pdf",
+  "wires": [
+   {
+    "name": "DOUT",
+    "driven_by": "controller"
+   },
+   {
+    "name": "SOUT",
+    "driven_by": "controller"
+   },
+   {
+    "name": "DIN",
+    "driven_by": "device"
+   },
+   {
+    "name": "SIN",
+    "driven_by": "device"
+   }
+  ],
+  "speed": "10 Mbit/s in both directions (the rate every link starts with, also used in slow links); one edge every 100 ns on either data or strobe",
+  "roles": {
+   "controller": "Start the link (ErrorReset 6.4 us, ErrorWait 12.8 us, Ready, Started: send Nulls, Connecting: send FCTs, Run), then send one packet of 16 bytes with end-of-packet marker and receive one, with odd parity over every character, one FCT for every 8 characters of free room, and Nulls when there is nothing to send. Never send data without credit; on parity, escape, credit or disconnect error (no edge for 850 ns) stop both lines and start again.",
+   "device": "Do the same with autostart: stay in Ready until the first Null arrives, then join the start-up, receive the packet and send it back with its end-of-packet marker, respecting credit in both directions. Errors are treated in the same way: stop, be silent for the prescribed times and allow a new start; a packet that was cut off is marked as such."
+  }
+ },
+ {
+  "id": "ssr-mode-ac",
+  "name": "Secondary radar Mode A/C (ATCRBS) interrogation and reply",
+  "kind": "two-way",
+  "what": "Ground radar asks with pulse pairs, the aircraft transponder answers with its squawk code or altitude.",
+  "source": "ICAO Annex 10 Volume IV; 'Secondary surveillance radar', https://en.wikipedia.org/wiki/Secondary_surveillance_radar",
+  "wires": [
+   {
+    "name": "INT",
+    "driven_by": "controller",
+    "note": "envelope of the 1030 MHz pulses, P2 on the same wire"
+   },
+   {
+    "name": "REPLY",
+    "driven_by": "device",
+    "note": "envelope of the 1090 MHz pulses"
+   }
+  ],
+  "speed": "Pulses P1, P2, P3 0.8 us wide, P1 to P3 8 us (Mode A) or 21 us (Mode C), P1 to P2 2 us; reply pulses 0.45 us wide in a 1.45 us grid, frame 20.3 us; at most 400 interrogations per second",
+  "roles": {
+   "controller": "Send Mode A and Mode C interrogations in turn, and decode the reply that begins 3 us (+/-0.5 us) after P3: framing pulses F1 and F2 20.3 us apart and twelve code pulses in the order C1 A1 C2 A2 C4 A4 X B1 D1 B2 D2 B4 D4, reported as four octal digits, plus the identification pulse 4.35 us after F2. Reject replies without both framing pulses or with a pulse in the X place, and report 'no reply'.",
+   "device": "Accept pulse pairs of 8 us or 21 us (within 0.2 us), answer 3 us after P3 with the set squawk code for Mode A or the set altitude code for Mode C, and add the identification pulse when asked to. Send nothing for other spacings or single pulses, and if P2 is there (the interrogation comes from a side lobe) send nothing and stay suppressed for 35 us."
+  }
+ },
+ {
+  "id": "t6963c",
+  "name": "Toshiba T6963C graphic LCD controller bus",
+  "kind": "two-way",
+  "what": "8-bit bus of the most common controller of monochrome graphic displays (240x64, 240x128) in instruments and machine panels; the host has to ask for the status before every byte.",
+  "source": "Toshiba, 'T6963C Dot Matrix LCD Control LSI' data sheet and application note; https://www.mikrocontroller.net/attachment/4407/t6963.pdf",
+  "wires": [
+   {
+    "name": "D0-D7",
+    "driven_by": "both",
+    "note": "8 wires"
+   },
+   {
+    "name": "/WR",
+    "driven_by": "controller"
+   },
+   {
+    "name": "/RD",
+    "driven_by": "controller"
+   },
+   {
+    "name": "/CE",
+    "driven_by": "controller"
+   },
+   {
+    "name": "C/D",
+    "driven_by": "controller",
+    "note": "1 = command or status"
+   },
+   {
+    "name": "/RESET",
+    "driven_by": "controller"
+   }
+  ],
+  "speed": "Bus cycles of about 500 ns: strobes at least 80 ns, C/D set up at least 100 ns before, read data valid 150 ns after the strobe",
+  "roles": {
+   "controller": "Before every command and every data byte read the status until STA0 and STA1 are both 1; set the address pointer (two data bytes, command 24h), write bytes with C0h, read them back with C1h, and write a block with auto write B0h (checking STA3 instead) ended by B2h. Give up and report if the status does not become ready within 1 ms.",
+   "device": "Serve status reads at any time, keep a display memory of 256 bytes, and carry out the commands 24h, C0h, C1h, B0h, B1h and B2h with the auto-increment of the address pointer. Show STA0 and STA1 as 0 while busy and ignore bytes that are written then; do nothing and keep the data lines released while /CE is high."
+  }
+ },
+ {
+  "id": "ti-link",
+  "name": "Texas Instruments calculator link (DBUS)",
+  "kind": "two-way",
+  "what": "Two-wire link between TI-82/83/84 calculators and to the GraphLink cable; each single bit is acknowledged on the other wire.",
+  "source": "Tim Singer, Romain Lievin, 'TI Link Protocol Guide'; https://merthsoft.com/linkguide/ti83+/packet.html",
+  "wires": [
+   {
+    "name": "TIP",
+    "driven_by": "both",
+    "note": "open collector with pull-up"
+   },
+   {
+    "name": "RING",
+    "driven_by": "both",
+    "note": "open collector with pull-up"
+   }
+  ],
+  "speed": "About 9 kbit/s (110 us per bit, set by the handshake of both sides)",
+  "roles": {
+   "controller": "Be the computer (machine ID 23h): send 'ready?' (23 68 00 00) and take ACK (73 56 00 00), then 'request version' (command 2Dh), wait for ACK, send CTS (09h), wait for ACK, take the DATA packet (15h) with its 16-bit sum and acknowledge it. Each bit needs its handshake (sender pulls TIP for 0 or RING for 1, receiver pulls the other, both let go in turn, least significant bit first); ask again with command 5Ah if the sum is wrong, and give up if a handshake hangs.",
+   "device": "Be the TI-83 Plus (machine ID 73h): acknowledge each bit, answer 'ready?' with ACK, and answer 'request version' with ACK and, after CTS, a DATA packet of 11 bytes with its sum, which it sends again after an error packet (5Ah). Answer a packet with a wrong sum with 5Ah, and if both wires or a handshake hang for 100 ms (shortened for this test), let go and wait for a new packet."
+  }
+ },
+ {
+  "id": "uni-o",
+  "name": "Microchip UNI/O single-wire EEPROM bus",
+  "kind": "two-way",
+  "what": "EEPROM with a single Manchester-coded wire (11AA/11LC family), used for calibration data, cartridges and MAC addresses.",
+  "source": "Microchip, '11AA010/11LC010 ... 1K-16K UNI/O Serial EEPROM Family Data Sheet' (DS22067) and 'UNI/O Bus Specification' (DS22076); https://docs.rs-online.com/9aae/0900766b8127fad2.pdf",
+  "wires": [
+   {
+    "name": "SCIO",
+    "driven_by": "both",
+    "note": "idle high"
+   }
+  ],
+  "speed": "50 kbit/s (20 us per bit); standby pulse 600 us, write cycle up to 5 ms",
+  "roles": {
+   "controller": "Give the standby pulse, start header (low pulse and 55h), device address A0h and the commands WREN (96h), WRITE (6Ch) of up to 16 bytes, RDSR (05h, until the write is finished) and READ (03h) of up to 16 bytes, with MAK after every byte and NoMAK after the last, and check SAK every time. If SAK is missing, stop, give a new standby pulse and report it.",
+   "device": "Take the bit time from the start header, answer SAK only to device address A0h and known commands, and carry out READ, WREN, WRITE, WRDI and RDSR on a 128-byte memory, with page writes of 16 bytes only after WREN. Stay silent for another device address until the next standby pulse, and go idle when an acknowledge bit of the controller is missing or wrong."
+  }
+ },
+ {
+  "id": "van-bus",
+  "name": "VAN bus (Vehicle Area Network)",
+  "kind": "two-way",
+  "what": "Multi-master bus in Peugeot and Citroen cars of about 1994 to 2005 for radio, display and body electronics, with a different line code from CAN and acknowledge and answer inside the frame.",
+  "source": "ISO 11519-3; Atmel TSS461C data sheet, https://static.datasheets.com/doc/28367602-atmel-tss461c-ds.pdf ; https://github.com/0xCAFEDECAF/VanBus",
+  "wires": [
+   {
+    "name": "DATA",
+    "driven_by": "both",
+    "note": "logic side, recessive = high, joined as wired AND"
+   }
+  ],
+  "speed": "125 000 time slots per second (8 us each); enhanced Manchester code, four bits in five slots",
+  "roles": {
+   "controller": "Send a write frame with acknowledge request: start of frame (0000111101), 12-bit identifier, the command bits EXT RAK R/W RTR, 4 data bytes, 15-bit frame check (x^15+x^11+x^10+x^9+x^8+x^7+x^4+x^3+x^2+1, start 7FFF, inverted), end of data, acknowledge slot, end of frame; and send a read request that the other side completes inside the same frame. Report whether the acknowledge came and whether the returned data check right, and stop at once when arbitration is lost.",
+   "device": "Receive frames, check the line code and the frame check, pull the acknowledge slot low for its own identifier if RAK is set and the frame is right, and for a second identifier fill a read request with RTR, 4 data bytes, frame check and end of data inside the frame. Give neither acknowledge nor data for other identifiers, broken frames or EXT = 0."
+  }
+ },
+ {
+  "id": "wmbus-t1",
+  "name": "Wireless M-Bus mode T1, meter telegram at chip level",
+  "kind": "one-way",
+  "what": "Radio telegrams of water, heat, gas and electricity meters in Europe, chip stream between radio chip and controller.",
+  "source": "EN 13757-4; Silicon Labs AN451 'Wireless M-Bus Software Implementation', https://www.silabs.com/documents/public/application-notes/AN451.pdf ; OMS Specification Vol. 2",
+  "wires": [
+   {
+    "name": "CHIP",
+    "driven_by": "sender",
+    "note": "demodulated chip stream, no clock"
+   }
+  ],
+  "speed": "100 000 chips per second (10 us per chip), one telegram of about 30 to 60 bytes in 4 to 8 ms",
+  "roles": {
+   "sender": "Send one telegram with frame format A: preamble of at least 19 pairs 01, sync 0000111101, then every 4 bits as a 6-chip word of the 3-out-of-6 code: length, C field 44h, maker, address, CRC-16 (3D65h, start 0, inverted), then blocks of up to 16 bytes each with its CRC, and 2 to 8 closing chips.",
+   "receiver": "Recover the chip clock (sender up to 10 % off), find the sync, decode 3-out-of-6, and report maker, serial number, version, type and the bytes of the following blocks. Drop the telegram at a chip word that is not in the code table or at a wrong CRC of any block, and report only the meter addresses that are set."
+  }
+ },
+ {
+  "id": "zacwire-tsic",
+  "name": "ZACwire output of TSic temperature sensors",
+  "kind": "one-way",
+  "what": "One-wire output of small precision temperature sensors (TSic 206/306) in medical and heating devices, with duty-cycle bits.",
+  "source": "IST/ZMD, 'ZACwire Digital Output' application note and TSic data sheet; https://www.mikrocontroller.net/attachment/242142/TSic_Zacwire_EN.pdf",
+  "wires": [
+   {
+    "name": "SIG",
+    "driven_by": "sender",
+    "note": "idle high"
+   }
+  ],
+  "speed": "8 kbit/s (125 us per bit): start bit 50 % low, 1 = 25 % low, 0 = 75 % low; a reading of two packets in 2.6 ms, ten readings per second",
+  "roles": {
+   "sender": "Send every 100 ms two packets, separated by one bit time of high level: start bit, 8 data bits most significant first, even parity. The first packet holds the three upper bits of the 11-bit temperature value, the second the lower eight.",
+   "receiver": "Measure the low time of the start bit and use it to judge the other bits (sender's speed 6.5 to 9.5 kbit/s), check both parity bits and the five zero bits, and report the 11-bit value and the temperature (value / 2047 x 200 - 50 degrees C). Drop a reading with a parity error or a missing second packet, and report 'no sensor' after 250 ms of silence."
+  }
+ }
+]

@@ -1,0 +1,20 @@
+; Engine 3: what the controller writes, for the byte-engine. Words of 9 bits; bit 8 is 1 for the command. Its guard (CE low) starts it again.
+; l0 SCLK, l1 IO, l2 CE, l3 CE inverted
+start:  clr rx
+        wait high l2
+        wait rise l0
+        jmp pin l1 dead         ; a read
+        in l1
+        ld x 6
+cmd:    wait rise l0
+        in l1
+        jmp x-- cmd
+        in l2                   ; 1
+.wrap_target
+        ld x 7
+data:   wait rise l0
+        in l1
+        jmp x-- data
+        in l3                   ; 0
+.wrap
+dead:   jmp dead

@@ -1,7 +1,7 @@
 name: gds
 
 on:
-  push:
+  # On this branch only by hand: the chip's files are those of 26efc2d, which has been built and tested (verify/drawn/RULES.md)
   workflow_dispatch:
 
 jobs:

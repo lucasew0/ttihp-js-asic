@@ -1,0 +1,21 @@
+; Engine 1: takes the command, asks the feeder, and says when IO may be driven. Its guard (CE low) starts it again and sets the gate to 1.
+; l0 SCLK, l1 IO, l2 CE, l3 out: the gate on uo0, 0 = engine 2 drives IO
+start:  clr rx side 1
+        wait high l2
+        wait rise l0
+        jmp !pin l1 dead        ; a write: not for this engine
+        ld x 4
+adr:    wait rise l0
+        in l1
+        jmp x-- adr
+        wait rise l0            ; clock or RAM, taken twice: place 80h+a or E0h+a
+        in l1
+        in l1
+        wait rise l0
+        jmp !pin l1 dead        ; bit 7 is 0: ignore
+        in l1                   ; the eighth bit of the place: the lookup starts
+.wrap_target
+        wait fall l0 side 0
+        wait rise l0 side 1
+.wrap
+dead:   jmp dead

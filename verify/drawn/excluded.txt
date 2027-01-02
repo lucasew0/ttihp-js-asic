@@ -1,0 +1,4 @@
+I2C, SMBus, SPI to a plain shift register or flash memory (also four-bit wide), UART with plain text, USB, 10BASE-T Ethernet, CAN, JTAG, SWD, PS/2, 1-Wire, WS2812 and similar LEDs, DShot, quadrature encoders, HD44780 displays, VGA, LoRa, NFC tags,
+8b/10b, S/PDIF, MIL-STD-1553, NEC infrared, DS1302 (used for a rehearsal), and the 45 that sigrok decodes from pins: AC'97, AM2302/DHT11/DHT22, AUD, AVR PDI, CEC, DALI, DCF77, DMX512, DSI (lighting), EM4100, EM4305, FlexRay, GPIB/IEEE-488,
+Gray code, I2S and TDM audio, Commodore IEC, RC-5, RC-6, LPC, Maple bus, MCS-48, MDIO, Microwire, Miller, Morse, on-off keying of weather sensors, plain parallel data, PWM, Qi, PT2262/EV1527 remotes, SDA 2506, SD card, seven-segment displays,
+signature analysis, ST7735, stepper motors, SWIM, T55xx, TLC5620, USB Power Delivery, Wiegand, Z80 bus

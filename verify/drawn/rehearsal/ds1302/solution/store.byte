@@ -1,0 +1,95 @@
+; Keeps the contents, in the 256 words that the lookup reads (from 100h on):
+;   180h+a clock register a     19Fh.. clock burst, two bytes to a word
+;   1E0h+a RAM byte a           1FFh, 100h.. RAM burst, two bytes to a word
+;   190h.. the bytes of a clock burst that is not complete yet
+; r5 address of the byte, r6 from half that address to its place in the burst, r7 what to do with a data byte
+RX = 0x6D
+start:  li   r7, loop
+loop:   waitev 0x08
+        in   r1, RX
+        mov  r2, r1
+        shri r2, 8
+        bne  command
+        jr   r7
+command: li  r7, loop               ; unless a reason is found, ignore what follows
+        mov  r2, r1
+        andi r2, 0x80
+        beq  loop
+        mov  r5, r1
+        andi r5, 0x3E
+        shri r5, 1                  ; address
+        li   r3, 0x180
+        ld   r4, [r3+7]
+        andi r4, 0x80               ; write protection
+        andi r1, 0x40
+        bne  ram
+        cmpi r5, 31
+        beq  cburst
+        cmpi r5, 9
+        bcc  loop                 ; carry is the borrow: clear means 9 or more
+        add  r5, r3
+        li   r6, 0xDF
+        mov  r2, r5
+        andi r2, 0xFF
+        cmpi r2, 0x87               ; control can always be written
+        beq  arm1
+        cmpi r4, 0
+        bne  loop
+arm1:   li   r7, single
+        b    loop
+cburst: cmpi r4, 0
+        bne  loop
+        li   r5, 0x190
+        li   r7, collect
+        b    loop
+ram:    cmpi r4, 0
+        bne  loop
+        li   r6, 0x0F
+        li   r3, 0x1E0
+        cmpi r5, 31
+        beq  rburst
+        add  r5, r3
+        b    arm1
+rburst: mov  r5, r3
+        li   r7, several
+        b    loop
+
+single: li   r7, loop
+several: st  r1, [r5]
+        mov  r2, r5
+        shri r2, 1
+        mov  r4, r2
+        shli r4, 1                  ; the even one of the pair
+        ld   r3, [r4]
+        ld   r1, [r4+1]
+        shli r1, 8
+        or   r3, r1
+        add  r2, r6
+        andi r2, 0xFF
+        li   r4, 0x100
+        or   r2, r4
+        st   r3, [r2]
+        addi r5, r5, 1
+        b    loop
+
+collect: st  r1, [r5]
+        addi r5, r5, 1
+        mov  r2, r5
+        andi r2, 8
+        beq  loop
+        li   r7, loop
+        li   r5, 0x180
+        li   r6, 0x19F
+pair:   ld   r1, [r5+0x10]
+        st   r1, [r5]
+        ld   r2, [r5+0x11]
+        st   r2, [r5+1]
+        shli r2, 8
+        or   r1, r2
+        st   r1, [r6]
+        addi r5, r5, 2
+        addi r6, r6, 1
+        mov  r2, r5
+        andi r2, 8
+        beq  pair
+        b    loop

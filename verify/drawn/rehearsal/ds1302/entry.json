@@ -1,0 +1,13 @@
+{
+ "id": "ds1302",
+ "name": "DS1302 trickle-charge timekeeping chip",
+ "kind": "two-way",
+ "what": "A real-time clock with 31 bytes of RAM on three wires, found on countless hobby boards.",
+ "source": "Maxim/Analog Devices data sheet DS1302",
+ "wires": "CE and SCLK (controller drives), IO (both)",
+ "speed": "5 V timing, SCLK up to 2 MHz",
+ "role": "device",
+ "roles": {
+  "device": "The chip is the DS1302: it takes single-byte and burst reads and writes of the clock registers and the RAM, bits lowest first, drives IO only while it answers, honours the write-protect bit, and ignores a command byte whose bit 7 is 0."
+ }
+}

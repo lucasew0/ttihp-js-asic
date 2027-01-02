@@ -129,6 +129,23 @@ In the program `crcinit rx` loads the start value, and `in l0 crc` takes a bit i
 If the bit itself tells whether it is data or the start of something new, look at the wire twice with `jmp pin l0` and store the bit afterwards. Point a second lane at the same pin
 with `"inv_in"`: while the wire is high, `in l0` stores a 1 and `in l1` a 0. [This receiver](../examples/unseen/mine.bit) does both.
 
+## When you need the exact delays, or a wire that changes direction
+
+A reader who had only these pages had to find out the following by experiment.
+
+- **From an edge at a pin to an edge at another pin**, in clocks of 16.7 ns, with a tick of one clock: `wait` and then `out` 3 to 4, `wait ... side 0` (or 1) 2 to 3, a guard 1.5 to 2.5. The side-set of a `wait` acts when the wait
+  ends, not when it begins. The rest of a clock is chance: the edge comes at any moment between two clocks.
+- **Letting go of a pin.** An open-drain lane (`"od"`) lets go when it writes 1. A push-pull lane (`"oe"`) always drives, and no instruction lets go of it; `out l0 reflex` without a hit writes 1 there. For a push-pull wire that
+  both ends drive there are three ways. If it has a pull-up, use `"od"`. Let the byte-engine or the host write LANECFG or PINSEL, if there are some microseconds for it. Or use a **guard**:
+  `b.write(R.glob(R.GUARD) + e, pin | level << 5 | 1 << 6 | lanes << 12)` takes the lanes in the mask `lanes` of engine `e` off their pins as long as the input `pin` has that level, whatever the program does.
+- **Two reasons to let go.** A guard watches one pin. Let another engine make a signal out of both reasons, on a `uo` pin that nothing else uses, and let the guard watch that pin. Inputs 8 to 13 are the `uo` pins, heard inside the chip, one clock late.
+  A `uo` pin can't let go: while a guard holds its lane it shows 1. A guard with bit 8 also starts its engine again at the moment when the level comes, once, not as long as it lasts.
+- **Carry after `cmpi`, `sub`:** set means that the first number was smaller, so `bcs` branches if r < n and `bcc` if r >= n.
+- **Autopull** fetches the next word when an `out` needs it, not ahead. `inv_out` has no effect on an `"od"` lane; write the opposite level.
+- **A lookup** (an answer from memory 3 clocks after the question, without the byte-engine) needs a channel of the feeder. This one takes each word that engine 1 receives as a place in the 256 words from 0x100 on and sends the word there, and
+  the 7 after it, by engine 2: `b.write(0x80C1, [0x100, 8])`, then `b.write(0x80C0, 1 | 7 << 4 | 1 << 7 | 1 << 10 | 2 << 11)`: engine, size of the ring (`log2(words) - 1`), RUN, LOOK, engine that sends. Channel 1 sends the words
+  behind the first by itself and needs no settings. A word before the ring's end is followed by the ring's first one.
+
 ## Does this page work?
 
 We gave it, with the examples and without the Verilog, to an AI session that knew nothing of the chip, together with [a bus that it had never seen](../demos/1-spec-to-wire/SPEC.md). Its program was right at the first try.

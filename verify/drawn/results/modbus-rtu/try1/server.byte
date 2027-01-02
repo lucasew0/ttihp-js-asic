@@ -1,0 +1,218 @@
+; Modbus RTU server: 16 holding registers.
+E0_STATUS = 0x0B
+E0_RX     = 0x0D        ; characters: bits 0-7 data, 8 parity
+E1_RX     = 0x2D        ; a word when a frame is over
+E2_TX     = 0x4C        ; words of 11 bits to send
+CRCV      = 0x95
+CRCF      = 0x97
+MYADDR    = 1           ; written by the host
+SAVE      = 2
+BUF       = 8           ; the first 8 bytes of the frame
+BUF1      = 9
+BUF2      = 10
+BUF3      = 11
+BUF4      = 12
+BUF5      = 13
+REGS      = 16          ; the registers; the host reads and writes them too
+DELAY     = 5700        ; rounds of about 10 clocks: 0.95 ms
+        b    init
+        .word 0x100     ; MYADDR: nobody's until the host sets it
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0         ; BUF
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0         ; REGS
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+
+; ---- a frame: r4 characters so far, r5 is 1 if one had a wrong parity
+init:   ldi  r4, 0
+        ldi  r5, 0
+        li   r1, 0xFFFF
+        out  r1, CRCV
+next:   waitev 0x03
+        in   r1, E0_STATUS
+        andi r1, 0x20
+        beq  over
+        in   r1, E0_RX
+        out  r1, CRCF           ; takes bits 0-7
+        cmpi r4, 8
+        bcc  skip               ; only the first 8 are kept
+        mov  r2, r1
+        andi r2, 0xFF
+        st   r2, [r4+BUF]
+skip:   addi r4, r4, 1
+        call parity
+        or   r5, r2
+        b    next
+
+over:   in   r1, E1_RX
+        cmpi r5, 0
+        bne  init
+        cmpi r4, 4              ; also the end of our own answer: r4 is 0
+        bcs  init
+        in   r1, CRCV
+        bne  init
+        ld   r1, [r0+BUF2]      ; r1: register number
+        shli r1, 8
+        ld   r2, [r0+BUF3]
+        or   r1, r2
+        ld   r2, [r0+BUF4]      ; r2: count or contents
+        shli r2, 8
+        ld   r3, [r0+BUF5]
+        or   r2, r3
+        ld   r6, [r0+BUF1]      ; r6: function
+        ld   r3, [r0+BUF]
+        cmpi r3, 0
+        beq  all
+        ld   r5, [r0+MYADDR]
+        sub  r5, r3
+        bne  init
+        cmpi r6, 3
+        beq  read
+        cmpi r6, 6
+        beq  write
+        ldi  r3, 1
+        b    refuse
+
+all:    cmpi r6, 6              ; broadcast
+        bne  init
+        cmpi r4, 8
+        bne  init
+        cmpi r1, 16
+        bcc  init
+        st   r2, [r1+REGS]
+        b    init
+
+write:  cmpi r4, 8
+        bne  init
+        cmpi r1, 16
+        bcc  range
+        st   r2, [r1+REGS]
+        ldi  r6, BUF            ; the answer is the request
+        ldi  r5, 6
+        b    answer
+
+read:   cmpi r4, 8
+        bne  init
+        ldi  r3, 3
+        cmpi r2, 0
+        beq  refuse
+        cmpi r2, 126
+        bcc  refuse
+        cmpi r1, 17
+        bcc  range
+        mov  r3, r1
+        add  r3, r2
+        cmpi r3, 17
+        bcc  range
+        li   r6, out            ; r6: where the next byte goes, r2: registers left, r1: which one
+        ld   r3, [r0+BUF]
+        st   r3, [r6]
+        ldi  r3, 3
+        st   r3, [r6+1]
+        mov  r3, r2
+        shli r3, 1
+        st   r3, [r6+2]
+        mov  r5, r3
+        addi r5, r5, 3          ; r5: length of the answer
+        addi r6, r6, 3
+copy:   ld   r3, [r1+REGS]
+        shri r3, 8
+        st   r3, [r6]
+        ld   r3, [r1+REGS]
+        andi r3, 0xFF
+        st   r3, [r6+1]
+        addi r6, r6, 2
+        addi r1, r1, 1
+        addi r2, r2, -1
+        bne  copy
+        li   r6, out
+        b    answer
+
+range:  ldi  r3, 2
+refuse: ld   r1, [r0+BUF1]      ; exception r3
+        ldi  r2, 0x80
+        or   r1, r2
+        st   r1, [r0+BUF1]
+        st   r3, [r0+BUF2]
+        ldi  r6, BUF
+        ldi  r5, 3
+
+; ---- send r5 bytes from r6 on, and their CRC
+answer: li   r1, 0xFFFF
+        out  r1, CRCV
+        li   r1, DELAY
+pause:  addi r1, r1, -1
+        bne  pause
+byte:   ld   r1, [r6]
+        out  r1, CRCF
+        addi r6, r6, 1
+        jal  r4, char
+        addi r5, r5, -1
+        bne  byte
+        in   r1, CRCV
+        st   r1, [r0+SAVE]
+        andi r1, 0xFF
+        jal  r4, char
+        ld   r1, [r0+SAVE]
+        shri r1, 8
+        jal  r4, char
+        jal  r7, init           ; too far for a branch
+
+; send r1 and wait until engine 0 has heard it, at 9.5 bits: in time for the next one to follow without a pause
+char:   call parity
+        shli r2, 9
+        shli r1, 1
+        or   r1, r2
+        li   r2, 0x0400
+        or   r1, r2
+        out  r1, E2_TX
+        waitev 0x03
+        in   r1, E0_STATUS
+        andi r1, 0x20
+        beq  lost
+        in   r1, E0_RX
+        jr   r4
+lost:   in   r1, E1_RX          ; silence instead of our own character: give up
+        jal  r7, init           ; too far for a branch
+
+; r2: 1 if the 9 low bits of r1 hold an odd number of ones. Uses r3
+parity: mov  r2, r1
+        shri r2, 8
+        xor  r2, r1
+        mov  r3, r2
+        shri r3, 4
+        xor  r2, r3
+        mov  r3, r2
+        shri r3, 2
+        xor  r2, r3
+        mov  r3, r2
+        shri r3, 1
+        xor  r2, r3
+        andi r2, 1
+        ret
+out:    .word 0                 ; 35 words

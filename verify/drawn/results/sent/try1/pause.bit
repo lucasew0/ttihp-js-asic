@@ -1,0 +1,11 @@
+; Engine 1, a tick is one clock: raises its IRQ flag when SENT has been high for 0.5 ms, long before the 16-bit timer
+; (1.09 ms) comes round. At most 4 clocks pass between the last look at the wire and the flag.
+.wrap_target
+start:  ld y 59
+outer:  ld x 255
+inner:  jmp !pin l0 start
+        jmp x-- inner           ; 256 x 2 clocks
+        jmp y-- outer           ; 60 times: 30,840 clocks, 514 us
+        irq
+        wait low l0
+.wrap

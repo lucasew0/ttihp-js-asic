@@ -1,0 +1,279 @@
+; A TI-83 Plus on the calculator link. The byte-engine does everything; no bit-engine runs.
+;   wires are read  from the ACTIVE bit (9) of two guards: 1 = the wire is low
+;   wires are driven by writing the lane levels of engine 0 (port PC): bit 0 TIP, bit 1 RING, 1 = let go
+; r0 = 0, r1 pointer/counter, r2 scratch, r3 link of tick, r4 byte, r5 last TIMER, r6 turns of TIMER, r7 link
+TIPG  = 0xB6            ; guard of engine 2 watches TIP
+RINGG = 0xB7            ; guard of engine 3 watches RING
+LEV   = 0x0F            ; engine 0: lane levels
+TIMER = 0xB8
+LIMIT = 92              ; turns of 65536 clocks: 100.5 ms
+
+        jal  r7, giveup         ; (a branch reaches only 127 words)
+SAVE:   .word 0         ; return address of rxbyte
+SAVE2:  .word 0         ; return address of send
+CNT:    .word 0         ; bytes still to send / to receive
+ID:     .word 0x23       ; machine ID of the packet under way, 23h as long as it is not known
+CMD:    .word 0
+SUM:    .word 0
+STATE:  .word 0         ; 0 no version exchange, 1 request acknowledged, 2 version sent
+ACKP:   .word 0x73
+        .word 0x56
+        .word 0
+        .word 0
+ERRP:   .word 0x73
+        .word 0x5A
+        .word 0
+        .word 0
+VERP:   .word 0x73      ; the host writes the 11 bytes and the sum behind these four
+        .word 0x15
+        .word 0x0B
+        .word 0
+VER:    .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+
+; ---- time: call in every waiting loop, more often than once a millisecond
+tick:   in   r2, TIMER
+        sub  r5, r2             ; carry: last < now, no turn
+        bcs  tick1
+        addi r6, r6, 1
+        cmpi r6, LIMIT
+        beq  giveup
+tick1:  mov  r5, r2
+        jr   r3
+
+; ---- both wires must go high; afterwards TIMER counts from there
+settle: out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+set1:   in   r2, TIPG
+        shli r2, 6
+        bmi  set2
+        in   r2, RINGG
+        shli r2, 6
+        bmi  set2
+        out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+        jr   r7
+set2:   jal  r3, tick
+        b    set1
+
+; ---- receive a byte into r4
+rxbyte: st   r7, [r0+SAVE]
+        ldi  r1, 8
+        ldi  r4, 0              ; (what stands in the upper half would be shifted into the byte)
+rb:     in   r2, TIPG
+        shli r2, 6
+        bmi  rb0
+        in   r2, RINGG
+        shli r2, 6
+        bmi  rb1
+        jal  r3, tick
+        b    rb
+rb0:    ldi  r2, 1              ; TIP is low: a 0, acknowledged on RING
+        out  r2, LEV
+        out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+        shri r4, 1
+rb0w:   in   r2, TIPG
+        shli r2, 6
+        bpl  rbrel
+        jal  r3, tick
+        b    rb0w
+rb1:    ldi  r2, 2              ; RING is low: a 1, acknowledged on TIP
+        out  r2, LEV
+        out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+        shri r4, 1
+        ldi  r2, 0x80
+        or   r4, r2
+rb1w:   in   r2, RINGG
+        shli r2, 6
+        bpl  rbrel
+        jal  r3, tick
+        b    rb1w
+rbrel:  ldi  r2, 3
+        out  r2, LEV
+        jal  r7, settle
+        addi r1, r1, -1
+        bne  rb
+        ld   r7, [r0+SAVE]
+        jr   r7
+
+; ---- send r2 bytes from r1 on
+send:   st   r7, [r0+SAVE2]
+        st   r2, [r0+CNT]
+sbyte:  ld   r4, [r1+0]
+        ldi  r2, 0
+        lui  r2, 1
+        or   r4, r2             ; a 1 behind the eighth bit marks the end
+sbit:   in   r2, TIMER          ; both wires high for 512 clocks, 8.5 us
+        shri r2, 9
+        beq  sbit
+        mov  r2, r4
+        andi r2, 1
+        bne  sone
+        ldi  r2, 2              ; a 0: TIP
+        out  r2, LEV
+        out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+s0w:    in   r2, RINGG
+        shli r2, 6
+        bmi  srel
+        jal  r3, tick
+        b    s0w
+sone:   ldi  r2, 1              ; a 1: RING
+        out  r2, LEV
+        out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+s1w:    in   r2, TIPG
+        shli r2, 6
+        bmi  srel
+        jal  r3, tick
+        b    s1w
+srel:   ldi  r2, 3
+        out  r2, LEV
+        jal  r7, settle
+        shri r4, 1
+        cmpi r4, 1
+        bne  sbit
+        addi r1, r1, 1
+        ld   r2, [r0+CNT]
+        addi r2, r2, -1
+        st   r2, [r0+CNT]
+        cmpi r2, 0
+        bne  sbyte
+        ld   r7, [r0+SAVE2]
+        jr   r7
+
+; ---- nothing has changed for 100 ms
+giveup: ldi  r2, 3
+        out  r2, LEV
+        ld   r2, [r0+ID]
+        cmpi r2, 0x23
+        bne  high               ; a packet of another machine was no part of the exchange
+        st   r0, [r0+STATE]
+high:   in   r2, TIPG           ; without a limit: both wires high
+        shli r2, 6
+        bmi  high
+        in   r2, RINGG
+        shli r2, 6
+        bmi  high
+
+; ---- the next packet
+packet: ldi  r2, 0x23
+        st   r2, [r0+ID]
+        st   r0, [r0+SUM]
+rest:   in   r2, TIPG           ; without a limit: one wire low
+        shli r2, 6
+        bmi  begin
+        in   r2, RINGG
+        shli r2, 6
+        bpl  rest
+begin:  out  r0, TIMER
+        ldi  r5, 0
+        ldi  r6, 0
+        jal  r7, rxbyte
+        st   r4, [r0+ID]
+        jal  r7, rxbyte
+        st   r4, [r0+CMD]
+        jal  r7, rxbyte
+        st   r4, [r0+CNT]
+        jal  r7, rxbyte
+        ld   r2, [r0+CMD]
+        cmpi r2, 0x15
+        bne  whole
+        shli r4, 8              ; the length, 16 bits
+        ld   r2, [r0+CNT]
+        or   r2, r4
+        st   r2, [r0+CNT]
+data:   ld   r2, [r0+CNT]
+        cmpi r2, 0
+        beq  check
+        addi r2, r2, -1
+        st   r2, [r0+CNT]
+        jal  r7, rxbyte
+        ld   r2, [r0+SUM]
+        add  r2, r4
+        st   r2, [r0+SUM]
+        b    data
+check:  jal  r7, rxbyte         ; SUM = sum of the data - sum received
+        ld   r2, [r0+SUM]
+        sub  r2, r4
+        st   r2, [r0+SUM]
+        jal  r7, rxbyte
+        shli r4, 8
+        ld   r2, [r0+SUM]
+        sub  r2, r4
+        st   r2, [r0+SUM]
+
+whole:  ld   r2, [r0+ID]
+        cmpi r2, 0x23
+        bne  packet
+        ld   r2, [r0+CMD]
+        cmpi r2, 0x68
+        beq  ready
+        cmpi r2, 0x2D
+        beq  reqver
+        cmpi r2, 0x09
+        beq  cts
+        cmpi r2, 0x15
+        beq  gotdat
+        cmpi r2, 0x56
+        beq  gotack
+        cmpi r2, 0x5A
+        beq  goterr
+        b    packet
+
+gotdat: ld   r2, [r0+SUM]
+        cmpi r2, 0
+        beq  ready
+        st   r0, [r0+STATE]
+        ldi  r1, ERRP
+        ldi  r2, 4
+        jal  r7, send
+        b    packet
+ready:  st   r0, [r0+STATE]
+        jal  r7, sndack
+        b    packet
+reqver: jal  r7, sndack
+        ldi  r2, 1
+        st   r2, [r0+STATE]
+        b    packet
+cts:    ld   r2, [r0+STATE]
+        cmpi r2, 0
+        beq  packet
+        jal  r7, sndack
+version: ldi r1, VERP
+        ldi  r2, 17
+        jal  r7, send
+        ldi  r2, 2
+        st   r2, [r0+STATE]
+        b    packet
+goterr: ld   r2, [r0+STATE]
+        cmpi r2, 2
+        beq  version
+        b    packet
+gotack: ld   r2, [r0+STATE]
+        cmpi r2, 2
+        bne  packet
+        st   r0, [r0+STATE]
+        b    packet
+sndack: ldi  r1, ACKP           ; send returns to the caller of sndack
+        ldi  r2, 4
+        jal  r3, send           ; (only a far jump: r7 stays)

@@ -1,0 +1,8 @@
+; The wires. Lane 0 SCLOCK, lane 1 SLOAD, lane 2 SDATAOUT (all open drain), lane 3 SDATAIN. A tick is 77 clocks (1,283 ns), a clock of the bus 8 ticks (10,267 ns).
+; Two words of 12 bits make a frame: SDATAOUT and SLOAD of clock 0, of clock 1, ... Before the first word the engine stands at the first line with all wires let go.
+.wrap_target
+        out l2 tsr side 1       ; SCLOCK rises, SDATAOUT changes with it
+        out l1 tsr [2]          ; SLOAD a tick later
+        nop side 0              ; SCLOCK falls
+        in l3 [2]               ; SDATAIN a tick later, in the middle of the time in which it is right
+.wrap

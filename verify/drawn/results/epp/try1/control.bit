@@ -1,0 +1,31 @@
+; Engine 3: the strobes, nWRITE and every time limit. One tick is one clock of 60 MHz.
+; l0 drives nDATASTB and listens to nWAIT, l1 is nADDRSTB, l2 nWRITE, l3 nRESET (never touched, so always high).
+; The host puts in COUNT1 (cycles - 1), WRITE (level of nWRITE) and STB (l0 or l1) before each command.
+; A limit is 220 rounds of 3 clocks: 11 us. IRQ means that all went well; HALT ends the command.
+        ld x 219
+begin:  jmp !pin l0 go
+        nop
+        jmp x-- begin
+        jmp fail                ; no beginning: nothing has moved
+go:     ld y COUNT1
+        set l2=WRITE            ; low opens the guard: the data lines are driven 3 to 4 clocks later
+cycle:  nop [7]                 ; the data engines need 6 clocks for the next byte
+        nop [7]
+        out STB 0
+        ld x 219
+answer: jmp pin l0 taken
+        nop
+        jmp x-- answer
+        jmp fail                ; no answer
+taken:  nop [7]                 ; the data engines need 4 clocks to read the lines
+        out STB 1
+        ld x 219
+end:    jmp !pin l0 over
+        nop
+        jmp x-- end
+        jmp fail                ; no end
+over:   jmp y-- cycle
+        irq
+fail:   set l0=1 l1=1 [3]       ; the strobe first, then nWRITE, which lets go of the data lines
+        set l2=1
+        halt

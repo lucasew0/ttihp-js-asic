@@ -1,0 +1,7 @@
+; Engine 0: /READDATA on lane 0. One tick is 12 clocks (200 ns), a half cell is 10 ticks (2 us).
+; A word is one byte on the disk: 16 half cells, first one first; 0 = pulse, 1 = none.
+.wrap_target
+        out l0 tsr              ; the pulse, 200 ns
+        out l0 1 [7]
+        nop
+.wrap

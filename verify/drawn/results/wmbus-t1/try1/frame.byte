@@ -1,0 +1,84 @@
+; Wireless M-Bus T1 meter: makes telegrams out of plain bytes.
+; The host puts the bytes of a telegram (L first, no CRCs), one to a word, into memory and their address into the mailbox.
+; This program adds preamble, sync, CRCs, 3-out-of-6 code, closing chips and the rest after it, 12 chips to a word.
+; r1 next byte, r2 left in this block, r3 left in the telegram, r4 chips, r5 work, r6 and r7 return addresses
+STATUS = 0x0B                   ; engine 0
+TXFIFO = 0x0C
+CRCVAL = 0x95
+FEED   = 0x97
+MBOX   = 0xB0
+        b    next
+        .word 0x16              ; the code, at addresses 1 to 16
+        .word 0x0D
+        .word 0x0E
+        .word 0x0B
+        .word 0x1C
+        .word 0x19
+        .word 0x1A
+        .word 0x13
+        .word 0x2C
+        .word 0x25
+        .word 0x26
+        .word 0x23
+        .word 0x34
+        .word 0x31
+        .word 0x32
+        .word 0x29
+next:   waitev 0x20
+        in   r1, MBOX
+        ldi  r2, 4
+pre:    li   r4, 0x555          ; 24 pairs 01
+        call put
+        addi r2, r2, -1
+        bne  pre
+        li   r4, 0x43D          ; the 25th pair and the sync 0000111101
+        call put
+        ld   r3, [r1]           ; L + 1 bytes in all
+        addi r3, r3, 1
+        ldi  r2, 10             ; the first block
+block:  out  r0, CRCVAL         ; start value 0
+byte:   ld   r5, [r1]
+        addi r1, r1, 1
+        out  r5, FEED
+        call code
+        addi r3, r3, -1
+        beq  last
+        addi r2, r2, -1
+        bne  byte
+        jal  r6, check
+        ldi  r2, 16
+        b    block
+last:   jal  r6, check
+        li   r4, 0x5FF          ; 01, 01 and ten chips of rest: 0101 1111 1111
+        call put
+        ldi  r2, 3              ; rest: 36 chips more, so that the next telegram may follow at once
+rest:   li   r4, 0xFFF
+        call put
+        addi r2, r2, -1
+        bne  rest
+        b    next
+
+check:  in   r5, CRCVAL         ; the CRC inverted, high byte first
+        shri r5, 8
+        ldi  r4, 0xFF
+        xor  r5, r4
+        call code
+        in   r5, CRCVAL
+        andi r5, 0xFF
+        ldi  r4, 0xFF
+        xor  r5, r4
+        call code
+        jr   r6
+
+code:   mov  r4, r5             ; the byte in r5 as 12 chips
+        shri r4, 4
+        ld   r4, [r4+1]
+        shli r4, 6
+        andi r5, 15
+        ld   r5, [r5+1]
+        or   r4, r5
+put:    in   r5, STATUS         ; wait for room in the queue
+        andi r5, 0x40
+        bne  put
+        out  r4, TXFIFO
+        ret

@@ -1,0 +1,4 @@
+; SOUT: one sample every 20 us, 16 to a word, for ever. These words are also the clock of the byte-engine.
+.wrap_target
+        in l0
+.wrap

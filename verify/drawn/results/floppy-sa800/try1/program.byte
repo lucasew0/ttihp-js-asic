@@ -1,0 +1,180 @@
+; SA800: turns the disk. Makes one word of 16 half cells for each byte of the track and hands it to engine 0;
+; while it waits for room in the queue it takes the steps that engine 1 has heard.
+E0_STATUS = 0x0B
+E0_TX     = 0x0C
+E1_STATUS = 0x2B
+E1_RX     = 0x2D
+E1_LANES  = 0x2F                ; a write sets the lane levels: 0 /INDEX, 1 /TRACK00, 2 /READY
+CRC       = 0x95
+CRC_FEED  = 0x97
+HOST_IRQ  = 0xB2
+        b    start
+track:  .word 0                 ; where the head is. The host writes it before the start and reads it afterwards
+index:  .word 1                 ; level of /INDEX
+byte:   .word 0
+back:   .word 0
+sector: .word 0
+
+start:  jal  r3, lanes
+        li   r5, LEAD           ; the disk begins to turn 50 ms before the index
+        call ones
+turn:   ldi  r5, 5              ; 4 words wait in the queue: when the fifth is in, the first one begins on the wire
+        call ones
+        st   r0, [r0+index]
+        jal  r3, lanes
+        ldi  r5, 35
+        call ones
+        ldi  r5, 6
+        call zeros
+        li   r1, RAW_FC
+        call raw
+        ldi  r5, 10             ; the index pulse lasts 53 bytes, 1.696 ms
+        call ones
+        ldi  r1, 1
+        st   r1, [r0+index]
+        jal  r3, lanes
+        ldi  r5, 16
+        call ones
+        st   r0, [r0+sector]
+        li   r4, IMAGE          ; for each sector: deleted (0 or 1), 64 words of data, first byte in the high half
+next:   ld   r1, [r0+sector]
+        addi r1, r1, 1
+        st   r1, [r0+sector]
+        ldi  r5, 6
+        call zeros
+        ldi  r1, 0xFE
+        call newcrc
+        li   r1, RAW_FE
+        call raw
+        ld   r1, [r0+track]
+        call check
+        ldi  r1, 0
+        call check
+        ld   r1, [r0+sector]
+        call check
+        ldi  r1, 0
+        call check
+        call sum
+        ldi  r5, 11
+        call ones
+        ldi  r5, 6
+        call zeros
+        ld   r5, [r4]
+        addi r4, r4, 1
+        cmpi r5, 0
+        bne  deleted
+        ldi  r1, 0xFB
+        call newcrc
+        li   r1, RAW_FB
+        b    mark
+deleted: ldi r1, 0xF8
+        call newcrc
+        li   r1, RAW_F8
+mark:   call raw
+        ldi  r5, 64
+data:   ld   r1, [r4]
+        shri r1, 8
+        call check
+        ld   r1, [r4]
+        andi r1, 0xFF
+        call check
+        addi r4, r4, 1
+        addi r5, r5, -1
+        bne  data
+        call sum
+        ldi  r5, 27
+        call ones
+        ld   r1, [r0+sector]
+        cmpi r1, 3
+        bne  next
+        li   r5, REST
+        call ones
+        jal  r1, turn
+
+; r5 bytes FF, or 00
+ones:   ldi  r1, 0xFF
+        b    fill
+zeros:  ldi  r1, 0
+fill:   st   r1, [r0+byte]
+        st   r7, [r0+back]
+f1:     ld   r1, [r0+byte]
+        call send
+        addi r5, r5, -1
+        bne  f1
+        ld   r7, [r0+back]
+        ret
+
+; the two bytes of the checksum
+sum:    st   r7, [r0+back]
+        in   r1, CRC
+        shri r1, 8
+        call send
+        in   r1, CRC
+        andi r1, 0xFF
+        ld   r7, [r0+back]
+        b    send
+
+; the checksum starts, with the mark in r1
+newcrc: li   r2, 0xFFFF
+        out  r2, CRC
+        out  r1, CRC_FEED
+        ret
+
+; byte r1, into the checksum as well
+check:  out  r1, CRC_FEED
+; byte r1 with all its clocks: data bit i goes to place 2i, the clocks (places 2i+1) are pulses, that is 0
+send:   ldi  r2, 0xFF
+        xor  r1, r2
+        mov  r2, r1
+        shli r2, 4
+        or   r1, r2
+        li   r2, 0x0F0F
+        and  r1, r2
+        mov  r2, r1
+        shli r2, 2
+        or   r1, r2
+        li   r2, 0x3333
+        and  r1, r2
+        mov  r2, r1
+        shli r2, 1
+        or   r1, r2
+        li   r2, 0x5555
+        and  r1, r2
+; word r1 as it is
+raw:    in   r2, E1_STATUS
+        andi r2, 0x20
+        bne  step
+room:   in   r2, E0_STATUS
+        andi r2, 0x40
+        bne  raw
+        out  r1, E0_TX
+        ret
+
+step:   in   r2, E1_RX
+        ld   r3, [r0+track]
+        cmpi r2, 1
+        beq  outwards
+        bcc  room               ; /SELECT was high: for another drive
+        cmpi r3, 76
+        beq  room
+        addi r3, r3, 1
+        b    moved
+outwards: cmpi r3, 0
+        beq  room
+        addi r3, r3, -1
+moved:  st   r3, [r0+track]
+        ldi  r2, 1
+        out  r2, HOST_IRQ       ; the host brings the contents of this track
+        jal  r3, lanes
+        b    room
+
+; /INDEX, /TRACK00 and /READY as they are now. Comes back to r3, spoils r2 and r6
+lanes:  ld   r2, [r0+track]
+        beq  l1
+        ldi  r2, 2
+l1:     ld   r6, [r0+index]
+        add  r2, r6
+        addi r2, r2, 8
+        out  r2, E1_LANES
+        jr   r3
+IMAGE:

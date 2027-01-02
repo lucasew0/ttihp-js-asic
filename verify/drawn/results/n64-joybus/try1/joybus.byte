@@ -1,0 +1,31 @@
+; Joybus controller, byte-engine: a command in, the bytes of the answer out.
+E0_TXFIFO = 0x0C
+E0_RXFIFO = 0x0D
+        b    loop
+state:  .word 0                 ; buttons 1, buttons 2, X, Y: the host writes them (addresses 1 to 4)
+        .word 0
+        .word 0
+        .word 0
+loop:   waitev 0x01
+        in   r1, E0_RXFIFO
+        andi r1, 0xFF
+        beq  info
+        cmpi r1, 0xFF
+        beq  info
+        cmpi r1, 1
+        bne  loop               ; unknown: no answer
+        ld   r1, [r0+state]
+        ld   r2, [r0+2]
+        ld   r3, [r0+3]
+        ld   r4, [r0+4]
+        out  r1, E0_TXFIFO
+        out  r2, E0_TXFIFO
+        out  r3, E0_TXFIFO
+        out  r4, E0_TXFIFO
+        b    loop
+info:   ldi  r1, 5
+        ldi  r2, 2
+        out  r1, E0_TXFIFO
+        out  r0, E0_TXFIFO
+        out  r2, E0_TXFIFO
+        b    loop

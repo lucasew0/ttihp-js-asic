@@ -1,0 +1,18 @@
+; Engines 0, 1 and 2: three (two) of the lines AD0 to AD7 each. One tick is one clock.
+; l0 l1 l2: data lines, l3 listens to nWAIT. A guard lets go of the lines as long as nWRITE is high,
+; so this program never has to care who drives them. The host starts it at `write` or at `read`.
+write:  undo tx rx              ; nothing may be left of a command that ended with a timeout
+next:   pull block              ; the feeder brings a word for each byte
+        out l0 tsr
+        out l1 tsr
+        out l2 tsr
+        wait high l3            ; taken ...
+        wait low l3             ; ... and the cycle is over: now the lines may change
+        jmp next
+read:   undo tx rx
+more:   wait high l3            ; the byte is valid, until the strobe rises
+        in l0
+        in l1
+        in l2                   ; the third bit hands the word over to the feeder
+        wait low l3
+        jmp more

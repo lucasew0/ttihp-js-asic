@@ -1,0 +1,5 @@
+; Engine 0, a tick is one clock: every falling edge of SENT puts one (empty) word into the queue, which wakes the byte-engine
+.wrap_target
+        wait fall l0
+        push
+.wrap

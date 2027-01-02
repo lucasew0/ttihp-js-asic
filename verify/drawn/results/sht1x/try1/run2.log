@@ -1,0 +1,17 @@
+one: 4 of 4 runs right
+fastest sensor: 4 of 4 runs right
+slowest sensor: 4 of 4 runs right
+zero: 4 of 4 runs right
+4095: 4 of 4 runs right
+examples: 4 of 4 runs right
+crc wrong: 4 of 4 runs right
+crc wrong, last bit: 4 of 4 runs right
+crc wrong, first bit: 4 of 4 runs right
+no acknowledge: 4 of 4 runs right
+many without acknowledge: 4 of 4 runs right
+after no acknowledge: 4 of 4 runs right
+queue: 4 of 4 runs right
+pauses: 4 of 4 runs right
+midway: 4 of 4 runs right
+PASS
+exit 0

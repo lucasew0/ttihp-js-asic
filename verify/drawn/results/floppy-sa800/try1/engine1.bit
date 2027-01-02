@@ -1,0 +1,7 @@
+; Engine 1: hears the steps. One tick is 1 clock. Inputs: lane 0 /STEP, lane 1 /DIR, lane 2 /SELECT.
+; Its output lanes 0 to 2 (/INDEX, /TRACK00, /READY) are set by the byte-engine, not by this program.
+.wrap_target
+        wait fall l0
+        in l1                   ; 2 bits to a word: bit 0 = /DIR, bit 1 = /SELECT
+        in l2
+.wrap

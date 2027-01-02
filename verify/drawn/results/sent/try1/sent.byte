@@ -1,0 +1,162 @@
+; SENT receiver. Engine 0 puts a word into its queue at each falling edge, engine 1 raises IRQ in a long pause.
+; The ring: 32 messages of 2 words at 0x100: status << 12 | value 1, and the three nibbles of value 2 as they were sent.
+;
+; r1 length of the pulse     r3 nibbles so far (8: no message under way)    r5 the last four nibbles
+; r2, r7 scratch             r4 CRC                                         r6 T = 8 ticks = calibration / 7
+E0_RX    = 0x0D
+E1_FLAGS = 0x2E
+TIMER    = 0xB8
+WR   = 1                        ; good messages written, modulo 65536
+RD   = 2                        ; good messages fetched: the host's
+LAST = 3                        ; time of the last falling edge
+PREV = 4                        ; length of the last calibration pulse, 0: none yet
+A    = 5                        ; first word of the message under way
+TAB  = 16                       ; the CRC table
+
+        b    begin
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0
+        .word 0                 ; 16: T[0]
+        .word 13
+        .word 7
+        .word 10
+        .word 14
+        .word 3
+        .word 9
+        .word 4
+        .word 1
+        .word 12
+        .word 6
+        .word 11
+        .word 15
+        .word 2
+        .word 8
+        .word 5
+
+begin:  waitev 0x01             ; the first falling edge ends no pulse
+        in   r1, TIMER
+        in   r2, E0_RX
+        st   r1, [r0+LAST]
+        ldi  r2, 8
+        out  r2, E1_FLAGS
+bad:    ldi  r3, 8              ; drop the message, look for a calibration pulse
+loop:   waitev 0x01
+        in   r1, TIMER          ; always the same time after the edge
+        in   r2, E0_RX
+        ld   r7, [r0+LAST]
+        st   r1, [r0+LAST]
+        sub  r1, r7
+        in   r2, E1_FLAGS
+        andi r2, 8
+        beq  timed
+        out  r2, E1_FLAGS       ; the pulse was longer than 0.5 ms: r1 means nothing
+        b    bad
+
+timed:  li   r7, 7704           ; 128.4 us
+        mov  r2, r1
+        sub  r2, r7
+        bcs  nibble
+        li   r7, 4645           ; 205.8 us - 128.4 us
+        sub  r2, r7
+        bcc  bad
+
+; a calibration pulse
+        ld   r7, [r0+PREV]
+        st   r1, [r0+PREV]
+        cmpi r7, 0
+        beq  good
+        mov  r2, r1             ; r2 = |now - before|
+        sub  r2, r7
+        bcc  plus
+        mov  r2, r7
+        sub  r2, r1
+plus:   mov  r5, r2
+        shri r5, 10
+        cmpi r5, 0
+        bne  bad                ; 64 x r2 would not fit in 16 bits
+        shli r2, 6
+        sub  r7, r2
+        bcs  bad                ; before < 64 x difference
+good:   mov  r6, r1             ; 8/7 = 1 + 1/8 + 1/64 + 1/512 + 1/4096 + ...
+        mov  r2, r1
+        shri r2, 3
+        add  r6, r2
+        shri r2, 3
+        add  r6, r2
+        shri r2, 3
+        add  r6, r2
+        shri r2, 3
+        add  r6, r2
+        addi r6, r6, 6          ; half of 8, and 2 for what the shifts cut off
+        shri r6, 3
+        ldi  r3, 0
+        ldi  r4, 5
+        b    loop
+
+; any other pulse
+nibble: cmpi r3, 8
+        beq  loop
+        shli r1, 3              ; 8 x length - 11.5 x T, in units where a tick is T
+        mov  r7, r6
+        shri r7, 1
+        sub  r1, r7
+        bcs  bad
+        mov  r7, r6
+        shli r7, 3
+        add  r7, r6
+        add  r7, r6
+        add  r7, r6
+        sub  r1, r7
+        bcs  bad                ; 11 ticks or less
+        ldi  r2, 0
+count:  sub  r1, r6
+        bcs  got
+        addi r2, r2, 1
+        cmpi r2, 16
+        bne  count
+        b    bad                ; 28 ticks or more
+got:    cmpi r3, 7
+        beq  last
+        shli r5, 4
+        or   r5, r2
+        cmpi r3, 0
+        beq  next               ; the CRC leaves out the status
+        ld   r7, [r4+TAB]
+        xor  r7, r2
+        mov  r4, r7
+        cmpi r3, 3
+        bne  next
+        st   r5, [r0+A]
+next:   addi r3, r3, 1
+        b    loop
+
+last:   ldi  r3, 8
+        ld   r7, [r4+TAB]       ; the extra nibble of zero
+        sub  r7, r2
+        bne  loop
+        ld   r1, [r0+WR]
+        mov  r2, r1
+        andi r2, 31
+        shli r2, 1
+        ldi  r7, 1
+        shli r7, 8
+        or   r2, r7
+        ld   r7, [r0+A]
+        st   r7, [r2+0]
+        st   r5, [r2+1]
+        addi r1, r1, 1
+        st   r1, [r0+WR]        ; now the host sees it
+        b    loop

@@ -1,0 +1,32 @@
+; Joybus controller, engine 0. One tick is 12 clocks (0.2 us): 1 us is 5 ticks, a bit is 20.
+; Lane 0 is DATA, open drain. X counts the time that the line is high, Y the pulses of a message.
+idle:   ld y 7
+        clr rx                  ; nothing of a broken message stays
+rest:   jmp txavail send        ; the byte-engine has an answer
+        jmp pin l0 rest
+bit:    nop [6]                 ; the line fell; read it 1.6 to 2.3 us after the edge: a 1 is high again, a 0 is not
+        in l0
+        wait high l0
+        ld x 100                ; high for more than 40 us: the console broke off
+gap:    jmp !pin l0 fell
+        jmp x-- gap
+        jmp idle
+fell:   jmp y-- bit             ; pulses 2 to 8 are bits
+        wait high l0            ; the ninth is the stop bit: the message is complete when it ends
+        push                    ; the command goes to the byte-engine
+        nop [3]                 ; an answer starts 1.8 us after the stop bit at the earliest
+        jmp idle
+send:   out l0 0                ; every pulse begins with 1 us low
+        jmp txempty more
+        nop [2]
+data:   out l0 tsr [7]          ; 2 us with the level of the bit
+        nop [1]
+        out l0 1 [3]            ; 1 us high, with the jmp
+        jmp send
+more:   jmp !txavail stop       ; 3 ticks low so far, as many as on the other way
+        pull
+        jmp data
+stop:   nop [6]                 ; 2 us low in all
+        out l0 1 [1]
+        wait high l0
+        jmp idle

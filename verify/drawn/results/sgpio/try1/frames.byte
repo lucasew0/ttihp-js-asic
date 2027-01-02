@@ -1,0 +1,46 @@
+; The frames. The host gives contents as two words of 12 bits, ready for the wire; the second has bit 15 set and makes both valid.
+; r2 first word that waits for its second, r3 r4 the contents now, r5 where the next received frame goes
+TXFIFO = 0x0C
+RXFIFO = 0x0D
+STATUS = 0x0B
+MBOX   = 0xB0
+MSTAT  = 0xB1
+NOWHERE = 0x100
+RESULT  = 0x101
+        li   r5, NOWHERE        ; what comes in before the first frame is not reported
+wait:   waitev 0x20             ; start
+        in   r1, MBOX
+        bmi  go
+        mov  r2, r1
+        b    wait
+go:     mov  r3, r2
+        mov  r4, r1
+        ldi  r1, 0              ; twelve clocks before the first frame: SLOAD is 0 in eleven of them and 1 in the last
+        out  r1, TXFIFO
+        li   r1, 0x800
+        out  r1, TXFIFO
+loop:   in   r1, MSTAT
+        andi r1, 0x40
+        beq  rx
+        in   r1, MBOX
+        bmi  both
+        mov  r2, r1
+        b    rx
+both:   mov  r3, r2
+        mov  r4, r1
+rx:     in   r6, STATUS
+        mov  r1, r6
+        andi r1, 0x20
+        beq  tx
+        in   r1, RXFIFO         ; a whole frame came in
+        lui  r7, 0x80           ; bit 15: there is one
+        or   r1, r7
+        st   r1, [r5]
+        li   r5, RESULT
+tx:     shri r6, 8              ; the next frame goes into the queue when the one before it has begun
+        andi r6, 7
+        cmpi r6, 2
+        bcc  loop
+        out  r3, TXFIFO
+        out  r4, TXFIFO
+        b    loop

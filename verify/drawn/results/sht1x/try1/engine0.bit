@@ -1,0 +1,37 @@
+; SHT1x controller, engine 0. One tick is 8 clocks (133.3 ns), 15 ticks are one clock of SCK (2000 ns: 7 low, 8 high).
+; l0 = DATA (open drain, 1 lets go), l1 = SCK (side-set).
+; The host puts four words of nine bits into the queue while the engine is halted, then starts it:
+;   command + 1, 0xFF + 0, 0xFF + 0, 0xFF + 1      (the ninth bit is what the chip does in the acknowledge clock)
+; Every wire bit is read back, so the receive queue holds one word (no acknowledge) or four. HALT is the sign for "done".
+        pull side 0
+start:  nop side 1 [5]
+        out l0 0 [5]
+        nop side 0 [6]
+        nop side 1 [5]
+        out l0 1 [5]
+        jmp txempty done        ; the command is gone already: this start was the end of a connection reset
+        ld y 0                  ; 0: the word that is sent now is the command
+next:   ld x 8
+bit:    nop side 0
+        out l0 tsr [5]
+        nop side 1 [3]
+        in l0 [2]               ; 533 ns after the rise, 1467 ns after the fall
+        jmp x-- bit
+        jmp pin l0 high         ; still in the ninth clock
+        nop side 0              ; acknowledged, by the sensor or by us
+        out l0 1 [6]
+        jmp y-- more
+        wait low l0             ; 1200 ns after the fall: the acknowledge is over, so low means ready
+        ld y 3
+more:   pull
+        jmp next
+high:   jmp !txavail done       ; nothing left to send: that was the checksum byte
+        undo tx side 0          ; no acknowledge: forget the other three words
+        ld x 11                 ; connection reset, 12 clocks
+clock:  nop side 0 [6]
+        nop side 1 [6]
+        jmp x-- clock
+        nop side 0 [6]
+        jmp start
+done:   nop side 0 [6]
+        halt

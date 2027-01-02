@@ -1,0 +1,233 @@
+; OpenTherm master. One unit of time is a sample of SOUT, 20 us.
+; From the host: two words, the upper half of the request without its parity bit, then the data value.
+; To the host: two words, then the interrupt pin goes high: 4 or 5 good answer, 6 DATA-INVALID, 7 UNKNOWN-DATAID, 0 broken, 1 none; and the value.
+E1_RXFIFO = 0x2D
+MBOX      = 0xB0
+MBOX_STAT = 0xB1
+HOST_IRQ  = 0xB2
+FEED_CTRL = 0xC0
+FEED_ADDR = 0xC1
+FEED_LEFT = 0xC2
+
+IDLE = 0                        ; values of state: nothing under way, perhaps the pause
+WAIT = 1                        ; a request is going out or has gone, no answer yet
+RECV = 2                        ; an answer is coming
+
+PAUSE   = 20                    ; x 256 samples from the last fall to the next request: 102.4 ms (at least 100.5)
+TIMEOUT = 28                    ; x 256 samples from the order to send to "no answer": 143.4 ms, 34.0 to 34.5 of them for the request
+FULL    = 64                    ; x 256: the clock stops here
+START   = 25                    ; the first rise counts as half a bit after the middle of a bit that wasn't there
+BORDER  = 37                    ; edges less than 740 us after the middle of a bit are borders, the others middles
+LOST    = 62                    ; no middle 1240 us after the last one: broken
+
+        b    begin
+state:  .word 0
+bits:   .word 0                 ; bits of the answer so far, with the start bit
+high:   .word 0                 ; the answer
+low:    .word 0
+reqhi:  .word 0                 ; the request
+reqlo:  .word 0
+rest:   .word 0                 ; r1 while the answer is judged
+buf:    .word 0                 ; its half bits
+buf1:   .word 0
+buf2:   .word 0
+buf3:   .word 0
+buf4:   .word 0
+
+; r1 samples, r2 how many are left, r3 level of SOUT, r4 time since the last fall (or since the order to send), r5 time since the middle of a bit
+begin:  ldi  r3, 0
+        li   r4, 0x4000         ; no pause before the first request
+        st   r0, [r0+state]
+next:   waitev 0x02
+        in   r1, E1_RXFIFO
+        ldi  r2, 16
+sample: mov  r6, r4
+        shri r6, 8
+        cmpi r6, FULL
+        bcc  full
+        addi r4, r4, 1
+full:   addi r5, r5, 1
+        mov  r6, r1
+        shri r6, 15
+        shli r1, 1
+        ld   r7, [r0+state]
+        cmpi r6, 0
+        bne  ishigh
+        cmpi r3, 0
+        beq  same
+        ldi  r3, 0              ; a fall
+        cmpi r7, WAIT
+        beq  done
+        ldi  r4, 0
+        b    edge
+ishigh: cmpi r3, 0
+        bne  same
+        ldi  r3, 1              ; a rise
+edge:   cmpi r7, IDLE
+        beq  done
+        cmpi r7, RECV
+        beq  inside
+        ldi  r6, RECV           ; the answer begins
+        st   r6, [r0+state]
+        st   r0, [r0+bits]
+        ldi  r5, START
+        b    done
+inside: cmpi r5, BORDER
+        bcs  done
+        ldi  r5, 0              ; the middle of a bit: a fall is a 1
+        ld   r6, [r0+bits]
+        cmpi r6, 33
+        beq  stop
+        addi r6, r6, 1
+        st   r6, [r0+bits]
+        ld   r6, [r0+high]      ; 32 bits move up, the start bit drops out at the end
+        shli r6, 1
+        ld   r7, [r0+low]
+        shri r7, 15
+        or   r6, r7
+        st   r6, [r0+high]
+        ld   r7, [r0+low]
+        shli r7, 1
+        cmpi r3, 0
+        bne  zero
+        addi r7, r7, 1
+zero:   st   r7, [r0+low]
+        b    done
+
+; the 34th bit
+stop:   st   r1, [r0+rest]
+        cmpi r3, 0
+        bne  badnow             ; it is a 0
+        ld   r1, [r0+high]
+        ld   r6, [r0+low]
+        xor  r1, r6
+        call parity
+        cmpi r1, 0
+        beq  even
+badnow: ldi  r6, 0
+        b    told
+even:   ld   r6, [r0+high]
+        ld   r7, [r0+reqhi]
+        xor  r7, r6
+        andi r7, 0xFF
+        bne  badnow             ; another data ID
+        shri r6, 12
+        andi r6, 7
+        cmpi r6, 6
+        bcc  told
+        ld   r7, [r0+reqhi]
+        shri r7, 12
+        andi r7, 7
+        addi r7, r7, 4          ; READ-DATA 0 wants READ-ACK 4, WRITE-DATA 1 wants WRITE-ACK 5
+        sub  r7, r6
+        bne  badnow
+told:   ld   r1, [r0+rest]
+        b    tell
+
+same:   cmpi r7, IDLE
+        beq  done
+        cmpi r7, RECV
+        beq  alive
+        mov  r6, r4
+        shri r6, 8
+        cmpi r6, TIMEOUT
+        bcs  done
+        li   r4, 0x4000         ; no pause after a missing answer
+        ldi  r6, 1
+        b    tell
+alive:  cmpi r5, LOST
+        bcs  done
+bad:    ldi  r6, 0
+tell:   out  r6, MBOX
+        ld   r6, [r0+low]
+        out  r6, MBOX
+        st   r0, [r0+state]
+        ldi  r6, 1
+        out  r6, HOST_IRQ
+done:   addi r2, r2, -1
+        bne  sample
+
+; 16 samples are done. Is there something to send, and is it time?
+        ld   r6, [r0+state]
+        cmpi r6, IDLE
+        bne  next
+        mov  r6, r4
+        shri r6, 8
+        cmpi r6, PAUSE
+        bcs  next
+        in   r6, MBOX_STAT
+        andi r6, 7
+        cmpi r6, 2
+        bcs  next
+        in   r5, MBOX
+        in   r6, MBOX
+        st   r6, [r0+reqlo]
+        mov  r1, r5
+        xor  r1, r6
+        call parity
+        shli r1, 15
+        or   r5, r1
+        st   r5, [r0+reqhi]
+        mov  r1, r5             ; start bit and the first 15 bits
+        shri r1, 1
+        li   r6, 0x8000
+        or   r1, r6
+        call expand
+        st   r2, [r0+buf]
+        call expand
+        st   r2, [r0+buf1]
+        ld   r1, [r0+reqhi]     ; the next 16
+        shli r1, 15
+        ld   r6, [r0+reqlo]
+        shri r6, 1
+        or   r1, r6
+        call expand
+        st   r2, [r0+buf2]
+        call expand
+        st   r2, [r0+buf3]
+        ld   r1, [r0+reqlo]     ; the last one and the stop bit
+        shli r1, 15
+        li   r6, 0x4000
+        or   r1, r6
+        call expand
+        li   r6, 0xF000
+        and  r2, r6
+        st   r2, [r0+buf4]
+        ldi  r6, buf            ; the feeder hands the five words to engine 0
+        out  r6, FEED_ADDR
+        ldi  r6, 5
+        out  r6, FEED_LEFT
+        ldi  r6, 0x80
+        out  r6, FEED_CTRL
+        ldi  r6, WAIT
+        st   r6, [r0+state]
+        ldi  r4, 0
+        jal  r7, next           ; too far for a branch
+
+; r1: 1 if it has an odd number of ones, else 0. Uses r6
+parity: mov  r6, r1
+        shri r6, 8
+        xor  r1, r6
+        mov  r6, r1
+        shri r6, 4
+        xor  r1, r6
+        mov  r6, r1
+        shri r6, 2
+        xor  r1, r6
+        mov  r6, r1
+        shri r6, 1
+        xor  r1, r6
+        andi r1, 1
+        ret
+
+; r2: the half bits of the upper 8 bits of r1, which moves up by 8. Uses r5, r6
+expand: ldi  r5, 8
+ex1:    shli r2, 2
+        mov  r6, r1
+        shri r6, 15
+        addi r6, r6, 1          ; 1 is high, low: 10. 0 is low, high: 01
+        or   r2, r6
+        shli r1, 1
+        addi r5, r5, -1
+        bne  ex1
+        ret

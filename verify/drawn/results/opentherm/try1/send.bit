@@ -1,0 +1,5 @@
+; MOUT: one half bit of the Manchester code per tick of 500 us, highest bit of the word first.
+; The queue runs dry after 12 low half bits behind the stop bit, and the wire stays low.
+.wrap_target
+        out l0 tsr
+.wrap

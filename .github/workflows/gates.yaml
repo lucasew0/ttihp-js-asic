@@ -1,5 +1,5 @@
 # Random tests against the golden model on the finished gates of a layout that GitHub built, with a random state at power-up.
-# The tests are those of the chip's own branch; verify/night/patches/gates-*.patch makes them run on gates.
+# The tests are those of the chip's own branch.
 # Starts when this file changes: another run number or a new FIRST_SEED is another round.
 name: gates
 on:
@@ -10,7 +10,7 @@ permissions:
   actions: read
   contents: read
 env:
-  CHIP: 313e508            # combined-undo-twins-margin; its src/ is that of 26efc2d
+  CHIP: "ae42fffd48237c9604de394910fafb6f244f96da"  # combined-undo-twins-margin; its src/ is that of 26efc2d
   LAYOUT_RUN: 52809931057  # the gds run of 26efc2d
   MINUTES: 90
   FIRST_SEED: 4000000
@@ -69,12 +69,13 @@ jobs:
         with: { python-version: '3.13' }
       - uses: actions/download-artifact@v8
         with: { name: gates, path: gates }
-      - name: Verilator, Hypothesis, and the patch that makes the tests run on gates
+      - name: Verilator, Hypothesis, and the chip's commit
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq verilator && verilator --version
           pip install -q hypothesis==6.179.0 pytest==9.2.0 z3-solver
-          cd chip && git checkout -q "$CHIP" && git diff --exit-code --stat 26efc2d HEAD -- src
-          git apply ../tools/verify/night/patches/gates-combined-undo-twins-margin.patch
+          cd chip
+          git checkout -q "$CHIP"
+          git diff --exit-code --stat 26efc2d HEAD -- src
       - name: Random tests
         env:
           VERIFY_GATES: ${{ github.workspace }}/gates

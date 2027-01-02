@@ -9,4 +9,4 @@ None touches `src/`. Apply with `git am FILE`.
 | `half-clock-two-checks.patch` | `v0.1-half-clock`, first combined chip (`claude/project-thread-a92jdm`) | Two checks were too strict for other random data: the tail of an Ethernet frame, and a random walk through JTAG |
 | `combined-flgt-learner.patch` | the first combined chip | The number of fast answers of the learner depends on the random traces |
 | `combined-flgt-random-tests.patch` | commit aa94242 | The random tests and the model as used for the first combined chip: `VERIFY_SRC=` its `src/` |
-| `gates-combined-undo-twins-margin.patch` | the branch in the name | The random tests run fast on the finished gates of a layout, with a random state at power-up (`.github/workflows/gates.yaml` uses it) |
+| `gates-combined-undo-twins-margin.patch` | the branch in the name | The random tests run fast on the finished gates of a layout, with a random state at power-up ; on the branch itself since ae42fff |

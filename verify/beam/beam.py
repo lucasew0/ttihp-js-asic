@@ -415,7 +415,10 @@ def image(settle=10800, change=()):
     text = text.format(thick=THICK, divs="".join(f"\n        .word {d}" for d in BASES), four="\n        .word 0" * 4, ldx=pulses[1], rest=pulses[4] + TURN - 12, settle=settle,
                        store=R.BANK_BASE + 2 * R.STORE_WORDS, times=TIMES, steps=STEPS, patience=13, offset=28, apart=29, most=TURN - 12 - 3 * (STEPS - 1) + 1, middle=STEPS // 2 - 1, last=TURN - 12 - 3 * (STEPS - 1))
     e = lambda n, off: R.eng(n, off) & 255
-    code, names = byteasm(text, origin=0, consts=dict(MAP=MAP, UNDER=MAP + 4 * STEPS, CTRL1=e(1, 0), START1=e(1, R.E_START), DIV1=e(1, R.E_DIV_INT), STATUS1=e(1, R.E_STATUS), RX1=e(1, R.E_RXFIFO),
+    # beam's page-0 variable block (PAST..PAST3) sits past offset 31, so those `st r0,[r0+LABEL]` stores use
+    # an offset the 6-bit field sign-extends (35 -> -29): the write and the read use the same wrapped address,
+    # so it round-trips. idea 138 FITS (the assembler range guard) flags this; wrap=True keeps beam building.
+    code, names = byteasm(text, origin=0, wrap=True, consts=dict(MAP=MAP, UNDER=MAP + 4 * STEPS, CTRL1=e(1, 0), START1=e(1, R.E_START), DIV1=e(1, R.E_DIV_INT), STATUS1=e(1, R.E_STATUS), RX1=e(1, R.E_RXFIFO),
                                                       LANES2=e(2, R.E_LANES), STATUS0=e(0, R.E_STATUS), TX0=e(0, R.E_TXFIFO), STATUS3=e(3, R.E_STATUS), TX3=e(3, R.E_TXFIFO),
                                                       TIMER=R.glob(R.TIMER) & 255))
     assert len(code) <= MAP, len(code)

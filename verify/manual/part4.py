@@ -400,7 +400,7 @@ def test_byte_engine(bits, registers, nothing, plain, store, load, mips, mhz, wi
     p = ports("MBOX") + 2
     dt = {}
     for text in ("", "nop", "add r1, r2", "addi r3, r3, 1", "ldi r3, 1", "lui r3, 1", "b a\na:", "bne a\na:", "beq a\na:", "jal r3, a\na:", "cmpi r3, 1", "andi r3, 1", "shli r3, 1", "ld r3, [r0+0]",
-                 "st r3, [r0+40]", f"in r3, {p}", f"out r3, {R.E_WRAP}"):
+                 "st r3, [r0+8]", f"in r3, {p}", f"out r3, {R.E_WRAP}"):
         c.write(0, byteasm(f"ldi r1, 1\nout r1, {p}\n{text}\nout r0, {p}\nhalt")[0])
         c.go(0x400)
         up = []

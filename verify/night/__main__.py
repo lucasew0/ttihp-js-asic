@@ -55,6 +55,14 @@ ROUND = [k for other in [f"{c}-{k}" for k in (*SAME[1:], "programs", "restart") 
 often = [k for k in ("margin-parts", "chip", "margin-chip", "flgt-chip", "margin-parts", "twins-parts", "margin-chip", "flgt-parts",
                      "margin-programs", "twins-chip") if k in KINDS]      # margin is the chip the team picked
 ROUND = [often[i // 2 % len(often)] if k is None else k for i, k in enumerate(ROUND) if k is None or k in KINDS]
+# NIGHT_FOCUS=margin: nearly all the time on one chip. NIGHT_LIGHT=twins,flgt: these get every eighth batch. Every other chip waits.
+FOCUS, LIGHT = os.environ.get("NIGHT_FOCUS", ""), [c for c in os.environ.get("NIGHT_LIGHT", "").split(",") if c in CHIPS]
+if FOCUS:
+    long = [f"{FOCUS}-{k}" for k in (*SAME[1:], "programs", "restart")]
+    main = [k for pair in zip(long, [f"{FOCUS}-parts", f"{FOCUS}-chip"] * len(long)) for k in pair]
+    light = [f"{c}-{k}" for k in ("parts", "chip", *SAME[1:], "programs", "restart") for c in LIGHT]
+    ROUND = [light[i // 8 % len(light)] if light and i % 8 == 7 else main[(i - i // 8 * bool(light)) % len(main)]
+             for i in range(8 * max(len(light), len(main)))]
 SLOTS = [tuple(ROUND), ("gates", "dirty"), ()]       # (): the other versions
 if not versions.LIST:
     SLOTS.pop()
@@ -97,6 +105,7 @@ class Night:
         old = [json.loads(x) for x in open(self.path)] if os.path.exists(self.path) else []
         self.seed = max([r["seed"] for r in old] + [1000])
         self.done = [r["kind"] for r in old]
+        self.turns = 0                      # with a FOCUS every other suite is one of that chip
         self.last, self.times = {}, {}      # the seed of the last run of each, and how long each suite of another version takes
         for r in old:
             if "/" in r["kind"]:
@@ -116,7 +125,8 @@ class Night:
         turn, others = sum(k in kinds for k in self.done), not kinds       # go on where the last call stopped
         while True:
             if others:                      # the suite that has waited longest, if it still fits
-                kinds, turn = sorted(versions.LIST, key=lambda k: self.last.get(k, 0)), 0
+                kinds, turn = sorted(versions.LIST, key=lambda k: (self.turns % 2 != (k.split("/")[0] != FOCUS) if FOCUS else 0, self.last.get(k, 0))), 0
+                self.turns += 1
             left = [k for k in kinds[turn % len(kinds):] + kinds[:turn % len(kinds)] if self.cost(k) * 1.1 < self.end - time.time()]
             if not left:
                 return

@@ -20,6 +20,7 @@ SUITES = {
 if os.path.exists(os.path.join(ROOT, "suites.json")):       # more versions: {name: [directory of its tests, [modules]]}
     SUITES |= json.load(open(os.path.join(ROOT, "suites.json")))
 SUITES = {k: v for k, v in SUITES.items() if os.path.isdir(os.path.join(ROOT, v[0]))}
+SUITES = {k: v for k, v in SUITES.items() if k not in os.environ.get("NIGHT_PAUSED", "").split(",")}
 # one module of each version in turn
 LIST = [f"{v}/{SUITES[v][1][i]}" for i in range(30) for v in SUITES if i < len(SUITES[v][1])]
 

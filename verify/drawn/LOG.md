@@ -48,3 +48,5 @@ What happened, in order. Times are UTC.
   with pieces of programs or tests (`epp` saw a program for `sht1x` and bits of two others, `sgpio` parts of several, `wmbus-t1` a piece of the `ti-link` session's own test). All of them reported it themselves. Nobody saw anything about their own protocol, `epp`, `sgpio` and `wmbus-t1` had finished their programs before, and the locked judges were not among it.
   We don't count this as looking outside the folder and let the work stand. Who repeats this should give each session a computer of its own.
 - One session (`sent`) stopped its own run with a pattern that could have hit others' runs too. No session reported a lost run.
+- Several programmers read parts of `bench.py`, which lies in their folder, to see how it calls a solution; four read it all. We had forbidden to take it apart to learn what the manual doesn't say about the chip. It holds the kernel and the SPI host, not the chip's logic,
+  and no diary names anything about the chip that came from there.

@@ -1,4 +1,9 @@
-"""An independent WS2812B / NeoPixel receiver, written from the datasheet, sharing no code with glow.py.
+"""The LENIENT FIRST judge for idea 137, for glow.py. strip.py is the strict receiver -- it knows three data sheets at
+once (WS2812B, WS2812B-V5, SK6812), refuses a loose pin (this judge's levels() reads an undriven pin as low), checks
+the low after each bit, groups anew at every rest and refuses a line that ends inside an LED. This one passes some of
+those (see judge137.py in the review), so it is kept only as the simple check for glow.py's four fixed LEDs.
+
+An independent WS2812B / NeoPixel receiver, written from the datasheet, sharing no code with glow.py.
 
 It is handed the data wire sampled once per chip clock (so it knows nothing of the sender's divider) and judges
 everything in NANOSECONDS against the WS2812B datasheet, so a sender that took its bit time from the wrong clock is

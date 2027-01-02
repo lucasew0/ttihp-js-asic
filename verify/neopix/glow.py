@@ -1,7 +1,13 @@
-"""Idea 137 GLOW -- the chip drives a WS2812 / NeoPixel addressable-LED strip, by program alone, on its own 60 MHz.
-No chip change.
+"""FIRST, SIMPLE VERSION of idea 137. It shows four fixed colours, sent once, and its bit times (417/833 ns) suit the
+older WS2812B only -- not the WS2812B-V5 (a 0 high must be <=380 ns) nor the SK6812 (a 1 high must be <=750 ns).
+ambient.py is the faithful version: a computer sends live colours over a serial line (Adalight) and the chip drives a
+whole strip of up to ~200 LEDs, with bit times inside all three data sheets at once; strip.py is the strict receiver
+that knows the three data sheets (neopixel.py here is the lenient first judge, WS2812B windows only, and its levels()
+reads an undriven pin as low). Kept as the simple demonstration that the bit-engine makes a WS2812 line.
 
-WS2812B (and SK6812, the "NeoPixel") is the single most common addressable RGB LED: one data wire, a chain of LEDs,
+The chip drives a WS2812 / NeoPixel addressable-LED strip, by program alone, on its own 60 MHz. No chip change.
+
+WS2812B -- the "NeoPixel" -- is the single most common addressable RGB LED: one data wire, a chain of LEDs,
 each eating its own 24 bits (GREEN, RED, BLUE, 8 bits each, MSB first) and passing the rest on. There is no clock --
 every bit is 1.25 us and carries its value in how long the wire stays HIGH: a 0 is a short high (~0.4 us) then low,
 a 1 a long high (~0.8 us) then low. A gap of more than ~50 us low latches the colours and starts the next frame.
@@ -19,7 +25,7 @@ when the pixels are sent, pushes zeros for ever -- the wire stays low, the >50 u
 strip would light up; here an independent receiver, neopixel.py, reads the wire back.
 
 Sim only: an ideal two-level pin, no level shifter to 5 V, no LED. WS2812B latch >50 us (newer -V5 parts want ~280 us).
-Credit: the WS2812B / SK6812 datasheet (Worldsemi) and cpldcpu's WS2812 timing analysis.
+Credit: the WS2812B datasheet (Worldsemi) and cpldcpu's WS2812 timing analysis.
 """
 
 import os
